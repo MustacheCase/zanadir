@@ -57,8 +57,10 @@ type FileRule struct {
 // FileExitsZeroUnless marks a tool that exits 0 on findings: its commands,
 // or Input on a step matched by its package with no matching command, are
 // advisory unless one matches RunMatches, and unknown if one may set it
-// another way or the repository has a config file the tool reads.
+// another way or the repository has a config file the tool reads. Setting Never
+// declares that the tool never fails a build on findings.
 type FileExitsZeroUnless struct {
+	Never       bool     `yaml:"never"`
 	RunMatches  string   `yaml:"runMatches"`
 	Input       string   `yaml:"input"`
 	UnknownWhen string   `yaml:"unknownWhen"`
@@ -118,6 +120,7 @@ type Rule struct {
 
 // ExitsZeroUnless is a compiled FileExitsZeroUnless.
 type ExitsZeroUnless struct {
+	Never        bool
 	RunMatches   *regexp.Regexp
 	Input        string
 	UnknownWhen  *regexp.Regexp
@@ -189,7 +192,10 @@ func (s *service) convertRules(rules []FileRule) []*Rule {
 
 		var exitsZero *ExitsZeroUnless
 		if e := r.ExitsZeroUnless; e != nil {
-			exitsZero = &ExitsZeroUnless{RunMatches: regexp.MustCompile(e.RunMatches), Input: e.Input, ConfigFiles: e.ConfigFiles, HookRewrites: e.HookRewrites}
+			exitsZero = &ExitsZeroUnless{Never: e.Never, Input: e.Input, ConfigFiles: e.ConfigFiles, HookRewrites: e.HookRewrites}
+			if e.RunMatches != "" {
+				exitsZero.RunMatches = regexp.MustCompile(e.RunMatches)
+			}
 			if e.UnknownWhen != "" {
 				exitsZero.UnknownWhen = regexp.MustCompile(e.UnknownWhen)
 			}
@@ -289,16 +295,25 @@ func validateExitsZero(r FileRule) error {
 	if e == nil {
 		return nil
 	}
-	if e.Input != "" && !slices.Contains(r.ApplyOn, FieldJobPackage) {
-		return fmt.Errorf("rule %q: exitsZeroUnless input needs %s in applyOn", r.ID, FieldJobPackage)
-	}
-	if e.Input == "" && !slices.Contains(r.ApplyOn, FieldJobRun) {
-		return fmt.Errorf("rule %q: exitsZeroUnless reads commands, so applyOn needs %s", r.ID, FieldJobRun)
-	}
-	if e.RunMatches == "" {
-		return fmt.Errorf("rule %q: exitsZeroUnless needs runMatches", r.ID)
+	if e.Never {
+		if e.RunMatches != "" || e.Input != "" || e.UnknownWhen != "" {
+			return fmt.Errorf("rule %q: exitsZeroUnless never cannot be set with runMatches, input or unknownWhen", r.ID)
+		}
+	} else {
+		if e.Input != "" && !slices.Contains(r.ApplyOn, FieldJobPackage) {
+			return fmt.Errorf("rule %q: exitsZeroUnless input needs %s in applyOn", r.ID, FieldJobPackage)
+		}
+		if e.Input == "" && !slices.Contains(r.ApplyOn, FieldJobRun) {
+			return fmt.Errorf("rule %q: exitsZeroUnless reads commands, so applyOn needs %s", r.ID, FieldJobRun)
+		}
+		if e.RunMatches == "" {
+			return fmt.Errorf("rule %q: exitsZeroUnless needs runMatches", r.ID)
+		}
 	}
 	for _, pattern := range []string{e.RunMatches, e.UnknownWhen} {
+		if pattern == "" {
+			continue
+		}
 		if _, err := regexp.Compile(pattern); err != nil {
 			return fmt.Errorf("rule %q: exitsZeroUnless %q: %w", r.ID, pattern, err)
 		}

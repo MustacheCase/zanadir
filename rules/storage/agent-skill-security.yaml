@@ -51,4 +51,4 @@ rules:
     categories: ["Agent Skill Security"]
     regex: "(?i)(?:^|[\\s/])(?:stroq|@stroq/cli(?:@\\S+)?)\\s+vet(?:\\s|$)"
     exitsZeroUnless:
-      runMatches: "[^\\s\\S]"
+      never: true

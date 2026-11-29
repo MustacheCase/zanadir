@@ -94,6 +94,7 @@ func TestReviveExitsZeroUnlessSetExitStatus(t *testing.T) {
 		"revive -set_exit_status ./...":                    Enforcing,
 		"revive ./...":                                     Advisory,
 		"revive -config revive.toml -formatter json ./...": Unknown,
+		"revive $(go list ./...)":                          Unknown,
 	} {
 		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
 on: pull_request
@@ -1123,6 +1124,8 @@ func TestStroqGradesByFailOn(t *testing.T) {
 		"run: npx stroq inspect --sarif . --fail-on none":                                   Advisory,
 		"run: npx stroq inspect --sarif . > stroq.sarif || [ $? -eq 1 ]":                    Advisory,
 		"run: npx @stroq/cli vet --from .claude/skills/deploy":                              Advisory,
+		"run: stroq vet $(ls -d skills/*)":                                                  Advisory,
+		"run: stroq vet ${{ matrix.skill }}":                                                Advisory,
 		"uses: AGGIB/stroq-action@v1":                                                       Enforcing,
 		"uses: AGGIB/stroq-action@v1\n        with:\n          fail-on: none":               Advisory,
 		"uses: AGGIB/stroq-action@v1\n        with:\n          fail-on: ${{ inputs.mode }}": Unknown,

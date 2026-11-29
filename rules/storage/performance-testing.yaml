@@ -82,3 +82,12 @@ rules:
     weakenedWhen:
       - runMatches: "(?:^|\\s)--why(?:\\s|=|$)"
         verdict: "advisory"
+
+  # bundlewatch exits 1 when a file is over its maxSize. update-max-sizes only
+  # rewrites the limits, so it is not a check.
+  - id: "bundlewatch-rule"
+    name: "bundlewatch"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Performance Testing"]
+    regex: "(?im)^jackyef/bundlewatch-gh-action(?:@|$)|^\\s*(?:(?:npx|bunx|pnpx|pnpm\\s+(?:dlx|exec)|pnpm|yarn\\s+(?:dlx|exec)|yarn|npm\\s+exec|bun\\s+x)(?:\\s+-\\S*)*\\s+)?(?:\\S*/)?bundlewatch(?:@\\S+)?(?:\\s|$)"
+    unless: "(?i)\\bbundlewatch(?:@\\S+)?\\s+update-max-sizes(?:\\s|$)"

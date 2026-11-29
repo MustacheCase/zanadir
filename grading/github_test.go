@@ -1916,6 +1916,28 @@ jobs:
 	}
 }
 
+// bundlewatch fails the job when a file is too big; update-max-sizes checks nothing.
+func TestBundlewatchGrades(t *testing.T) {
+	for step, expected := range map[string]Verdict{
+		"run: npx bundlewatch --config .bundlewatch.config.json": Enforcing,
+		"run: npx bundlewatch --no-compare":                      Enforcing,
+		"uses: jackyef/bundlewatch-gh-action@0.3.0":              Enforcing,
+		"run: npx bundlewatch || true":                           Advisory,
+		"run: npx bundlewatch update-max-sizes --write":          Verdict(""),
+	} {
+		t.Run(step, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  size:
+    steps:
+      - `+step+`
+`)
+			assert.Equal(t, expected, verdicts["Performance Testing"])
+		})
+	}
+}
+
 // Each of these tools reports and exits 0 in some form, or stops failing on
 // part of what it finds.
 func TestToolFormsThatCannotFail(t *testing.T) {

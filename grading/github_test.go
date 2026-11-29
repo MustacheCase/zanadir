@@ -1140,6 +1140,38 @@ jobs:
 	}
 }
 
+// Coverity Scan analyses the upload on its own server, so findings never fail the job.
+func TestCoverityIsAdvisory(t *testing.T) {
+	grade := func(t *testing.T, trigger, step string) Verdict {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: `+trigger+`
+jobs:
+  coverity:
+    steps:
+      - `+step+`
+`)
+		return verdicts["SAST"]
+	}
+	for step, expected := range map[string]Verdict{
+		"run: cov-build --dir cov-int make":                                      Advisory,
+		"run: cov-analysis-linux64/bin/cov-build --dir cov-int make":             Advisory,
+		"run: cov-build.exe --dir cov-int msbuild rufus.sln /m":                  Advisory,
+		"run: coverity capture --project-dir ./ --dir cov-int --language python": Advisory,
+		"uses: vapier/coverity-scan-action@v1":                                   Advisory,
+		"uses: vapier/coverity-scan-action@v1\n        with:\n          email: ${{ secrets.COVERITY_SCAN_EMAIL }}\n          token: ${{ secrets.COVERITY_SCAN_TOKEN }}\n          command: make -j4": Advisory,
+		"uses: vapier/coverity-scan-action@v1\n        with:\n          dry_run: true":                                                                                                               Advisory,
+		"uses: vapier/coverity-scan-action@v1\n        with:\n          dry_run: ${{ inputs.dry }}":                                                                                                  Unknown,
+		"run: cov-configure --gcc": Verdict(""),
+	} {
+		t.Run(step, func(t *testing.T) {
+			assert.Equal(t, expected, grade(t, "pull_request", step))
+		})
+	}
+	t.Run("on push", func(t *testing.T) {
+		assert.Equal(t, Advisory, grade(t, "push", "run: cov-build --dir cov-int make"))
+	})
+}
+
 // A step is weakened only when every run of the tool in it is. kolide/launcher
 // gates on the first govulncheck and re-runs it with -format json to print.
 func TestWeakenedOnlyWhenEveryRunIs(t *testing.T) {

@@ -236,9 +236,12 @@ var (
 	tests      = set("[", "[[", "test")
 )
 
-// unquoted reports, for each byte of line, whether it sits outside single
-// quotes, double quotes and backslash escapes, the way split reads them, so a
-// ; or || inside bash -c '...' belongs to the quoted script, not to the line.
+// unquoted reports, for each byte of line, whether it sits outside quotes,
+// backticks and backslash escapes, the way split reads them, so a ; or ||
+// inside bash -c '...' belongs to the quoted script, not to the line. A line
+// whose quotes do not balance opens or closes a string that spans lines, and
+// reading it alone would take a closing quote for an opening one, so all of
+// such a line counts as unquoted.
 func unquoted(line string) []bool {
 	open := make([]bool, len(line))
 	quote := byte(0)
@@ -251,9 +254,14 @@ func unquoted(line string) []bool {
 			if c == quote {
 				quote = 0
 			}
-		case c == '\'' || c == '"':
+		case c == '\'' || c == '"' || c == '`':
 			quote = c
 		default:
+			open[i] = true
+		}
+	}
+	if quote != 0 {
+		for i := range open {
 			open[i] = true
 		}
 	}

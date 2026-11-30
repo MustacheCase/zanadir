@@ -95,10 +95,23 @@ func split(text string, commands bool) []string {
 // Words returns a command's program and arguments, past sudo and VAR=value.
 func Words(command string) []string {
 	words := split(strings.TrimSpace(command), false)
-	for len(words) > 0 && (words[0] == "sudo" || strings.Contains(words[0], "=")) {
-		words = words[1:]
+	return words[leading(words):]
+}
+
+// Assigns reports whether a command sets assignment, written as VAR=value,
+// before its program rather than in an argument.
+func Assigns(command, assignment string) bool {
+	words := split(strings.TrimSpace(command), false)
+	return slices.Contains(words[:leading(words)], assignment)
+}
+
+// leading counts the sudo and VAR=value words before a command's program.
+func leading(words []string) int {
+	n := 0
+	for n < len(words) && (words[n] == "sudo" || strings.Contains(words[n], "=")) {
+		n++
 	}
-	return words
+	return n
 }
 
 // NormalizeCommand reduces the executable word to its unquoted basename.
@@ -151,6 +164,8 @@ var (
 	}
 	// Runners that take a bare tool name.
 	bareRunners = set("pnpm", "yarn")
+	// Runner flags that take the next word as their value ("npx -p eslint eslint").
+	valueFlags = set("-p", "--package", "--from", "--with", "--python")
 )
 
 // runnerTool returns the words after a leading package runner and the runner's
@@ -169,7 +184,12 @@ func runnerTool(words []string) []string {
 		return nil
 	}
 	for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
+		flag := rest[0]
 		rest = rest[1:]
+		// A runner flag given as "--flag value" takes the value too; "--flag=value" is one word.
+		if valueFlags[flag] && len(rest) > 0 {
+			rest = rest[1:]
+		}
 	}
 	return rest
 }

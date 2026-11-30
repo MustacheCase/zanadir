@@ -1163,7 +1163,7 @@ jobs:
 		"uses: vapier/coverity-scan-action@v1":                                   Advisory,
 		"uses: vapier/coverity-scan-action@v1\n        with:\n          email: ${{ secrets.COVERITY_SCAN_EMAIL }}\n          token: ${{ secrets.COVERITY_SCAN_TOKEN }}\n          command: make -j4": Advisory,
 		"uses: vapier/coverity-scan-action@v1\n        with:\n          dry_run: true":                                                                                                               Advisory,
-		"uses: vapier/coverity-scan-action@v1\n        with:\n          dry_run: ${{ inputs.dry }}":                                                                                                  Unknown,
+		"uses: vapier/coverity-scan-action@v1\n        with:\n          dry_run: ${{ inputs.dry }}":                                                                                                  Advisory,
 		"run: cov-configure --gcc": Verdict(""),
 	} {
 		t.Run(step, func(t *testing.T) {

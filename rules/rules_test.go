@@ -217,6 +217,10 @@ func TestCustomRulesAreChecked(t *testing.T) {
 		{"exitsZeroUnless without runMatches", func(r *rules.FileRule) {
 			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{UnknownWhen: "--config"}
 		}, "needs runMatches"},
+		{"exitsZeroUnless never without commands or packages", func(r *rules.FileRule) {
+			r.ApplyOn = []string{rules.FieldArtifactName}
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true}
+		}, "needs Job.Run or Job.Package"},
 		{"exitsZeroUnless never with runMatches", func(r *rules.FileRule) {
 			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, RunMatches: "--fail"}
 		}, "never cannot be set"},
@@ -226,6 +230,12 @@ func TestCustomRulesAreChecked(t *testing.T) {
 		}, "never cannot be set"},
 		{"exitsZeroUnless never with unknownWhen", func(r *rules.FileRule) {
 			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, UnknownWhen: "--config"}
+		}, "never cannot be set"},
+		{"exitsZeroUnless never with configFiles", func(r *rules.FileRule) {
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, ConfigFiles: []string{"acme.yaml"}}
+		}, "never cannot be set"},
+		{"exitsZeroUnless never with hookRewrites", func(r *rules.FileRule) {
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, HookRewrites: true}
 		}, "never cannot be set"},
 		{"exitsZeroUnless input without packages", func(r *rules.FileRule) {
 			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{RunMatches: "--fail", Input: "arguments"}

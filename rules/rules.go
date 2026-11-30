@@ -296,8 +296,11 @@ func validateExitsZero(r FileRule) error {
 		return nil
 	}
 	if e.Never {
-		if e.RunMatches != "" || e.Input != "" || e.UnknownWhen != "" {
-			return fmt.Errorf("rule %q: exitsZeroUnless never cannot be set with runMatches, input or unknownWhen", r.ID)
+		if !slices.Contains(r.ApplyOn, FieldJobRun) && !slices.Contains(r.ApplyOn, FieldJobPackage) {
+			return fmt.Errorf("rule %q: exitsZeroUnless never needs %s or %s in applyOn", r.ID, FieldJobRun, FieldJobPackage)
+		}
+		if e.RunMatches != "" || e.Input != "" || e.UnknownWhen != "" || len(e.ConfigFiles) > 0 || e.HookRewrites {
+			return fmt.Errorf("rule %q: exitsZeroUnless never cannot be set with runMatches, input, unknownWhen, configFiles or hookRewrites", r.ID)
 		}
 	} else {
 		if e.Input != "" && !slices.Contains(r.ApplyOn, FieldJobPackage) {

@@ -104,7 +104,7 @@ rules:
     regex: "(?im)^\\s*(?:(?:npx|bunx|pnpx|pnpm\\s+(?:dlx|exec)|pnpm|yarn\\s+(?:dlx|exec)|yarn|npm\\s+exec|bun\\s+x)(?:\\s+(?:(?:-p|--package)\\s+\\S+|-\\S*))*\\s+)?(?:@lhci/cli(?:@\\S+)?|(?:\\S*/)?lhci)(?:\\s+-\\S*)*\\s+(?:autorun|assert)(?:\\s|$)"
     exitsZeroUnless:
       runMatches: "(?:^|\\s)(?:assert(?:\\s|$)|--assert\\.)"
-      unknownWhen: "(?:^|\\s)--config(?:[= ]|$)|(?:^|\\s)autorun(?:\\s+--collect\\.\\S*(?:\\s+[^-\\s]\\S*)?)*\\s*$"
+      unknownWhen: "(?:^|\\s)--config(?:[= ]|$)|(?:^|\\s)autorun(?:\\s+--collect\\.[^\\s=]+(?:=(?:'[^']*'|\"[^\"]*\"|\\S*)|\\s+(?:'[^']*'|\"[^\"]*\"|[^-\\s]\\S*))?)*\\s*$"
       configFiles: [".lighthouserc.cjs", "lighthouserc.cjs", ".lighthouserc.mjs", "lighthouserc.mjs", ".lighthouserc.js", "lighthouserc.js", ".lighthouserc.json", "lighthouserc.json", ".lighthouserc.yml", "lighthouserc.yml", ".lighthouserc.yaml", "lighthouserc.yaml"]
 
   # treosh/lighthouse-ci-action always collects and uploads, and asserts only

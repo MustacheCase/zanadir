@@ -1906,11 +1906,14 @@ func TestLighthouseCIExitsZeroUnlessAsserts(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"npx lhci autorun --upload.target=temporary-public-storage":                                        Advisory,
 		"npx lhci autorun --upload.target=temporary-public-storage --assert.preset=lighthouse:recommended": Enforcing,
-		"npx lhci assert":                                  Enforcing,
-		"pnpm dlx @lhci/cli@0.13.x assert":                 Enforcing,
-		"lhci autorun --config=./lighthouserc.json":        Unknown,
-		"lhci autorun":                                     Unknown,
-		"lhci autorun --collect.url http://localhost:3000": Unknown,
+		"npx lhci assert":                                       Enforcing,
+		"pnpm dlx @lhci/cli@0.13.x assert":                      Enforcing,
+		"lhci autorun --config=./lighthouserc.json":             Unknown,
+		"lhci autorun":                                          Unknown,
+		"lhci autorun --collect.url http://localhost:3000":      Unknown,
+		"lhci autorun --collect.startServerCommand 'npm start'": Unknown,
+		`lhci autorun --collect.startServerCommand="npm run serve" --collect.url=http://localhost:3000`:  Unknown,
+		"lhci autorun --collect.startServerCommand 'npm start' --upload.target=temporary-public-storage": Advisory,
 	} {
 		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
 on: pull_request

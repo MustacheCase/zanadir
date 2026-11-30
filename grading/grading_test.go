@@ -773,12 +773,21 @@ func TestGradeExitsZeroActionInput(t *testing.T) {
 		{name: "name match has no package", job: models.Job{Name: "acme"}, expected: Enforcing},
 		{name: "unrelated package does not use input fallback", job: models.Job{Name: "acme", Package: "org/other"}, expected: Enforcing},
 		{name: "excluded package does not use input fallback", job: models.Job{Name: "acme", Package: "acme/excluded"}, expected: Enforcing},
+		{name: "never true on Job.Package", job: models.Job{Package: "acme/advisory-action"}, applyOn: []string{rules.FieldJobPackage}, expected: Advisory},
+	}
+	neverRule := &rules.Rule{
+		ID:        "acme-never",
+		ApplyOn:   []string{rules.FieldJobPackage},
+		Regex:     regexp.MustCompile(`\bacme/advisory-action\b`),
+		ExitsZero: &rules.ExitsZeroUnless{Never: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := finding([]models.Trigger{{Event: "pull_request"}}, &tt.job)
 			f.Rule, f.Artifact.ToolConfigs = rule, tt.configs
-			if tt.applyOn != nil {
+			if tt.name == "never true on Job.Package" {
+				f.Rule = neverRule
+			} else if tt.applyOn != nil {
 				copy := *rule
 				copy.ApplyOn = tt.applyOn
 				f.Rule = &copy

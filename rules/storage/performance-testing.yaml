@@ -91,3 +91,32 @@ rules:
     categories: ["Performance Testing"]
     regex: "(?im)^jackyef/bundlewatch-gh-action(?:@|$)|^\\s*(?:(?:npx|bunx|pnpx|pnpm\\s+(?:dlx|exec)|pnpm|yarn\\s+(?:dlx|exec)|yarn|npm\\s+exec|bun\\s+x)(?:\\s+-\\S*)*\\s+)?(?:\\S*/)?bundlewatch(?:@\\S+)?(?:\\s|$)"
     unless: "(?i)\\bbundlewatch(?:@\\S+)?\\s+update-max-sizes(?:\\s|$)"
+
+  # Lighthouse CI (lhci) fails only on an error-level assertion. assert always
+  # can; autorun asserts only with --assert.* flags or a lighthouserc file, so
+  # a bare autorun or one with --config may assert and is unknown. collect,
+  # upload and the other sub-commands check nothing. @lhci/cli is the package,
+  # so it has its own alternative.
+  - id: "lighthouse-ci-rule"
+    name: "Lighthouse CI"
+    applyOn: ["Job.Run"]
+    categories: ["Performance Testing"]
+    regex: "(?im)^\\s*(?:(?:npx|bunx|pnpx|pnpm\\s+(?:dlx|exec)|pnpm|yarn\\s+(?:dlx|exec)|yarn|npm\\s+exec|bun\\s+x)(?:\\s+(?:(?:-p|--package)\\s+\\S+|-\\S*))*\\s+)?(?:@lhci/cli(?:@\\S+)?|(?:\\S*/)?lhci)(?:\\s+-\\S*)*\\s+(?:autorun|assert)(?:\\s|$)"
+    exitsZeroUnless:
+      runMatches: "(?:^|\\s)(?:assert(?:\\s|$)|--assert\\.)"
+      unknownWhen: "(?:^|\\s)--config(?:[= ]|$)|(?:^|\\s)autorun(?:\\s+--collect\\.\\S*(?:\\s+[^-\\s]\\S*)?)*\\s*$"
+      configFiles: [".lighthouserc.cjs", "lighthouserc.cjs", ".lighthouserc.mjs", "lighthouserc.mjs", ".lighthouserc.js", "lighthouserc.js", ".lighthouserc.json", "lighthouserc.json", ".lighthouserc.yml", "lighthouserc.yml", ".lighthouserc.yaml", "lighthouserc.yaml"]
+
+  # treosh/lighthouse-ci-action always collects and uploads, and asserts only
+  # when budgetPath is set (or configPath names a file with assertions, which
+  # the root lighthouserc files stand in for). Matched by full name, so
+  # Shopify/lighthouse-ci-action is not this rule.
+  - id: "lighthouse-ci-action-rule"
+    name: "Lighthouse CI"
+    applyOn: ["Job.Package"]
+    categories: ["Performance Testing"]
+    regex: "(?i)^treosh/lighthouse-ci-action(?:@|$)"
+    exitsZeroUnless:
+      input: "budgetPath"
+      runMatches: "\\S"
+      configFiles: [".lighthouserc.cjs", "lighthouserc.cjs", ".lighthouserc.mjs", "lighthouserc.mjs", ".lighthouserc.js", "lighthouserc.js", ".lighthouserc.json", "lighthouserc.json", ".lighthouserc.yml", "lighthouserc.yml", ".lighthouserc.yaml", "lighthouserc.yaml"]

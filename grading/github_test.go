@@ -1900,6 +1900,58 @@ jobs:
 	}
 }
 
+// Lighthouse CI fails only on an assertion: assert and --assert.* flags can,
+// a bare autorun or a --config file may, and collect-and-upload never does.
+func TestLighthouseCIExitsZeroUnlessAsserts(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"npx lhci autorun --upload.target=temporary-public-storage":                                        Advisory,
+		"npx lhci autorun --upload.target=temporary-public-storage --assert.preset=lighthouse:recommended": Enforcing,
+		"npx lhci assert":                                  Enforcing,
+		"pnpm dlx @lhci/cli@0.13.x assert":                 Enforcing,
+		"lhci autorun --config=./lighthouserc.json":        Unknown,
+		"lhci autorun":                                     Unknown,
+		"lhci autorun --collect.url http://localhost:3000": Unknown,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  perf:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Performance Testing"], run)
+	}
+}
+
+// treosh/lighthouse-ci-action asserts only when budgetPath is set.
+func TestLighthouseCIActionBudgetPathGradesAdvisory(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		budget   string
+		expected Verdict
+	}{
+		{name: "no budgetPath is advisory", expected: Advisory},
+		{name: "budgetPath file is a gate", budget: "budgetPath: ./budget.json", expected: Enforcing},
+		{name: "budgetPath expression is unknown", budget: "budgetPath: ${{ inputs.budget }}", expected: Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  perf:
+    steps:
+      - uses: treosh/lighthouse-ci-action@v12
+        with:
+          urls: https://example.com
+`
+			if tc.budget != "" {
+				workflow += "          " + tc.budget + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Performance Testing"])
+		})
+	}
+}
+
 // Both size-limit actions fail the job when a limit is exceeded.
 func TestSizeLimitActionsGradeEnforcing(t *testing.T) {
 	for _, uses := range []string{"andresz1/size-limit-action@v1", "ant-design/size-limit-action@master"} {

@@ -94,6 +94,8 @@ func TestSwallowed(t *testing.T) {
 		"# gitleaks detect || true":                                                false,
 		"":                                                                         false,
 		"if (gitleaks detect) { echo clean }":                                      true,
+		"python -c \"\nprint(1)\n\" ; gitleaks detect || true":                     true,
+		"bash -c '\ngitleaks detect --no-git\n' || true":                           false,
 		// A ; or || inside a quoted script belongs to that script (#679).
 		"bash -c 'gitleaks detect --no-git' || true":             true,
 		"bash -c 'gitleaks detect --no-git; echo done' || true":  true,

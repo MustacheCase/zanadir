@@ -283,10 +283,13 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool) (V
 		}
 	}
 	check := rule.ExitsZero
-	if check != nil && check.Input != "" && len(matched) == 0 &&
+	if check != nil && len(matched) == 0 && (check.Input != "" || check.Never) &&
 		slices.Contains(rule.ApplyOn, rules.FieldJobPackage) && job.Package != "" &&
 		rule.Regex != nil && rule.Regex.MatchString(job.Package) &&
 		(rule.Unless == nil || !rule.Unless.MatchString(job.Package)) {
+		if check.Never {
+			return Advisory, true
+		}
 		value := job.With[check.Input]
 		// Even a flag written inside an expression may not reach the action.
 		if runtimeExpression.MatchString(value) {
@@ -306,7 +309,9 @@ func envAssignments(rule *rules.Rule, env map[string]string) string {
 		}
 	}
 	if e := rule.ExitsZero; e != nil {
-		checks = append(checks, e.RunMatches.String())
+		if e.RunMatches != nil {
+			checks = append(checks, e.RunMatches.String())
+		}
 		if e.UnknownWhen != nil {
 			checks = append(checks, e.UnknownWhen.String())
 		}
@@ -340,12 +345,18 @@ func isWordByte(b byte) bool {
 }
 
 func exitsZero(check *rules.ExitsZeroUnless, commands []string, configs map[string]bool) (Verdict, bool) {
+	if check == nil || len(commands) == 0 {
+		return "", false
+	}
+	if check.Never {
+		return Advisory, true
+	}
 	fails := func(command string) bool {
 		// The mark follows any env: assignments written before it.
-		return check.RunMatches.MatchString(command) || check.HookRewrites &&
+		return check.RunMatches != nil && check.RunMatches.MatchString(command) || check.HookRewrites &&
 			shell.Assigns(command, strings.TrimSpace(wrapper.HookMark))
 	}
-	if check == nil || len(commands) == 0 || slices.ContainsFunc(commands, fails) {
+	if slices.ContainsFunc(commands, fails) {
 		return "", false
 	}
 	unclear := func(command string) bool {

@@ -94,6 +94,7 @@ func TestReviveExitsZeroUnlessSetExitStatus(t *testing.T) {
 		"revive -set_exit_status ./...":                    Enforcing,
 		"revive ./...":                                     Advisory,
 		"revive -config revive.toml -formatter json ./...": Unknown,
+		"revive $(go list ./...)":                          Unknown,
 	} {
 		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
 on: pull_request
@@ -1147,6 +1148,8 @@ func TestStroqGradesByFailOn(t *testing.T) {
 		"run: npx stroq inspect --sarif . --fail-on none":                                   Advisory,
 		"run: npx stroq inspect --sarif . > stroq.sarif || [ $? -eq 1 ]":                    Advisory,
 		"run: npx @stroq/cli vet --from .claude/skills/deploy":                              Advisory,
+		"run: stroq vet $(ls -d skills/*)":                                                  Advisory,
+		"run: stroq vet ${{ matrix.skill }}":                                                Advisory,
 		"uses: AGGIB/stroq-action@v1":                                                       Enforcing,
 		"uses: AGGIB/stroq-action@v1\n        with:\n          fail-on: none":               Advisory,
 		"uses: AGGIB/stroq-action@v1\n        with:\n          fail-on: ${{ inputs.mode }}": Unknown,
@@ -1184,7 +1187,7 @@ jobs:
 		"uses: vapier/coverity-scan-action@v1":                                   Advisory,
 		"uses: vapier/coverity-scan-action@v1\n        with:\n          email: ${{ secrets.COVERITY_SCAN_EMAIL }}\n          token: ${{ secrets.COVERITY_SCAN_TOKEN }}\n          command: make -j4": Advisory,
 		"uses: vapier/coverity-scan-action@v1\n        with:\n          dry_run: true":                                                                                                               Advisory,
-		"uses: vapier/coverity-scan-action@v1\n        with:\n          dry_run: ${{ inputs.dry }}":                                                                                                  Unknown,
+		"uses: vapier/coverity-scan-action@v1\n        with:\n          dry_run: ${{ inputs.dry }}":                                                                                                  Advisory,
 		"run: cov-configure --gcc": Verdict(""),
 	} {
 		t.Run(step, func(t *testing.T) {
@@ -1921,6 +1924,61 @@ jobs:
       - run: `+run+`
 `)
 		assert.Equal(t, expected, verdicts["Performance Testing"], run)
+	}
+}
+
+// Lighthouse CI fails only on an assertion: assert and --assert.* flags can,
+// a bare autorun or a --config file may, and collect-and-upload never does.
+func TestLighthouseCIExitsZeroUnlessAsserts(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"npx lhci autorun --upload.target=temporary-public-storage":                                        Advisory,
+		"npx lhci autorun --upload.target=temporary-public-storage --assert.preset=lighthouse:recommended": Enforcing,
+		"npx lhci assert":                                       Enforcing,
+		"pnpm dlx @lhci/cli@0.13.x assert":                      Enforcing,
+		"lhci autorun --config=./lighthouserc.json":             Unknown,
+		"lhci autorun":                                          Unknown,
+		"lhci autorun --collect.url http://localhost:3000":      Unknown,
+		"lhci autorun --collect.startServerCommand 'npm start'": Unknown,
+		`lhci autorun --collect.startServerCommand="npm run serve" --collect.url=http://localhost:3000`:  Unknown,
+		"lhci autorun --collect.startServerCommand 'npm start' --upload.target=temporary-public-storage": Advisory,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  perf:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Performance Testing"], run)
+	}
+}
+
+// treosh/lighthouse-ci-action asserts only when budgetPath is set.
+func TestLighthouseCIActionBudgetPathGradesAdvisory(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		budget   string
+		expected Verdict
+	}{
+		{name: "no budgetPath is advisory", expected: Advisory},
+		{name: "budgetPath file is a gate", budget: "budgetPath: ./budget.json", expected: Enforcing},
+		{name: "budgetPath expression is unknown", budget: "budgetPath: ${{ inputs.budget }}", expected: Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  perf:
+    steps:
+      - uses: treosh/lighthouse-ci-action@v12
+        with:
+          urls: https://example.com
+`
+			if tc.budget != "" {
+				workflow += "          " + tc.budget + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Performance Testing"])
+		})
 	}
 }
 

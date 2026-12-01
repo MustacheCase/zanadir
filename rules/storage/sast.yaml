@@ -203,5 +203,4 @@ rules:
     categories: ["SAST"]
     regex: "(?i)(?:(?:^|[\\s/])cov-build(?:\\.exe)?(?:\\s|$)|(?:^|[\\s/])coverity\\s+capture(?:\\s|$)|^vapier/coverity-scan-action$)"
     exitsZeroUnless:
-      input: "dry_run"
-      runMatches: "[^\\s\\S]"
+      never: true

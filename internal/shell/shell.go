@@ -114,8 +114,10 @@ func leading(words []string) int {
 	return n
 }
 
-// NormalizeCommand reduces the executable word to its unquoted basename.
-// Arguments and assignments retain their quoting; no shell expansion is done.
+// NormalizeCommand reduces the executable word to its unquoted basename and
+// drops the rustup toolchain word after cargo ("cargo +nightly fmt" is
+// "cargo fmt"). Arguments and assignments retain their quoting; no shell
+// expansion is done.
 func NormalizeCommand(command string) string {
 	words := split(strings.TrimSpace(command), false)
 	for i, word := range words {
@@ -131,9 +133,30 @@ func NormalizeCommand(command string) string {
 		if program != "" && !strings.HasSuffix(program, "/") && !strings.ContainsAny(program, "`\"'") && !strings.ContainsAny(base, "$\\() \t\n") {
 			words[i] = base
 		}
+		if words[i] == "cargo" {
+			words = slices.Delete(words, i+1, i+1+toolchainWords(words[i+1:]))
+		}
 		break
 	}
 	return strings.Join(words, " ")
+}
+
+// toolchainWords counts the words of a rustup toolchain selector at the start
+// of words: "+nightly", or a workflow expression such as "+${{ env.RUST }}",
+// which splits at its spaces.
+func toolchainWords(words []string) int {
+	if len(words) == 0 || len(words[0]) < 2 || words[0][0] != '+' {
+		return 0
+	}
+	if !strings.HasPrefix(words[0], "+${{") || strings.HasSuffix(words[0], "}}") {
+		return 1
+	}
+	for n, word := range words[1:] {
+		if strings.HasSuffix(word, "}}") {
+			return n + 2
+		}
+	}
+	return 0
 }
 
 // passiveCommands handle, fetch or look up a tool's files without running it:

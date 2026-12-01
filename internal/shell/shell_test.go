@@ -63,6 +63,19 @@ func TestNormalizeCommand(t *testing.T) {
 		`"/bin/grant check .`:                           `"/bin/grant check .`,
 		`"" check`:                                      `"" check`,
 		``:                                              ``,
+
+		// A rustup toolchain after cargo does not hide the sub-command (#752).
+		`cargo +nightly fmt --all -- --check`:                         `cargo fmt --all -- --check`,
+		`/home/runner/.cargo/bin/cargo +1.89.0 test --locked`:         `cargo test --locked`,
+		`RUSTFLAGS=-Awarnings cargo +nightly-2025-11-12 test -p core`: `RUSTFLAGS=-Awarnings cargo test -p core`,
+		`cargo +${{ env.RUST_VERSION_FMT }} fmt --all -- --check`:     `cargo fmt --all -- --check`,
+		`cargo +${{matrix.rust}} test`:                                `cargo test`,
+		`cargo +${{ env.RUST_VERSION_FMT fmt`:                         `cargo +${{ env.RUST_VERSION_FMT fmt`,
+		`cargo +nightly`:                                              `cargo`,
+		`cargo + fmt`:                                                 `cargo + fmt`,
+		`cargo fmt --check`:                                           `cargo fmt --check`,
+		`echo +nightly`:                                               `echo +nightly`,
+		`rustc +nightly --version`:                                    `rustc +nightly --version`,
 	} {
 		assert.Equal(t, want, shell.NormalizeCommand(command), command)
 	}
@@ -151,16 +164,17 @@ func TestEndsRelaxed(t *testing.T) {
 
 func TestPassive(t *testing.T) {
 	for command, want := range map[string]bool{
-		"chmod +x bin/grype":              true,
-		"python -m pip install bandit":    true,
-		"uv tool install ruff":            true,
-		"trivy --version":                 true,
-		"npm run lint":                    false,
-		"trivy fs --version-check .":      false,
-		"go run ./cmd/gosec ./...":        false,
-		"command -v shellcheck":           true,
-		"readlink -f node_modules/vitest": true,
-		"command shellcheck x.sh":         false,
+		"chmod +x bin/grype":                 true,
+		"python -m pip install bandit":       true,
+		"uv tool install ruff":               true,
+		"trivy --version":                    true,
+		"npm run lint":                       false,
+		"trivy fs --version-check .":         false,
+		"go run ./cmd/gosec ./...":           false,
+		"command -v shellcheck":              true,
+		"readlink -f node_modules/vitest":    true,
+		"command shellcheck x.sh":            false,
+		"cargo +nightly install cargo-udeps": true,
 
 		// A version or help check through a package runner runs no scan (#607).
 		"npx eslint --version":                true,

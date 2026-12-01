@@ -143,16 +143,16 @@ func NormalizeCommand(command string) string {
 
 // toolchainWords counts the words of a rustup toolchain selector at the start
 // of words: "+nightly", or a workflow expression such as "+${{ env.RUST }}",
-// which splits at its spaces.
+// which splits at its spaces and may carry a suffix: "+${{ env.RUST }}-gnu".
 func toolchainWords(words []string) int {
 	if len(words) == 0 || len(words[0]) < 2 || words[0][0] != '+' {
 		return 0
 	}
-	if !strings.HasPrefix(words[0], "+${{") || strings.HasSuffix(words[0], "}}") {
+	if !strings.HasPrefix(words[0], "+${{") || strings.Contains(words[0], "}}") {
 		return 1
 	}
 	for n, word := range words[1:] {
-		if strings.HasSuffix(word, "}}") {
+		if strings.Contains(word, "}}") {
 			return n + 2
 		}
 	}

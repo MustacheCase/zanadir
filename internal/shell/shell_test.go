@@ -69,6 +69,8 @@ func TestNormalizeCommand(t *testing.T) {
 		`/home/runner/.cargo/bin/cargo +1.89.0 test --locked`:         `cargo test --locked`,
 		`RUSTFLAGS=-Awarnings cargo +nightly-2025-11-12 test -p core`: `RUSTFLAGS=-Awarnings cargo test -p core`,
 		`cargo +${{ env.RUST_VERSION_FMT }} fmt --all -- --check`:     `cargo fmt --all -- --check`,
+		`cargo +${{ matrix.rust }}-x86_64-unknown-linux-gnu test`:     `cargo test`,
+		`cargo +${{matrix.rust}}-gnu test`:                            `cargo test`,
 		`cargo +${{matrix.rust}} test`:                                `cargo test`,
 		`cargo +${{ env.RUST_VERSION_FMT fmt`:                         `cargo +${{ env.RUST_VERSION_FMT fmt`,
 		`cargo +nightly`:                                              `cargo`,

@@ -134,8 +134,8 @@ type wrapper struct {
 	numeric bool
 }
 
-// nohup is left out: it runs a command in the background, where it cannot
-// fail the step.
+// nohup is left out: it is almost always used with &, and a backgrounded
+// command cannot fail the step.
 var wrappers = map[string]wrapper{
 	// -b runs the command in the background, like nohup.
 	"sudo": {

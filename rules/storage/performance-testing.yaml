@@ -54,16 +54,14 @@ rules:
       runMatches: "(?i)^true$"
 
   # compressed-size-action only reports the size difference. It has no fail
-  # input (feature request #107), so the step is always advisory. "no-such-input"
-  # is not a real input, so its value is always empty and never matches.
+  # input (feature request #107), so the step is always advisory.
   - id: "compressed-size-action-rule"
     name: "compressed-size-action"
     applyOn: ["Job.Package"]
     categories: ["Performance Testing"]
     regex: "(?i)^preactjs/compressed-size-action(?:@|$)"
     exitsZeroUnless:
-      input: "no-such-input"
-      runMatches: "[^\\s\\S]"
+      never: true
 
   # GitLab's own templates and CI/CD components, recorded by name from include:.
   - id: "gitlab-performance-template-rule"

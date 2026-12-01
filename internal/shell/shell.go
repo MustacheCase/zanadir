@@ -496,22 +496,26 @@ func skipHeredoc(text string, newline int, delimiter string) int {
 var namingFlags = set("--bin", "--package", "--chart", "--charts", "--tag", "-t", "--name", "--title",
 	"--message", "--author", "--label", "--target", "--repo")
 
-var shells = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd")
+var (
+	shells     = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd")
+	buildTools = set("sbt", "sbtn", "sbt.bat", "mill", "millw", "mill.bat")
+)
 
 // Invoked keeps the words that can name what a command runs. A quoted
 // argument to a flag is text, a commit message or a licence holder, unless
-// the command is a shell running it as a script; a naming flag's value
-// names a thing rather than running it.
+// the command is a shell running it as a script or a build tool running each
+// argument as a task; a naming flag's value names a thing rather than running it.
 func Invoked(words []string) []string {
 	if len(words) == 0 {
 		return nil
 	}
-	shell := shells[filepath.Base(words[0])]
+	base := filepath.Base(words[0])
+	keepQuoted := shells[base] || buildTools[base]
 	kept := []string{words[0]}
 	for i := 1; i < len(words); i++ {
 		flag := strings.HasPrefix(words[i-1], "-")
 		quoted := strings.ContainsAny(words[i][:1], `"'`)
-		if flag && (namingFlags[words[i-1]] || quoted && !shell) {
+		if flag && (namingFlags[words[i-1]] || quoted && !keepQuoted) {
 			continue
 		}
 		kept = append(kept, words[i])

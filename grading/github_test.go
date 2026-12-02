@@ -107,6 +107,29 @@ jobs:
 	}
 }
 
+// A rustup toolchain after cargo does not hide the sub-command from the rule.
+func TestCargoToolchainRulesGradeLikeThePlainCommand(t *testing.T) {
+	for _, tc := range []struct {
+		run, category string
+		expected      Verdict
+	}{
+		{"cargo +nightly fmt --all -- --check", "Linter", Enforcing},
+		{"cargo +stable clippy -- -D warnings", "Linter", Enforcing},
+		{"cargo +beta test --workspace", "Unit Tests", Enforcing},
+		{"cargo +nightly llvm-cov --lcov --output-path lcov.info", "Coverage", Enforcing},
+		{"cargo +1.99.1 test -p poc --features sandbox --no-run", "Unit Tests", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  rust:
+    steps:
+      - run: `+tc.run+`
+`)
+		assert.Equal(t, tc.expected, verdicts[tc.category], tc.run)
+	}
+}
+
 // buildifier defaults to -mode=fix and -lint=off (exits 0 on findings);
 // -mode=check, -mode=diff (-d) or -lint=warn fail the build unless -format=...
 // is passed, and -config may set mode/lint in a file.
@@ -2197,6 +2220,27 @@ func TestPesterExitFlagsGradeCorrectly(t *testing.T) {
 on: pull_request
 jobs:
   pwsh:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
+func TestSbtMillScalaCliGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"sbt +test":                     Enforcing,
+		`sbt -v "testOnly foo.BarSpec"`: Enforcing,
+		"./mill __.test":                Enforcing,
+		`./mill -ij1 "__.test"`:         Enforcing,
+		"scala-cli test .":              Enforcing,
+		"sbt test || true":              Advisory,
+		"sbt Test/compile":              "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
     steps:
       - run: `+run+`
 `)

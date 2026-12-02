@@ -114,8 +114,10 @@ func leading(words []string) int {
 	return n
 }
 
-// NormalizeCommand reduces the executable word to its unquoted basename.
-// Arguments and assignments retain their quoting; no shell expansion is done.
+// NormalizeCommand reduces the executable word to its unquoted basename and
+// drops the rustup toolchain word after cargo ("cargo +nightly fmt" is
+// "cargo fmt"). Arguments and assignments retain their quoting; no shell
+// expansion is done.
 func NormalizeCommand(command string) string {
 	words := split(strings.TrimSpace(command), false)
 	for i, word := range words {
@@ -131,9 +133,30 @@ func NormalizeCommand(command string) string {
 		if program != "" && !strings.HasSuffix(program, "/") && !strings.ContainsAny(program, "`\"'") && !strings.ContainsAny(base, "$\\() \t\n") {
 			words[i] = base
 		}
+		if words[i] == "cargo" {
+			words = slices.Delete(words, i+1, i+1+toolchainWords(words[i+1:]))
+		}
 		break
 	}
 	return strings.Join(words, " ")
+}
+
+// toolchainWords counts the words of a rustup toolchain selector at the start
+// of words: "+nightly", or one holding workflow expressions such as
+// "+${{ env.RUST }}-gnu", which split at their spaces. It returns 0 when an
+// expression is left open.
+func toolchainWords(words []string) int {
+	if len(words) == 0 || len(words[0]) < 2 || words[0][0] != '+' {
+		return 0
+	}
+	open := 0
+	for n, word := range words {
+		open += strings.Count(word, "${{") - strings.Count(word, "}}")
+		if open <= 0 {
+			return n + 1
+		}
+	}
+	return 0
 }
 
 // passiveCommands handle, fetch or look up a tool's files without running it:
@@ -496,22 +519,26 @@ func skipHeredoc(text string, newline int, delimiter string) int {
 var namingFlags = set("--bin", "--package", "--chart", "--charts", "--tag", "-t", "--name", "--title",
 	"--message", "--author", "--label", "--target", "--repo")
 
-var shells = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd")
+var (
+	shells     = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd")
+	buildTools = set("sbt", "sbtn", "sbt.bat", "mill", "millw", "mill.bat")
+)
 
 // Invoked keeps the words that can name what a command runs. A quoted
 // argument to a flag is text, a commit message or a licence holder, unless
-// the command is a shell running it as a script; a naming flag's value
-// names a thing rather than running it.
+// the command is a shell running it as a script or a build tool running each
+// argument as a task; a naming flag's value names a thing rather than running it.
 func Invoked(words []string) []string {
 	if len(words) == 0 {
 		return nil
 	}
-	shell := shells[filepath.Base(words[0])]
+	base := filepath.Base(words[0])
+	keepQuoted := shells[base] || buildTools[base]
 	kept := []string{words[0]}
 	for i := 1; i < len(words); i++ {
 		flag := strings.HasPrefix(words[i-1], "-")
 		quoted := strings.ContainsAny(words[i][:1], `"'`)
-		if flag && (namingFlags[words[i-1]] || quoted && !shell) {
+		if flag && (namingFlags[words[i-1]] || quoted && !keepQuoted) {
 			continue
 		}
 		kept = append(kept, words[i])

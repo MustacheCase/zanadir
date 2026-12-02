@@ -356,3 +356,24 @@ templates:
         script:
           - pip install cisco-ai-skill-scanner==2.3.1
           - skill-scanner scan-all . --recursive --fail-on-severity high
+
+  - tool: "Ironheights"
+    platform: "github"
+    step: |
+      # Static rules only, no account or key. Exits 1 on review, 2 on block,
+      # and 3 if a file was skipped (for example node_modules installed
+      # earlier in the job); --allow-skipped stops a skip from failing it.
+      - name: Scan agent skills
+        run: npx --yes ironheights@0.37.0 scan . --no-color
+
+  - tool: "Ironheights"
+    platform: "gitlab"
+    step: |
+      # Static rules only, no account or key. Exits 1 on review, 2 on block,
+      # and 3 if a file was skipped; --allow-skipped stops a skip from
+      # failing the pipeline.
+      skill_scan:
+        stage: .pre
+        image: node:20-slim
+        script:
+          - npx --yes ironheights@0.37.0 scan . --no-color

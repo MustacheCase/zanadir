@@ -1222,6 +1222,30 @@ jobs:
 	})
 }
 
+// ironheights scan and its action fail on findings; the action's threatmodel mode scans no skills.
+func TestIronheightsGradesByMode(t *testing.T) {
+	for step, expected := range map[string]Verdict{
+		"run: npx --yes ironheights@0.37.0 scan .":                                                                                  Enforcing,
+		"run: npx --yes ironheights@0.37.0 scan . --fail-on critical":                                                               Enforcing,
+		"run: npx --yes ironheights@0.37.0 scan . || true":                                                                          Advisory,
+		"uses: Frank-Masciopinto/ironheights@v0.37.0\n        with:\n          version: 0.37.0":                                     Enforcing,
+		"uses: Frank-Masciopinto/ironheights@v0.37.0\n        with:\n          version: 0.37.0\n          mode: both":               Enforcing,
+		"uses: Frank-Masciopinto/ironheights@v0.37.0\n        with:\n          version: 0.37.0\n          mode: threatmodel":        Advisory,
+		"uses: Frank-Masciopinto/ironheights@v0.37.0\n        with:\n          version: 0.37.0\n          mode: ${{ inputs.mode }}": Unknown,
+	} {
+		t.Run(step, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - `+step+`
+`)
+			assert.Equal(t, expected, verdicts["Agent Skill Security"])
+		})
+	}
+}
+
 // A step is weakened only when every run of the tool in it is. kolide/launcher
 // gates on the first govulncheck and re-runs it with -format json to print.
 func TestWeakenedOnlyWhenEveryRunIs(t *testing.T) {

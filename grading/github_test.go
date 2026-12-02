@@ -2482,6 +2482,47 @@ jobs:
 	}
 }
 
+// cppcheck exits 0 on findings unless --error-exitcode names a non-zero code.
+func TestCppcheckErrorExitcodeControlsGating(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"cppcheck --enable=all --error-exitcode=1 src/":                     Enforcing,
+		"cppcheck --project=build/compile_commands.json --error-exitcode=2": Enforcing,
+		"cppcheck --error-exitcode=\"1\" src/":                              Enforcing,
+		"cppcheck --enable=warning,style --inline-suppr src/":               Advisory,
+		"cppcheck --error-exitcode=0 src/":                                  Advisory,
+		"cppcheck --error-exitcode=$CPPCHECK_EXIT src/":                     Unknown,
+		"cppcheck --error-exitcode=${{ inputs.exit-code }} src/":            Unknown,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+// These print something and exit without checking any code.
+func TestCppcheckWithoutAnalysisIsNotALinter(t *testing.T) {
+	for _, run := range []string{
+		"cppcheck --doc",
+		"cppcheck --errorlist > errors.xml",
+		"cppcheck --filesdir",
+		"cppcheck-htmlreport --file=report.xml --report-dir=html",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+run+`
+`)
+		assert.NotContains(t, verdicts, "Linter", run)
+	}
+}
+
 // zig fmt --check prints the files that are not formatted and exits 1.
 func TestZigFmtCheckGradesEnforcing(t *testing.T) {
 	for _, run := range []string{

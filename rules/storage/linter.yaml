@@ -305,6 +305,20 @@ rules:
       - runMatches: "(?:^|\\s)--(?:fix|autocorrect|lenient)(?:\\s|$)"
         verdict: "advisory"
 
+  # Periphery finds unused Swift code. "periphery" also names scripts and
+  # cache directories, so only the program followed by its scan sub-command
+  # counts. It exits 0 on findings unless --strict is given; strict: true in
+  # .periphery.yml, or in a file named by --config, does the same.
+  - id: "periphery-rule"
+    name: "Periphery"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])periphery\\s+scan(?:\\s|$)"
+    exitsZeroUnless:
+      runMatches: "(?:^|\\s)--strict(?:\\s|$)"
+      unknownWhen: "(?:^|\\s)--config(?:[= ]|$)"
+      configFiles: [".periphery.yml", ".periphery.yaml"]
+
   - id: "dart-analyze-rule"
     name: "dart analyze"
     applyOn: ["Job.Run"]

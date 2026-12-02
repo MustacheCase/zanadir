@@ -2227,6 +2227,33 @@ jobs:
 	}
 }
 
+func TestJuliaTestsAndCoverageGradeCorrectly(t *testing.T) {
+	for name, tc := range map[string]struct {
+		step     string
+		category string
+		expected Verdict
+	}{
+		"runtest action":                {step: "uses: julia-actions/julia-runtest@v1", category: "Unit Tests", expected: Enforcing},
+		"runtest action coverage false": {step: "uses: julia-actions/julia-runtest@v1\n        with:\n          coverage: false", category: "Unit Tests", expected: Enforcing},
+		"Pkg.test in -e":                {step: "run: julia --project -e 'using Pkg; Pkg.test()'", category: "Unit Tests", expected: Enforcing},
+		"runtests.jl script":            {step: "run: julia --project=. test/runtests.jl", category: "Unit Tests", expected: Enforcing},
+		"shell julia step":              {step: "shell: julia --color=yes {0}\n        run: |\n          using Pkg\n          Pkg.test(coverage=true)", category: "Unit Tests", expected: Enforcing},
+		"Pkg.test swallowed":            {step: "run: julia --project -e 'using Pkg; Pkg.test()' || true", category: "Unit Tests", expected: Advisory},
+		"Pkg.instantiate only":          {step: "run: julia --project -e 'using Pkg; Pkg.instantiate()'", category: "Unit Tests", expected: ""},
+		"processcoverage alone":         {step: "uses: julia-actions/julia-processcoverage@v1", category: "Coverage", expected: Enforcing},
+		"Coverage.jl Codecov submit":    {step: "run: julia -e 'using Coverage; Codecov.submit(process_folder())'", category: "Coverage", expected: Enforcing},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  julia:
+    steps:
+      - `+tc.step+`
+`)
+		assert.Equal(t, tc.expected, verdicts[tc.category], name)
+	}
+}
+
 // typos exits 2 when it finds a typo; -w / --write-changes fixes every typo
 // that has a single correction and only fails on the rest, so it is a fixer,
 // not a check.

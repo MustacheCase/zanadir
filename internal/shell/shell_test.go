@@ -240,6 +240,7 @@ func TestInvoked(t *testing.T) {
 		"gh release view --repo gitleaks/gitleaks --json tagName": "gh release view --repo --json tagName",
 		"docker build -t ghcr.io/aquasecurity/trivy:dev .":        "docker build -t .",
 		`bash -c "gitleaks detect --no-git"`:                      `bash -c "gitleaks detect --no-git"`,
+		`julia --project -e 'using Pkg; Pkg.test()'`:              `julia --project -e 'using Pkg; Pkg.test()'`,
 		"docker run --rm -v \"$PWD:/src\" aquasec/trivy fs /src":  "docker run --rm -v aquasec/trivy fs /src",
 		"python -m pyright src/requests/":                         "python -m pyright src/requests/",
 		"npx eslint .":                                            "npx eslint .",

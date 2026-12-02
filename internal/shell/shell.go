@@ -519,7 +519,7 @@ func skipHeredoc(text string, newline int, delimiter string) int {
 var namingFlags = set("--bin", "--package", "--chart", "--charts", "--tag", "-t", "--name", "--title",
 	"--message", "--author", "--label", "--target", "--repo")
 
-var shells = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd")
+var shells = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd", "julia")
 
 // Invoked keeps the words that can name what a command runs. A quoted
 // argument to a flag is text, a commit message or a licence holder, unless

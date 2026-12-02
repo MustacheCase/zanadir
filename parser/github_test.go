@@ -580,6 +580,24 @@ jobs:
 	assert.Empty(t, runs["actions/github-script"])
 }
 
+func TestGithubParserWrapsJuliaShellSteps(t *testing.T) {
+	artifact := parseOne(t, `on: pull_request
+jobs:
+  julia:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: julia --color=yes {0}
+        run: |
+          using Pkg
+          Pkg.test(coverage=true)
+      - shell: bash
+        run: echo ok
+`)
+	require.Len(t, artifact.Jobs, 2)
+	assert.Equal(t, "julia -e 'using Pkg\nPkg.test(coverage=true)\n'", artifact.Jobs[0].Run)
+	assert.Equal(t, "echo ok", artifact.Jobs[1].Run)
+}
+
 func TestGithubParserReadsGoreleaserActionArgs(t *testing.T) {
 	artifact := parseOne(t, "on: {push: {tags: ['v*']}}\njobs:\n  release:\n    runs-on: x\n    steps:\n      - uses: goreleaser/goreleaser-action@v6\n        with:\n          args: release --clean\n      - uses: goreleaser/goreleaser-action@v6\n")
 	var runs []string

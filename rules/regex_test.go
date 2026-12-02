@@ -234,8 +234,8 @@ func TestRuleRegexPrecision(t *testing.T) {
 		},
 		{
 			ruleID:         "coverage-results-step-rule",
-			shouldMatch:    []string{"PublishCodeCoverageResults", "recordCoverage", "publishCoverage", "coverage_report"},
-			shouldNotMatch: []string{"PublishTestResults", "PublishCodeCoverageResultsV2Wrapper", "coverage_report_upload"},
+			shouldMatch:    []string{"PublishCodeCoverageResults", "recordCoverage", "publishCoverage", "coverage_report", "julia-actions/julia-processcoverage"},
+			shouldNotMatch: []string{"PublishTestResults", "PublishCodeCoverageResultsV2Wrapper", "coverage_report_upload", "julia-actions/julia-processcoverage-extra"},
 		},
 		{
 			ruleID:         "test-results-step-rule",
@@ -1107,6 +1107,34 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{
 				"npx cypress open", "npx cypress verify", "npx cypress install", "npx cypress info",
 				"npx cypress cache path", "npm ci --prefix ./cypress-tests",
+			},
+		},
+		{
+			ruleID: "julia-test-rule",
+			shouldMatch: []string{
+				"julia-actions/julia-runtest",
+				`julia --project -e 'using Pkg; Pkg.test()'`,
+				`julia --check-bounds=yes --color=yes -e "using Pkg; Pkg.test(coverage=true)"`,
+				`julia --project=. -e 'import Pkg; Pkg.test(; coverage=true)'`,
+				`julia -e 'using Pkg; Pkg.test("OpenAPI")'`,
+				`julia -e 'using Pkg; Pkg.clone(pwd()); Pkg.build("MyPackage"); Pkg.test("MyPackage"; coverage = true)'`,
+				`julia --project=. -e 'using Pkg; Pkg.develop(;path="lib/TimespanLogging"); Pkg.instantiate(); Pkg.test("TimespanLogging")'`,
+				"julia --project=. test/runtests.jl",
+				"julia --code-coverage=user -t auto test/runtests.jl -p 0",
+				"xvfb-run julia --project=. --code-coverage=user test/runtests.jl",
+				`julia -e 'using Pkg; Pkg.develop([PackageSpec(path=pwd())]); include("lib/DaggerWebDash/test/runtests.jl")'`,
+				"julia --code-coverage=user -e '\nusing Pkg\ninclude(joinpath(\"test\", \"runtests.jl\"))\n' \"Git\"",
+			},
+			shouldNotMatch: []string{
+				`julia --project -e 'using Pkg; Pkg.instantiate()'`,
+				`julia -e 'using Pkg; Pkg.add("Test")'`,
+				"julia --project=docs docs/make.jl",
+				"sed -i 's/a/b/' test/runtests.jl",
+				"git diff --exit-code test/runtests.jl",
+				"julia --project test/runtests_gpu_helpers.jl",
+				"julia-actions/julia-buildpkg",
+				"julia-actions/julia-runtest-extra",
+				"npm run test:julia",
 			},
 		},
 		{

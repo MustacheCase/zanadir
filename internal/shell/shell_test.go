@@ -63,6 +63,23 @@ func TestNormalizeCommand(t *testing.T) {
 		`"/bin/grant check .`:                           `"/bin/grant check .`,
 		`"" check`:                                      `"" check`,
 		``:                                              ``,
+
+		// A rustup toolchain after cargo does not hide the sub-command (#752).
+		`cargo +nightly fmt --all -- --check`:                         `cargo fmt --all -- --check`,
+		`/home/runner/.cargo/bin/cargo +1.89.0 test --locked`:         `cargo test --locked`,
+		`RUSTFLAGS=-Awarnings cargo +nightly-2025-11-12 test -p core`: `RUSTFLAGS=-Awarnings cargo test -p core`,
+		`cargo +${{ env.RUST_VERSION_FMT }} fmt --all -- --check`:     `cargo fmt --all -- --check`,
+		`cargo +${{ matrix.rust }}-x86_64-unknown-linux-gnu test`:     `cargo test`,
+		`cargo +${{matrix.rust}}-${{ matrix.target }} test`:           `cargo test`,
+		`cargo +${{ matrix.rust }}-${{ matrix.target }} test`:         `cargo test`,
+		`cargo +${{matrix.rust}}-gnu test`:                            `cargo test`,
+		`cargo +${{matrix.rust}} test`:                                `cargo test`,
+		`cargo +${{ env.RUST_VERSION_FMT fmt`:                         `cargo +${{ env.RUST_VERSION_FMT fmt`,
+		`cargo +nightly`:                                              `cargo`,
+		`cargo + fmt`:                                                 `cargo + fmt`,
+		`cargo fmt --check`:                                           `cargo fmt --check`,
+		`echo +nightly`:                                               `echo +nightly`,
+		`rustc +nightly --version`:                                    `rustc +nightly --version`,
 	} {
 		assert.Equal(t, want, shell.NormalizeCommand(command), command)
 	}
@@ -94,9 +111,19 @@ func TestSwallowed(t *testing.T) {
 		"# gitleaks detect || true":                                                false,
 		"":                                                                         false,
 		"if (gitleaks detect) { echo clean }":                                      true,
-		"if (-not (gitleaks detect --report r.json)) { exit 1 }":                   false,
-		"if(!(gitleaks detect)) { exit 1 }":                                        false,
-		"if (gitleaks detect); then exit 1; fi":                                    false,
+		"python -c \"\nprint(1)\n\" ; gitleaks detect || true":                     true,
+		"bash -c '\ngitleaks detect --no-git\n' || true":                           false,
+		// A ; or || inside a quoted script belongs to that script (#679).
+		"bash -c 'gitleaks detect --no-git' || true":             true,
+		"bash -c 'gitleaks detect --no-git; echo done' || true":  true,
+		`sh -c "gitleaks detect && echo clean" || true`:          true,
+		`bash -c "gitleaks detect \"a;b\"; echo done" || true`:   true,
+		"bash -c 'gitleaks detect; echo done'":                   false,
+		"bash -c 'echo a || true'; gitleaks detect":              false,
+		`gitleaks detect --log-opts "a||b"`:                      false,
+		"if (-not (gitleaks detect --report r.json)) { exit 1 }": false,
+		"if(!(gitleaks detect)) { exit 1 }":                      false,
+		"if (gitleaks detect); then exit 1; fi":                  false,
 		// && splits a bash subshell condition, leaving "if (cd src" unclosed.
 		"if (cd src && gitleaks detect); then echo clean; fi": false,
 		"OUT=$(gitleaks detect)":                              false,
@@ -151,16 +178,17 @@ func TestEndsRelaxed(t *testing.T) {
 
 func TestPassive(t *testing.T) {
 	for command, want := range map[string]bool{
-		"chmod +x bin/grype":              true,
-		"python -m pip install bandit":    true,
-		"uv tool install ruff":            true,
-		"trivy --version":                 true,
-		"npm run lint":                    false,
-		"trivy fs --version-check .":      false,
-		"go run ./cmd/gosec ./...":        false,
-		"command -v shellcheck":           true,
-		"readlink -f node_modules/vitest": true,
-		"command shellcheck x.sh":         false,
+		"chmod +x bin/grype":                 true,
+		"python -m pip install bandit":       true,
+		"uv tool install ruff":               true,
+		"trivy --version":                    true,
+		"npm run lint":                       false,
+		"trivy fs --version-check .":         false,
+		"go run ./cmd/gosec ./...":           false,
+		"command -v shellcheck":              true,
+		"readlink -f node_modules/vitest":    true,
+		"command shellcheck x.sh":            false,
+		"cargo +nightly install cargo-udeps": true,
 
 		// A version or help check through a package runner runs no scan (#607).
 		"npx eslint --version":                true,
@@ -226,6 +254,10 @@ func TestInvoked(t *testing.T) {
 		"python -m pyright src/requests/":                         "python -m pyright src/requests/",
 		"npx eslint .":                                            "npx eslint .",
 		"mvn org.owasp:dependency-check-maven:check":              "mvn org.owasp:dependency-check-maven:check",
+		`sbt -v "+scalafmtCheckAll"`:                              `sbt -v "+scalafmtCheckAll"`,
+		`./mill -ij1 "__.test"`:                                   `./mill -ij1 "__.test"`,
+		`build/sbt -Dspark.version=3.5.0 "scalafixAll --check"`:   `build/sbt -Dspark.version=3.5.0 "scalafixAll --check"`,
+		`git commit -m "sbt test"`:                                "git commit -m",
 	} {
 		assert.Equal(t, want, strings.Join(shell.Invoked(shell.Words(command)), " "), command)
 	}

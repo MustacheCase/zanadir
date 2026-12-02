@@ -107,6 +107,29 @@ jobs:
 	}
 }
 
+// A rustup toolchain after cargo does not hide the sub-command from the rule.
+func TestCargoToolchainRulesGradeLikeThePlainCommand(t *testing.T) {
+	for _, tc := range []struct {
+		run, category string
+		expected      Verdict
+	}{
+		{"cargo +nightly fmt --all -- --check", "Linter", Enforcing},
+		{"cargo +stable clippy -- -D warnings", "Linter", Enforcing},
+		{"cargo +beta test --workspace", "Unit Tests", Enforcing},
+		{"cargo +nightly llvm-cov --lcov --output-path lcov.info", "Coverage", Enforcing},
+		{"cargo +1.99.1 test -p poc --features sandbox --no-run", "Unit Tests", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  rust:
+    steps:
+      - run: `+tc.run+`
+`)
+		assert.Equal(t, tc.expected, verdicts[tc.category], tc.run)
+	}
+}
+
 // buildifier defaults to -mode=fix and -lint=off (exits 0 on findings);
 // -mode=check, -mode=diff (-d) or -lint=warn fail the build unless -format=...
 // is passed, and -config may set mode/lint in a file.
@@ -424,6 +447,30 @@ jobs:
         `+raise+`
 `)
 		assert.Equal(t, expected, verdicts["SCA"], raise)
+	}
+}
+
+// A ; inside a quoted bash -c script does not end the outer command, so its
+// || true still weakens the tool the script runs (#679).
+func TestQuotedSemicolonKeepsTheOuterOr(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"bash -c 'gitleaks detect --no-git' || true":            Advisory,
+		"bash -c 'gitleaks detect --no-git; echo done' || true": Advisory,
+		"bash -c 'gitleaks detect --no-git; echo done'":         Enforcing,
+		// A quote left open at the end of a line spans lines, so a line that
+		// opens or closes it is read as unquoted, as before #679.
+		"python -c \"\n          print(1)\n          \" ; gitleaks detect || true": Advisory,
+		"bash -c '\n            gitleaks detect --no-git\n          ' || true":     Enforcing, // the same as main: || is on another line
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - run: |
+          `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Secrets Detection"], run)
 	}
 }
 
@@ -1886,6 +1933,34 @@ jobs:
 	}
 }
 
+// compressed-size-action has no fail input, so it only reports sizes and is
+// always advisory, whatever its inputs say.
+func TestCompressedSizeActionGradesAdvisory(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input string
+	}{
+		{name: "no inputs"},
+		{name: "repo-token", input: "repo-token: ${{ secrets.GITHUB_TOKEN }}"},
+		{name: "use-check", input: "use-check: true"},
+		{name: "minimum-change-threshold", input: "minimum-change-threshold: 1000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  size:
+    steps:
+      - uses: preactjs/compressed-size-action@v2
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, Advisory, verdicts["Performance Testing"])
+		})
+	}
+}
+
 // Size Limit fails on an exceeded limit unless --why, which exits 0.
 func TestSizeLimitWhyGradesAdvisory(t *testing.T) {
 	for run, expected := range map[string]Verdict{
@@ -2197,6 +2272,27 @@ func TestPesterExitFlagsGradeCorrectly(t *testing.T) {
 on: pull_request
 jobs:
   pwsh:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
+func TestSbtMillScalaCliGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"sbt +test":                     Enforcing,
+		`sbt -v "testOnly foo.BarSpec"`: Enforcing,
+		"./mill __.test":                Enforcing,
+		`./mill -ij1 "__.test"`:         Enforcing,
+		"scala-cli test .":              Enforcing,
+		"sbt test || true":              Advisory,
+		"sbt Test/compile":              "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
     steps:
       - run: `+run+`
 `)
@@ -2628,6 +2724,25 @@ jobs:
 			if tc.present {
 				assert.Equal(t, tc.expected, verdict)
 			}
+		})
+	}
+}
+
+func TestPythonUnittestInterpreterFlagsGradeEnforcing(t *testing.T) {
+	for _, run := range []string{
+		"python -B -m unittest discover -s tests",
+		"python3 -W ignore -m unittest",
+		"python -X dev -m unittest",
+	} {
+		t.Run(run, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  checks:
+    steps:
+      - run: `+run+`
+`)
+			assert.Equal(t, Enforcing, verdicts["Unit Tests"], run)
 		})
 	}
 }

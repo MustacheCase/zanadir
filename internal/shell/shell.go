@@ -114,8 +114,10 @@ func leading(words []string) int {
 	return n
 }
 
-// NormalizeCommand reduces the executable word to its unquoted basename.
-// Arguments and assignments retain their quoting; no shell expansion is done.
+// NormalizeCommand reduces the executable word to its unquoted basename and
+// drops the rustup toolchain word after cargo ("cargo +nightly fmt" is
+// "cargo fmt"). Arguments and assignments retain their quoting; no shell
+// expansion is done.
 func NormalizeCommand(command string) string {
 	words := split(strings.TrimSpace(command), false)
 	for i, word := range words {
@@ -131,9 +133,30 @@ func NormalizeCommand(command string) string {
 		if program != "" && !strings.HasSuffix(program, "/") && !strings.ContainsAny(program, "`\"'") && !strings.ContainsAny(base, "$\\() \t\n") {
 			words[i] = base
 		}
+		if words[i] == "cargo" {
+			words = slices.Delete(words, i+1, i+1+toolchainWords(words[i+1:]))
+		}
 		break
 	}
 	return strings.Join(words, " ")
+}
+
+// toolchainWords counts the words of a rustup toolchain selector at the start
+// of words: "+nightly", or one holding workflow expressions such as
+// "+${{ env.RUST }}-gnu", which split at their spaces. It returns 0 when an
+// expression is left open.
+func toolchainWords(words []string) int {
+	if len(words) == 0 || len(words[0]) < 2 || words[0][0] != '+' {
+		return 0
+	}
+	open := 0
+	for n, word := range words {
+		open += strings.Count(word, "${{") - strings.Count(word, "}}")
+		if open <= 0 {
+			return n + 1
+		}
+	}
+	return 0
 }
 
 // passiveCommands handle, fetch or look up a tool's files without running it:
@@ -230,12 +253,73 @@ func Passive(words []string) bool {
 }
 
 var (
-	statementEnd = regexp.MustCompile(`;|&&`)
 	// A failure handed to || is kept only if what follows fails again.
 	reraise    = regexp.MustCompile(`\bexit\s+(?:[1-9]|"?\$(?:\?|\{?[A-Za-z_]))|\bfalse\b|\breturn\s+[1-9]`)
 	conditions = set("if", "elif", "while", "until", "!")
 	tests      = set("[", "[[", "test")
 )
+
+// unquoted reports, for each byte of line, whether it sits outside quotes,
+// backticks and backslash escapes, the way split reads them, so a ; or ||
+// inside bash -c '...' belongs to the quoted script, not to the line. A line
+// whose quotes do not balance opens or closes a string that spans lines, and
+// reading it alone would take a closing quote for an opening one, so all of
+// such a line counts as unquoted.
+func unquoted(line string) []bool {
+	open := make([]bool, len(line))
+	quote := byte(0)
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case c == '\\' && quote != '\'' && i+1 < len(line):
+			i++
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"' || c == '`':
+			quote = c
+		default:
+			open[i] = true
+		}
+	}
+	if quote != 0 {
+		for i := range open {
+			open[i] = true
+		}
+	}
+	return open
+}
+
+// statementEnds returns the [start, end) of each ; and && in line that is not
+// quoted or escaped.
+func statementEnds(line string) [][]int {
+	open := unquoted(line)
+	var ends [][]int
+	for i := 0; i < len(line); i++ {
+		switch {
+		case !open[i]:
+		case line[i] == ';':
+			ends = append(ends, []int{i, i + 1})
+		case line[i] == '&' && i+1 < len(line) && line[i+1] == '&' && open[i+1]:
+			ends = append(ends, []int{i, i + 2})
+			i++
+		}
+	}
+	return ends
+}
+
+// unquotedIndex is strings.Index for a separator that is not quoted or
+// escaped.
+func unquotedIndex(text, separator string) int {
+	open := unquoted(text)
+	for i := 0; i+len(separator) <= len(text); i++ {
+		if open[i] && strings.HasPrefix(text[i:], separator) {
+			return i
+		}
+	}
+	return -1
+}
 
 // Swallowed reports whether a script discards the failure of every command
 // that runs reports true for: one followed by || and anything but a
@@ -272,10 +356,10 @@ func statements(script string) []statement {
 	textReraise, lineStart := lastReraise(text), 0
 	for _, line := range strings.Split(text, "\n") {
 		lineReraise, start, or := lastReraise(line), 0, -1
-		for _, end := range append(statementEnd.FindAllStringIndex(line, -1), []int{len(line), len(line)}) {
+		for _, end := range append(statementEnds(line), []int{len(line), len(line)}) {
 			if or < start {
 				or = len(line)
-				if i := strings.Index(line[start:], "||"); i >= 0 {
+				if i := unquotedIndex(line[start:], "||"); i >= 0 {
 					or = start + i
 				}
 			}
@@ -496,22 +580,26 @@ func skipHeredoc(text string, newline int, delimiter string) int {
 var namingFlags = set("--bin", "--package", "--chart", "--charts", "--tag", "-t", "--name", "--title",
 	"--message", "--author", "--label", "--target", "--repo")
 
-var shells = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd")
+var (
+	shells     = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd")
+	buildTools = set("sbt", "sbtn", "sbt.bat", "mill", "millw", "mill.bat")
+)
 
 // Invoked keeps the words that can name what a command runs. A quoted
 // argument to a flag is text, a commit message or a licence holder, unless
-// the command is a shell running it as a script; a naming flag's value
-// names a thing rather than running it.
+// the command is a shell running it as a script or a build tool running each
+// argument as a task; a naming flag's value names a thing rather than running it.
 func Invoked(words []string) []string {
 	if len(words) == 0 {
 		return nil
 	}
-	shell := shells[filepath.Base(words[0])]
+	base := filepath.Base(words[0])
+	keepQuoted := shells[base] || buildTools[base]
 	kept := []string{words[0]}
 	for i := 1; i < len(words); i++ {
 		flag := strings.HasPrefix(words[i-1], "-")
 		quoted := strings.ContainsAny(words[i][:1], `"'`)
-		if flag && (namingFlags[words[i-1]] || quoted && !shell) {
+		if flag && (namingFlags[words[i-1]] || quoted && !keepQuoted) {
 			continue
 		}
 		kept = append(kept, words[i])

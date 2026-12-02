@@ -603,7 +603,7 @@ rules:
   - id: "formatter-check-rule"
     applyOn: ["Job.Package", "Job.Run"]
     categories: ["Linter"]
-    regex: "(?i)\\b(?P<name>cargo\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>rustfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>prettier)(?:@\\S+)?\\s(?:[^\\n]*\\s)?(?:--check|-c|--list-different|-l)(?:\\s|$)|\\b(?P<name>black)\\s(?:[^\\n]*\\s)?--check(?:\\s|$)|\\b(?P<name>isort)\\s(?:[^\\n]*\\s)?(?:--check-only|--check|-c)(?:\\s|$)|\\b(?P<name>dotnet\\s+format)\\b[^\\n]*\\s--verify-no-changes\\b|\\b(?P<name>dart\\s+format)\\b[^\\n]*\\s--set-exit-if-changed\\b|\\b(?P<name>(?:terraform|tofu)\\s+fmt)\\b[^\\n]*\\s-check\\b|\\b(?P<name>shfmt)\\s(?:[^\\n]*\\s)?(?:-d|--diff)(?:\\s|$)|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*(?:--dry-run|-n)\\s[^\\n]*--Werror\\b|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*--Werror\\s[^\\n]*(?:--dry-run|-n)(?:\\s|$)|\\b(?P<name>spotless)(?::check|Check)\\b|\\b(?P<name>dprint)\\s+check\\b|\\b(?P<name>oxfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>mix\\s+format)\\b[^\\n]*\\s--check-formatted\\b|\\b(?P<name>deno\\s+fmt)\\b[^\\n]*\\s--check\\b|^(?P<name>dprint)/check$|^DoozyX/(?P<name>clang-format)-lint-action$"
+    regex: "(?i)\\b(?P<name>cargo\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>rustfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>prettier)(?:@\\S+)?\\s(?:[^\\n]*\\s)?(?:--check|-c|--list-different|-l)(?:\\s|$)|\\b(?P<name>black)\\s(?:[^\\n]*\\s)?--check(?:\\s|$)|\\b(?P<name>isort)\\s(?:[^\\n]*\\s)?(?:--check-only|--check|-c)(?:\\s|$)|\\b(?P<name>dotnet\\s+format)\\b[^\\n]*\\s--verify-no-changes\\b|\\b(?P<name>dart\\s+format)\\b[^\\n]*\\s--set-exit-if-changed\\b|\\b(?P<name>(?:terraform|tofu)\\s+fmt)\\b[^\\n]*\\s-check\\b|\\b(?P<name>shfmt)\\s(?:[^\\n]*\\s)?(?:-d|--diff)(?:\\s|$)|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*(?:--dry-run|-n)\\s[^\\n]*--Werror\\b|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*--Werror\\s[^\\n]*(?:--dry-run|-n)(?:\\s|$)|\\b(?P<name>spotless)(?::check|Check)\\b|\\b(?P<name>dprint)\\s+check\\b|\\b(?P<name>oxfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>mix\\s+format)\\b[^\\n]*\\s--check-formatted\\b|\\b(?P<name>deno\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>zig\\s+fmt)\\b[^\\n]*\\s--check\\b|^(?P<name>dprint)/check$|^DoozyX/(?P<name>clang-format)-lint-action$"
 
   # StyLua formats Lua and Luau. Plain stylua rewrites the files and exits 0;
   # only --check (-c) fails when a file needs formatting. The action runs
@@ -778,3 +778,12 @@ rules:
     weakenedWhen:
       - runMatches: "(?i)(?:^|[\\s/\"'])(?:syncpack(?:@[\\w.-]+)?[ \\t]+fix(?:-mismatches)?|syncpack-fix-mismatches)(?:[\\s\"']|$)"
         verdict: "partial"
+
+  # Import Linter checks Python imports against configured contracts. Only
+  # lint-imports and the import-linter lint subcommand perform the check;
+  # explore, drawgraph and the bare import-linter command do not.
+  - id: "import-linter-rule"
+    name: "Import Linter"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?im)^(?:(?:if|elif|while|until|!)\\s+)*(?:(?:uvx|uv\\s+(?:run|tool\\s+run)|poetry\\s+run|pdm\\s+run|hatch\\s+run|pipx\\s+run|pipenv\\s+run|rye\\s+run)(?:\\s+(?:--(?:directory|from|spec|group|python|project|with|index-url|default-index)(?:=|\\s+)\\S+|--\\S+))*\\s+)?(?:\\S*/)?(?:lint-imports|import-linter\\s+lint)(?:\\s|$)"

@@ -103,6 +103,7 @@ func TestReviveExitsZeroUnlessSetExitStatus(t *testing.T) {
 		"revive -set_exit_status ./...":                    Enforcing,
 		"revive ./...":                                     Advisory,
 		"revive -config revive.toml -formatter json ./...": Unknown,
+		"revive $(go list ./...)":                          Unknown,
 	} {
 		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
 on: pull_request
@@ -112,6 +113,29 @@ jobs:
       - run: `+run+`
 `)
 		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+// A rustup toolchain after cargo does not hide the sub-command from the rule.
+func TestCargoToolchainRulesGradeLikeThePlainCommand(t *testing.T) {
+	for _, tc := range []struct {
+		run, category string
+		expected      Verdict
+	}{
+		{"cargo +nightly fmt --all -- --check", "Linter", Enforcing},
+		{"cargo +stable clippy -- -D warnings", "Linter", Enforcing},
+		{"cargo +beta test --workspace", "Unit Tests", Enforcing},
+		{"cargo +nightly llvm-cov --lcov --output-path lcov.info", "Coverage", Enforcing},
+		{"cargo +1.99.1 test -p poc --features sandbox --no-run", "Unit Tests", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  rust:
+    steps:
+      - run: `+tc.run+`
+`)
+		assert.Equal(t, tc.expected, verdicts[tc.category], tc.run)
 	}
 }
 
@@ -432,6 +456,30 @@ jobs:
         `+raise+`
 `)
 		assert.Equal(t, expected, verdicts["SCA"], raise)
+	}
+}
+
+// A ; inside a quoted bash -c script does not end the outer command, so its
+// || true still weakens the tool the script runs (#679).
+func TestQuotedSemicolonKeepsTheOuterOr(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"bash -c 'gitleaks detect --no-git' || true":            Advisory,
+		"bash -c 'gitleaks detect --no-git; echo done' || true": Advisory,
+		"bash -c 'gitleaks detect --no-git; echo done'":         Enforcing,
+		// A quote left open at the end of a line spans lines, so a line that
+		// opens or closes it is read as unquoted, as before #679.
+		"python -c \"\n          print(1)\n          \" ; gitleaks detect || true": Advisory,
+		"bash -c '\n            gitleaks detect --no-git\n          ' || true":     Enforcing, // the same as main: || is on another line
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - run: |
+          `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Secrets Detection"], run)
 	}
 }
 
@@ -1132,6 +1180,8 @@ func TestStroqGradesByFailOn(t *testing.T) {
 		"run: npx stroq inspect --sarif . --fail-on none":                                   Advisory,
 		"run: npx stroq inspect --sarif . > stroq.sarif || [ $? -eq 1 ]":                    Advisory,
 		"run: npx @stroq/cli vet --from .claude/skills/deploy":                              Advisory,
+		"run: stroq vet $(ls -d skills/*)":                                                  Advisory,
+		"run: stroq vet ${{ matrix.skill }}":                                                Advisory,
 		"uses: AGGIB/stroq-action@v1":                                                       Enforcing,
 		"uses: AGGIB/stroq-action@v1\n        with:\n          fail-on: none":               Advisory,
 		"uses: AGGIB/stroq-action@v1\n        with:\n          fail-on: ${{ inputs.mode }}": Unknown,
@@ -1147,6 +1197,38 @@ jobs:
 			assert.Equal(t, expected, verdicts["Agent Skill Security"])
 		})
 	}
+}
+
+// Coverity Scan analyses the upload on its own server, so findings never fail the job.
+func TestCoverityIsAdvisory(t *testing.T) {
+	grade := func(t *testing.T, trigger, step string) Verdict {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: `+trigger+`
+jobs:
+  coverity:
+    steps:
+      - `+step+`
+`)
+		return verdicts["SAST"]
+	}
+	for step, expected := range map[string]Verdict{
+		"run: cov-build --dir cov-int make":                                      Advisory,
+		"run: cov-analysis-linux64/bin/cov-build --dir cov-int make":             Advisory,
+		"run: cov-build.exe --dir cov-int msbuild rufus.sln /m":                  Advisory,
+		"run: coverity capture --project-dir ./ --dir cov-int --language python": Advisory,
+		"uses: vapier/coverity-scan-action@v1":                                   Advisory,
+		"uses: vapier/coverity-scan-action@v1\n        with:\n          email: ${{ secrets.COVERITY_SCAN_EMAIL }}\n          token: ${{ secrets.COVERITY_SCAN_TOKEN }}\n          command: make -j4": Advisory,
+		"uses: vapier/coverity-scan-action@v1\n        with:\n          dry_run: true":                                                                                                               Advisory,
+		"uses: vapier/coverity-scan-action@v1\n        with:\n          dry_run: ${{ inputs.dry }}":                                                                                                  Advisory,
+		"run: cov-configure --gcc": Verdict(""),
+	} {
+		t.Run(step, func(t *testing.T) {
+			assert.Equal(t, expected, grade(t, "pull_request", step))
+		})
+	}
+	t.Run("on push", func(t *testing.T) {
+		assert.Equal(t, Advisory, grade(t, "push", "run: cov-build --dir cov-int make"))
+	})
 }
 
 // A step is weakened only when every run of the tool in it is. kolide/launcher
@@ -1860,6 +1942,34 @@ jobs:
 	}
 }
 
+// compressed-size-action has no fail input, so it only reports sizes and is
+// always advisory, whatever its inputs say.
+func TestCompressedSizeActionGradesAdvisory(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input string
+	}{
+		{name: "no inputs"},
+		{name: "repo-token", input: "repo-token: ${{ secrets.GITHUB_TOKEN }}"},
+		{name: "use-check", input: "use-check: true"},
+		{name: "minimum-change-threshold", input: "minimum-change-threshold: 1000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  size:
+    steps:
+      - uses: preactjs/compressed-size-action@v2
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, Advisory, verdicts["Performance Testing"])
+		})
+	}
+}
+
 // Size Limit fails on an exceeded limit unless --why, which exits 0.
 func TestSizeLimitWhyGradesAdvisory(t *testing.T) {
 	for run, expected := range map[string]Verdict{
@@ -1877,6 +1987,61 @@ jobs:
 	}
 }
 
+// Lighthouse CI fails only on an assertion: assert and --assert.* flags can,
+// a bare autorun or a --config file may, and collect-and-upload never does.
+func TestLighthouseCIExitsZeroUnlessAsserts(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"npx lhci autorun --upload.target=temporary-public-storage":                                        Advisory,
+		"npx lhci autorun --upload.target=temporary-public-storage --assert.preset=lighthouse:recommended": Enforcing,
+		"npx lhci assert":                                       Enforcing,
+		"pnpm dlx @lhci/cli@0.13.x assert":                      Enforcing,
+		"lhci autorun --config=./lighthouserc.json":             Unknown,
+		"lhci autorun":                                          Unknown,
+		"lhci autorun --collect.url http://localhost:3000":      Unknown,
+		"lhci autorun --collect.startServerCommand 'npm start'": Unknown,
+		`lhci autorun --collect.startServerCommand="npm run serve" --collect.url=http://localhost:3000`:  Unknown,
+		"lhci autorun --collect.startServerCommand 'npm start' --upload.target=temporary-public-storage": Advisory,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  perf:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Performance Testing"], run)
+	}
+}
+
+// treosh/lighthouse-ci-action asserts only when budgetPath is set.
+func TestLighthouseCIActionBudgetPathGradesAdvisory(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		budget   string
+		expected Verdict
+	}{
+		{name: "no budgetPath is advisory", expected: Advisory},
+		{name: "budgetPath file is a gate", budget: "budgetPath: ./budget.json", expected: Enforcing},
+		{name: "budgetPath expression is unknown", budget: "budgetPath: ${{ inputs.budget }}", expected: Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  perf:
+    steps:
+      - uses: treosh/lighthouse-ci-action@v12
+        with:
+          urls: https://example.com
+`
+			if tc.budget != "" {
+				workflow += "          " + tc.budget + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Performance Testing"])
+		})
+	}
+}
+
 // Both size-limit actions fail the job when a limit is exceeded.
 func TestSizeLimitActionsGradeEnforcing(t *testing.T) {
 	for _, uses := range []string{"andresz1/size-limit-action@v1", "ant-design/size-limit-action@master"} {
@@ -1890,6 +2055,28 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
 `)
 		assert.Equal(t, Enforcing, verdicts["Performance Testing"], uses)
+	}
+}
+
+// bundlewatch fails the job when a file is too big; update-max-sizes checks nothing.
+func TestBundlewatchGrades(t *testing.T) {
+	for step, expected := range map[string]Verdict{
+		"run: npx bundlewatch --config .bundlewatch.config.json": Enforcing,
+		"run: npx bundlewatch --no-compare":                      Enforcing,
+		"uses: jackyef/bundlewatch-gh-action@0.3.0":              Enforcing,
+		"run: npx bundlewatch || true":                           Advisory,
+		"run: npx bundlewatch update-max-sizes --write":          Verdict(""),
+	} {
+		t.Run(step, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  size:
+    steps:
+      - `+step+`
+`)
+			assert.Equal(t, expected, verdicts["Performance Testing"])
+		})
 	}
 }
 
@@ -2101,6 +2288,27 @@ jobs:
 	}
 }
 
+func TestSbtMillScalaCliGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"sbt +test":                     Enforcing,
+		`sbt -v "testOnly foo.BarSpec"`: Enforcing,
+		"./mill __.test":                Enforcing,
+		`./mill -ij1 "__.test"`:         Enforcing,
+		"scala-cli test .":              Enforcing,
+		"sbt test || true":              Advisory,
+		"sbt Test/compile":              "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
 // typos exits 2 when it finds a typo; -w / --write-changes fixes every typo
 // that has a single correction and only fails on the rest, so it is a fixer,
 // not a check.
@@ -2283,6 +2491,40 @@ jobs:
 	}
 }
 
+// zig fmt --check prints the files that are not formatted and exits 1.
+func TestZigFmtCheckGradesEnforcing(t *testing.T) {
+	for _, run := range []string{
+		"zig fmt --check .",
+		"nix develop -c zig fmt --check .",
+		"zig fmt --check --ast-check src",
+		"zig fmt src build.zig --check",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, Enforcing, verdicts["Linter"], run)
+	}
+}
+
+// Without --check, zig fmt rewrites the files and exits 0, and zig build fmt
+// runs a step from build.zig that zanadir does not read.
+func TestZigFmtWithoutCheckIsNotALinter(t *testing.T) {
+	for _, run := range []string{"zig fmt .", "zig fmt --ast-check src", "zig build fmt"} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.NotContains(t, verdicts, "Linter", run)
+	}
+}
+
 func TestTerraformDocsActionFailOnDiff(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -2302,6 +2544,26 @@ func TestTerraformDocsActionFailOnDiff(t *testing.T) {
 			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
 			assert.Equal(t, tc.expected, verdicts["Linter"])
 		})
+	}
+}
+
+// Import Linter fails when a configured import contract is broken.
+func TestImportLinterGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"lint-imports":                              Enforcing,
+		"lint-imports --config pyproject.toml":      Enforcing,
+		"uv run --directory api --dev lint-imports": Enforcing,
+		"import-linter lint":                        Enforcing,
+		"lint-imports || true":                      Advisory,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  imports:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
 	}
 }
 
@@ -2429,6 +2691,25 @@ jobs:
 			}
 			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
 			assert.Equal(t, tc.expected, verdicts["Linter"])
+		})
+	}
+}
+
+func TestPythonUnittestInterpreterFlagsGradeEnforcing(t *testing.T) {
+	for _, run := range []string{
+		"python -B -m unittest discover -s tests",
+		"python3 -W ignore -m unittest",
+		"python -X dev -m unittest",
+	} {
+		t.Run(run, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  checks:
+    steps:
+      - run: `+run+`
+`)
+			assert.Equal(t, Enforcing, verdicts["Unit Tests"], run)
 		})
 	}
 }

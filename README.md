@@ -1102,7 +1102,7 @@ rules:
       - runMatches: '--report-only'
         verdict: advisory       # advisory or partial
     exitsZeroUnless:            # optional, for a tool that only reports by default
-      runMatches: '--fail'      # the flag that makes it fail
+      runMatches: '--fail'      # the flag that makes it fail (or never: true when it can never fail)
       hookRewrites: true        # optional: a formatter that rewrites files; run by a pre-commit hook, it fails
 ```
 
@@ -1141,8 +1141,10 @@ over the workflow's actions: when one matches, the workflow's steps decide and
 its name does not count (`unlessPackage: '^acme/scan-action'`).
 
 An `exitsZeroUnless` with `input` requires `Job.Package` in `applyOn`; it may
-also include `Job.Run` to grade direct commands. Without `input`, it requires
-`Job.Run`. The `runMatches` regex is required in either case.
+also include `Job.Run` to grade direct commands. Without `input` or `never`, it
+requires `Job.Run`. The `runMatches` regex is required unless `never: true` is
+set: `never: true` works on `Job.Run` and `Job.Package`, and takes no
+`runMatches`, `input`, `unknownWhen`, `configFiles` or `hookRewrites`.
 
 A command's executable is matched by its unquoted basename: `"$RUNNER_TEMP/grant" check`
 is recognised as `grant check`. Arguments keep their quoting, and the original

@@ -1933,6 +1933,34 @@ jobs:
 	}
 }
 
+// compressed-size-action has no fail input, so it only reports sizes and is
+// always advisory, whatever its inputs say.
+func TestCompressedSizeActionGradesAdvisory(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input string
+	}{
+		{name: "no inputs"},
+		{name: "repo-token", input: "repo-token: ${{ secrets.GITHUB_TOKEN }}"},
+		{name: "use-check", input: "use-check: true"},
+		{name: "minimum-change-threshold", input: "minimum-change-threshold: 1000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  size:
+    steps:
+      - uses: preactjs/compressed-size-action@v2
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, Advisory, verdicts["Performance Testing"])
+		})
+	}
+}
+
 // Size Limit fails on an exceeded limit unless --why, which exits 0.
 func TestSizeLimitWhyGradesAdvisory(t *testing.T) {
 	for run, expected := range map[string]Verdict{

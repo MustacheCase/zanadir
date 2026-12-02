@@ -155,6 +155,18 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "compressed-size-action-rule",
+			shouldMatch: []string{
+				"preactjs/compressed-size-action",
+				"preactjs/compressed-size-action@v2",
+				"preactjs/compressed-size-action@f322c295dde06a1cb7ccaef105732dd8a726d1d9",
+			},
+			shouldNotMatch: []string{
+				"fiberplane/compressed-size-action", "figma/actions-compressed-size",
+				"preactjs/compressed-size-action-extra@v2", "npx compressed-size-action",
+			},
+		},
+		{
 			ruleID: "blastradius-rule",
 			shouldMatch: []string{
 				"jondot/blastradius", "br hunt npm:evil-dep@1.2.3 --path . --fail-if found",

@@ -2381,6 +2381,56 @@ jobs:
 	}
 }
 
+func TestScalafmtGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"sbt scalafmtCheckAll":                   Enforcing,
+		"./bin/scalafmt --test":                  Enforcing,
+		"./mill __.checkFormat":                  Enforcing,
+		`./mill -j1 "_.jvm[_].__.checkFormat"`:   Enforcing,
+		`sbt -v "+scalafmtCheckAll"`:             Enforcing,
+		"scala-cli fmt . --check":                Enforcing,
+		"sbt scalafmtCheckAll || true":           Advisory,
+		"sbt scalafmtAll":                        "",
+		"./mill mill.scalalib.scalafmt/reformat": "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+func TestScalafmtActionArgumentsInputGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		input    string
+		expected Verdict
+	}{
+		{name: "default is enforcing", expected: Enforcing},
+		{name: "list flag is enforcing", input: "arguments: '--list --mode diff-ref=origin/main'", expected: Enforcing},
+		{name: "without check flag is advisory", input: "arguments: core pekko", expected: Advisory},
+		{name: "expression is unknown", input: "arguments: ${{ inputs.args }}", expected: Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  format:
+    steps:
+      - uses: jrouly/scalafmt-native-action@v5
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Linter"])
+		})
+	}
+}
+
 // ast-grep scan exits 1 when a rule at the error level matches; --update-all
 // fixes the matches it can, and --warning/--info/--hint/--off lower every
 // rule, so nothing can fail.

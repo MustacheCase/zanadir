@@ -2444,6 +2444,19 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "composer-validate-rule",
+			shouldMatch: []string{
+				"composer validate", "composer validate --strict", "composer validate --no-check-publish --strict",
+				"composer validate --no-check-lock", "composer --working-dir=sdk validate --strict",
+				"php composer.phar validate", "./composer.phar validate --strict", "composer validate --with-dependencies",
+			},
+			shouldNotMatch: []string{
+				"composer install --no-interaction", "composer update --lock", "composer audit",
+				"composer run-script validate", "composer run validate", "composer require --dev phpunit/phpunit",
+				"npm run validate",
+			},
+		},
+		{
 			ruleID: "oasdiff-rule",
 			shouldMatch: []string{
 				"oasdiff breaking base.yaml revision.yaml",

@@ -111,9 +111,19 @@ func TestSwallowed(t *testing.T) {
 		"# gitleaks detect || true":                                                false,
 		"":                                                                         false,
 		"if (gitleaks detect) { echo clean }":                                      true,
-		"if (-not (gitleaks detect --report r.json)) { exit 1 }":                   false,
-		"if(!(gitleaks detect)) { exit 1 }":                                        false,
-		"if (gitleaks detect); then exit 1; fi":                                    false,
+		"python -c \"\nprint(1)\n\" ; gitleaks detect || true":                     true,
+		"bash -c '\ngitleaks detect --no-git\n' || true":                           false,
+		// A ; or || inside a quoted script belongs to that script (#679).
+		"bash -c 'gitleaks detect --no-git' || true":             true,
+		"bash -c 'gitleaks detect --no-git; echo done' || true":  true,
+		`sh -c "gitleaks detect && echo clean" || true`:          true,
+		`bash -c "gitleaks detect \"a;b\"; echo done" || true`:   true,
+		"bash -c 'gitleaks detect; echo done'":                   false,
+		"bash -c 'echo a || true'; gitleaks detect":              false,
+		`gitleaks detect --log-opts "a||b"`:                      false,
+		"if (-not (gitleaks detect --report r.json)) { exit 1 }": false,
+		"if(!(gitleaks detect)) { exit 1 }":                      false,
+		"if (gitleaks detect); then exit 1; fi":                  false,
 		// && splits a bash subshell condition, leaving "if (cd src" unclosed.
 		"if (cd src && gitleaks detect); then echo clean; fi": false,
 		"OUT=$(gitleaks detect)":                              false,
@@ -245,6 +255,10 @@ func TestInvoked(t *testing.T) {
 		"python -m pyright src/requests/":                         "python -m pyright src/requests/",
 		"npx eslint .":                                            "npx eslint .",
 		"mvn org.owasp:dependency-check-maven:check":              "mvn org.owasp:dependency-check-maven:check",
+		`sbt -v "+scalafmtCheckAll"`:                              `sbt -v "+scalafmtCheckAll"`,
+		`./mill -ij1 "__.test"`:                                   `./mill -ij1 "__.test"`,
+		`build/sbt -Dspark.version=3.5.0 "scalafixAll --check"`:   `build/sbt -Dspark.version=3.5.0 "scalafixAll --check"`,
+		`git commit -m "sbt test"`:                                "git commit -m",
 	} {
 		assert.Equal(t, want, strings.Join(shell.Invoked(shell.Words(command)), " "), command)
 	}

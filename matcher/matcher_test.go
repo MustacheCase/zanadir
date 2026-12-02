@@ -365,6 +365,9 @@ func TestQuotedPathsUseExistingCatalogueRules(t *testing.T) {
 		{`"/tmp/k6/" run load.js`, models.CategoryTitle("Performance Testing"), false},
 		{`"./bin/trivy" fs .`, models.CategoryTitle("SCA"), true},
 		{`"./bin/trivy" fs --scanners secret .`, models.CategoryTitle("SCA"), false},
+		{`sbt -v "testOnly foo.BarSpec"`, models.CategoryTitle("Unit Tests"), true},
+		{`./mill -ij1 "__.test"`, models.CategoryTitle("Unit Tests"), true},
+		{`sbt -v "Test/compile"`, models.CategoryTitle("Unit Tests"), false},
 	} {
 		found := matcher.NewMatchService().Match([]*models.Artifact{{Jobs: []*models.Job{{Run: tt.run}}}}, rs.GetCategoryRules(tt.category))
 		assert.Equal(t, tt.want, len(found) > 0, tt.run)

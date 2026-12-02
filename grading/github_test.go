@@ -2685,3 +2685,22 @@ jobs:
 		})
 	}
 }
+
+func TestPythonUnittestInterpreterFlagsGradeEnforcing(t *testing.T) {
+	for _, run := range []string{
+		"python -B -m unittest discover -s tests",
+		"python3 -W ignore -m unittest",
+		"python -X dev -m unittest",
+	} {
+		t.Run(run, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  checks:
+    steps:
+      - run: `+run+`
+`)
+			assert.Equal(t, Enforcing, verdicts["Unit Tests"], run)
+		})
+	}
+}

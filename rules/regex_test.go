@@ -1071,6 +1071,12 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"mvn -Dmaven.test.skip=false test",
 				"meson test -C _build", ".gitlab-ci/run-tests.sh _build x11", "./scripts/run_tests.sh",
 				"mvn -B verify", "./mvnw verify -Pci", "./gradlew check", "python -m unittest discover", "python3.12 -m unittest",
+				`python -B -m unittest discover -s tests -p "test_*.py"`,
+				"python3 -B -m unittest discover -s tests/hermes -v",
+				"sudo python3 -B -m unittest discover -s packaging/installer/tests -p test_dem_pair.py -v",
+				"python3.12 -u -m unittest", "python -W ignore -m unittest discover",
+				"python -X dev -m unittest", "python -bb -Wdefault -m unittest discover",
+
 				"bun test", "deno test -A", "swift test --parallel",
 				"cargo nextest run --workspace", "cargo nextest run --profile ci --no-fail-fast", "cargo nextest r --workspace",
 				"bats test/", "./test/bats/bin/bats --tap test", "npx bats tests",
@@ -1122,6 +1128,10 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"npx playwright install --with-deps chromium", "npx playwright install-deps", "pnpm exec playwright show-report",
 				"npx playwright codegen https://example.com", "npx playwright merge-reports --reporter html ./all-blob-reports",
 				"python -m playwright install --with-deps",
+				"python -B scripts/build.py", "python -m pip install unittest-xml-reporting",
+				"python -B -m pip install -r requirements.txt", `python -c "import unittest"`,
+				"python -I -m wifi_densepose.witness --data",
+
 				"helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.1.1", "helm lint charts/app", "helm template charts/app",
 				"docker pull helmunittest/helm-unittest:3.11.1-0.3.0", "make helm-unittest",
 				`docker cp "$CTN:c:\gopath\bin\gotestsum.exe" bin\`, "go build -o bin/gotestsum gotest.tools/gotestsum",

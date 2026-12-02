@@ -51,6 +51,7 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"unit-test-command-rule", "mvn -B -ntp clean verify", "mvn"},
 		{"unit-test-command-rule", "./gradlew build check", "gradlew"},
 		{"unit-test-command-rule", "python3 -m unittest discover", "unittest"},
+		{"unit-test-command-rule", "python3 -B -m unittest discover -s tests", "unittest"},
 		{"unit-test-command-rule", "pytest -q tests", "pytest"},
 		{"unit-test-command-rule", "(bats tests | tee out.txt)", "bats"},
 		{"unit-test-command-rule", "./test/bats/bin/bats --tap test", "bats"},

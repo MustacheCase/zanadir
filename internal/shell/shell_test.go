@@ -244,6 +244,10 @@ func TestInvoked(t *testing.T) {
 		"python -m pyright src/requests/":                         "python -m pyright src/requests/",
 		"npx eslint .":                                            "npx eslint .",
 		"mvn org.owasp:dependency-check-maven:check":              "mvn org.owasp:dependency-check-maven:check",
+		`sbt -v "+scalafmtCheckAll"`:                              `sbt -v "+scalafmtCheckAll"`,
+		`./mill -ij1 "__.test"`:                                   `./mill -ij1 "__.test"`,
+		`build/sbt -Dspark.version=3.5.0 "scalafixAll --check"`:   `build/sbt -Dspark.version=3.5.0 "scalafixAll --check"`,
+		`git commit -m "sbt test"`:                                "git commit -m",
 	} {
 		assert.Equal(t, want, strings.Join(shell.Invoked(shell.Words(command)), " "), command)
 	}

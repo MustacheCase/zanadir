@@ -2227,6 +2227,27 @@ jobs:
 	}
 }
 
+func TestSbtMillScalaCliGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"sbt +test":                     Enforcing,
+		`sbt -v "testOnly foo.BarSpec"`: Enforcing,
+		"./mill __.test":                Enforcing,
+		`./mill -ij1 "__.test"`:         Enforcing,
+		"scala-cli test .":              Enforcing,
+		"sbt test || true":              Advisory,
+		"sbt Test/compile":              "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
 // typos exits 2 when it finds a typo; -w / --write-changes fixes every typo
 // that has a single correction and only fails on the rest, so it is a fixer,
 // not a check.

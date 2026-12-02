@@ -779,6 +779,15 @@ rules:
       - runMatches: "(?i)(?:^|[\\s/\"'])(?:syncpack(?:@[\\w.-]+)?[ \\t]+fix(?:-mismatches)?|syncpack-fix-mismatches)(?:[\\s\"']|$)"
         verdict: "partial"
 
+  # yarn dedupe and pnpm dedupe merge duplicate copies of a package in the
+  # lockfile. Only --check (yarn also takes -c) reports the duplicates and
+  # exits non-zero without editing anything; the plain commands rewrite the
+  # lockfile and pass. npm dedupe has no check mode.
+  - id: "dedupe-check-rule"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "\\b(?P<name>yarn\\s+dedupe)\\b[^\\n]*\\s(?:--check|-c)(?:\\s|$)|\\b(?P<name>pnpm\\s+dedupe)\\b[^\\n]*\\s--check(?:\\s|$)"
+
   # Import Linter checks Python imports against configured contracts. Only
   # lint-imports and the import-linter lint subcommand perform the check;
   # explore, drawgraph and the bare import-linter command do not.

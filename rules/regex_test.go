@@ -2182,6 +2182,31 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "dedupe-check-rule",
+			shouldMatch: []string{
+				"yarn dedupe --check",
+				"yarn dedupe -c",
+				"yarn dedupe --strategy highest --check",
+				"yarn dedupe 'lodash' --check",
+				"pnpm dedupe --check",
+				"pnpm dedupe --check --ignore-scripts --ignore-pnpmfile",
+			},
+			shouldNotMatch: []string{
+				"yarn dedupe",
+				"yarn dedupe lodash",
+				"yarn dedupe --mode=update-lockfile",
+				"pnpm dedupe",
+				"pnpm prune && pnpm dedupe",
+				"pnpm dedupe --ignore-scripts",
+				"pnpm dedupe -c",
+				"npm dedupe",
+				"npm dedupe --legacy-peer-deps",
+				"yarn install --check-cache",
+				"yarn check",
+				"yarn dedupe --checked",
+			},
+		},
+		{
 			ruleID: "awesome-bot-rule",
 			shouldMatch: []string{
 				"awesome_bot README.md", `awesome_bot "${{ matrix.file }}" --allow-redirect --allow-dupe --allow-ssl`,

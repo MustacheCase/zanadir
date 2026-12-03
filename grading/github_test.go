@@ -2628,6 +2628,32 @@ jobs:
 	}
 }
 
+// composer validate exits 2 on a schema error or an out-of-date composer.lock,
+// with or without --strict.
+func TestComposerValidateGradesEnforcing(t *testing.T) {
+	for _, run := range []string{"composer validate", "composer validate --strict"} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  composer:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, Enforcing, verdicts["Linter"], run)
+	}
+}
+
+func TestComposerInstallIsNotALinter(t *testing.T) {
+	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  composer:
+    steps:
+      - run: composer install
+`)
+	assert.NotContains(t, verdicts, "Linter")
+}
+
 // cppcheck exits 0 on findings unless --error-exitcode names a non-zero code.
 func TestCppcheckErrorExitcodeControlsGating(t *testing.T) {
 	for run, expected := range map[string]Verdict{

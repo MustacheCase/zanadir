@@ -2891,3 +2891,21 @@ jobs:
 		})
 	}
 }
+
+func TestXcodebuildTestGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		`xcodebuild -scheme App -destination "platform=iOS Simulator,name=iPhone 16" test`: Enforcing,
+		"xcodebuild test-without-building -scheme App":                                     Enforcing,
+		"xcodebuild -scheme App test || true":                                              Advisory,
+		"xcodebuild build-for-testing -scheme App":                                         "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  ios:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}

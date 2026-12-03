@@ -28,7 +28,7 @@ rules:
   - id: "coverage-results-step-rule"
     applyOn: ["Job.Package"]
     categories: ["Coverage"]
-    regex: "(?i)^(?:publishcodecoverageresults|recordcoverage|publishcoverage|coverage_report)$"
+    regex: "(?i)^(?:publishcodecoverageresults|recordcoverage|publishcoverage|coverage_report|julia-actions/julia-processcoverage)$"
 
   # Coverage the test runner measures itself, which needs no upload service.
   - id: "coverage-command-rule"

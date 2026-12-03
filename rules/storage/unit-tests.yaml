@@ -65,6 +65,11 @@ rules:
       - input: "runTests"
         equals: "0"
         verdict: "advisory"
+  - id: "julia-test-rule"
+    name: "Pkg.test"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "Pkg\\.test\\(|(?:^|[\\s/])julia(?:\\.exe)?\\s[^\\n]*?[\\s/\"']runtests\\.jl\\b|\\binclude\\([^\\n]*runtests\\.jl\\b|^julia-actions/julia-runtest$"
   # Pester is PowerShell's test framework. Invoke-Pester reports failures and
   # sets $LASTEXITCODE without exiting, so whether a bare call fails the step
   # depends on what runs around it: GitHub's pwsh and powershell shells end

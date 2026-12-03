@@ -40,6 +40,27 @@ rules:
     categories: ["License Compliance"]
     regex: "(?i)\\breuse\\s+lint\\b|fsfe/reuse-action"
 
+  # license-eye header check and dependency check both exit 1. header fix
+  # always exits 0; dependency resolve fails on unknown licences but not on
+  # incompatible ones. No Artifact.Name: a workflow called license-eye may
+  # only run fix.
+  - id: "skywalking-eyes-rule"
+    name: "SkyWalking Eyes"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["License Compliance"]
+    regex: "(?im)^(?:go\\s+tool\\s+)?(?:\\S*/)?license-eye(?:\\s|$)|(?:^|[^\\w.-])apache/skywalking-eyes(?:[/:@\\s\"']|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)header\\s+fix(?:\\s|$)"
+        verdict: "advisory"
+      - input: "mode"
+        equals: "fix"
+        verdict: "advisory"
+      - runMatches: "(?:^|\\s)dep(?:endency)?\\s+resolve(?:\\s|$)"
+        verdict: "partial"
+      - input: "mode"
+        equals: "resolve"
+        verdict: "partial"
+
   # license-checker only lists licences unless --failOn or --onlyAllow is given.
   - id: "license-checker-rule"
     name: "license-checker"

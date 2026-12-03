@@ -65,6 +65,8 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"unit-test-command-rule", "sbtn test", "sbtn"},
 		{"unit-test-command-rule", "./mill __.test", "mill"},
 		{"unit-test-command-rule", "scala-cli test .", "scala-cli test"},
+		{"unit-test-command-rule", "zig build test", "zig"},
+		{"unit-test-command-rule", "zig test src/main.zig", "zig"},
 		{"coverage-command-rule", "pytest --cov=app tests", "pytest"},
 		{"coverage-command-rule", "go  test -coverprofile=c.out ./...", "go test"},
 		{"coverage-command-rule", "coverage run -m pytest", "coverage"},

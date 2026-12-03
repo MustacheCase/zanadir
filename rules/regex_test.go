@@ -1112,6 +1112,10 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"./mill foo.test.testOnly foo.BarTests",
 				"scala-cli test .", "scala-cli test . -S 3.7.4", "scala-cli test . --power --cross --require-tests",
 				"scala-cli --power test .",
+				"zig build test", "nix develop -c zig build test", "nix develop -c zig build -Dapp-runtime=none test",
+				"zig build test -Drenderer=metal -Dfont-backend=coretext_freetype",
+				"zig build -Dprebuilt_v8_path=v8/libc_v8_debug.a -Dtsan=true test", "zig build --summary all test",
+				"zig test src/main.zig", "zig test -O ReleaseSafe lib.zig",
 			},
 			shouldNotMatch: []string{
 				"if test -f go.mod; then echo yes; fi", `test -z "$VAR" && exit 1`,
@@ -1142,6 +1146,9 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"./mill __.compile", "./mill __.test.compile", "./mill -i __.publishArtifacts + __.test.run",
 				"./mill __.testClasspath", "./mill __.checkFormat",
 				"scala-cli compile --test src/", "scala-cli run test.scala",
+				"zig build", "zig build -Doptimize=ReleaseFast", "zig build run", "zig build fmt",
+				"zig build test-lib-vt", "zig build test-server", "zig build test_nlua0",
+				"zig build -Dtest-filter=foo install", "zig fmt --check .", "zig version", "zig env",
 			},
 		},
 		{

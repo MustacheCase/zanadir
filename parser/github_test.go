@@ -580,6 +580,24 @@ jobs:
 	assert.Empty(t, runs["actions/github-script"])
 }
 
+func TestGithubParserWrapsJuliaShellSteps(t *testing.T) {
+	artifact := parseOne(t, `on: pull_request
+jobs:
+  julia:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: julia --color=yes {0}
+        run: |
+          using Pkg
+          Pkg.test(coverage=true)
+      - shell: bash
+        run: echo ok
+`)
+	require.Len(t, artifact.Jobs, 2)
+	assert.Equal(t, "julia -e 'using Pkg\nPkg.test(coverage=true)\n'", artifact.Jobs[0].Run)
+	assert.Equal(t, "echo ok", artifact.Jobs[1].Run)
+}
+
 func TestGithubParserReadsGoreleaserActionArgs(t *testing.T) {
 	artifact := parseOne(t, "on: {push: {tags: ['v*']}}\njobs:\n  release:\n    runs-on: x\n    steps:\n      - uses: goreleaser/goreleaser-action@v6\n        with:\n          args: release --clean\n      - uses: goreleaser/goreleaser-action@v6\n")
 	var runs []string
@@ -607,6 +625,24 @@ func TestGithubParserReadsCodeQLInitAsTheDatabaseItCreates(t *testing.T) {
 	assert.Equal(t, []string{"codeql database create --language=actions", "codeql database create --language=go,actions",
 		"codeql database create --language=javascript-typescript,python", "codeql database create", "codeql database create", ""}, runs,
 		"an expression, or no languages, says nothing")
+}
+
+func TestGithubParserReadsPypiPublishAsItsUpload(t *testing.T) {
+	artifact := parseOne(t, "on: release\njobs:\n  publish:\n    runs-on: x\n    steps:\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n        with:\n          attestations: true\n          repository-url: https://test.pypi.org/legacy/\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n        with:\n          attestations: false\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n        with:\n          password: ${{ secrets.PYPI_TOKEN }}\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n        with:\n          user: alice\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n        with:\n          repository_url: https://pkgs.example.com/simple/\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n        with:\n          attestations: ${{ inputs.attest }}\n")
+	var runs []string
+	for _, job := range artifact.Jobs {
+		runs = append(runs, job.Run)
+	}
+	assert.Equal(t, []string{"twine upload --attestations", "twine upload --repository-url https://test.pypi.org/legacy/ --attestations",
+		"twine upload", "twine upload", "twine upload", "twine upload --repository-url https://pkgs.example.com/simple/", "twine upload"}, runs,
+		"only trusted publishing to pypi.org attests")
 }
 
 func TestGithubParserReadsPreCommitActionsAsTheirCommand(t *testing.T) {
@@ -929,4 +965,105 @@ jobs:
           TRIVY_EXIT_CODE: 1
 `)
 	assert.Equal(t, map[string]string{"TRIVY_EXIT_CODE": "1"}, unread.Jobs[0].Env)
+}
+
+// A run: step starts in its own working-directory, else its job's defaults,
+// else the workflow's. ${{ env.NAME }} is put in; any other expression is not
+// known, so the step is taken to start in the root.
+func TestParseRunStepWorkingDirectory(t *testing.T) {
+	tests := []struct {
+		name     string
+		workflow string
+		want     string
+	}{
+		{"none", `
+jobs:
+  a:
+    steps:
+      - run: make lint
+`, ""},
+		{"workflow defaults", `
+defaults:
+  run:
+    working-directory: web
+jobs:
+  a:
+    steps:
+      - run: make lint
+`, "web"},
+		{"job defaults win over the workflow's", `
+defaults:
+  run:
+    working-directory: web
+jobs:
+  a:
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - run: make lint
+`, "api"},
+		{"the step's own wins", `
+defaults:
+  run:
+    working-directory: web
+jobs:
+  a:
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - run: make lint
+        working-directory: cli
+`, "cli"},
+		{"env reference", `
+env:
+  APP: services/app
+jobs:
+  a:
+    steps:
+      - run: make lint
+        working-directory: ${{ env.APP }}/src
+`, "services/app/src"},
+		{"job env reference", `
+jobs:
+  a:
+    env:
+      APP: services/app
+    defaults:
+      run:
+        working-directory: ${{env.APP}}
+    steps:
+      - run: make lint
+`, "services/app"},
+		{"unknown env reference", `
+jobs:
+  a:
+    steps:
+      - run: make lint
+        working-directory: ${{ env.MISSING }}
+`, ""},
+		{"other expression", `
+jobs:
+  a:
+    steps:
+      - run: make lint
+        working-directory: ${{ matrix.dir }}
+`, ""},
+		{"unreadable defaults", `
+defaults: [run]
+jobs:
+  a:
+    steps:
+      - run: make lint
+`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			artifact := parseOne(t, "name: w\non: push\n"+strings.TrimPrefix(tt.workflow, "\n"))
+			require.Len(t, artifact.Jobs, 1)
+			assert.Equal(t, "make lint", artifact.Jobs[0].Run)
+			assert.Equal(t, tt.want, artifact.Jobs[0].WorkingDirectory)
+		})
+	}
 }

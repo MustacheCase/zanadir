@@ -92,40 +92,206 @@ func split(text string, commands bool) []string {
 	return parts
 }
 
-// Words returns a command's program and arguments, past sudo and VAR=value.
+// Words returns a command's program and arguments, past VAR=value and the
+// wrappers that run it.
 func Words(command string) []string {
-	words := split(strings.TrimSpace(command), false)
-	for len(words) > 0 && (words[0] == "sudo" || strings.Contains(words[0], "=")) {
-		words = words[1:]
-	}
-	return words
+	return Unwrap(split(strings.TrimSpace(command), false))
 }
 
-// NormalizeCommand reduces the executable word to its unquoted basename.
-// Arguments and assignments retain their quoting; no shell expansion is done.
-func NormalizeCommand(command string) string {
+// Assigns reports whether a command sets assignment, written as VAR=value,
+// before its program rather than in an argument.
+func Assigns(command, assignment string) bool {
 	words := split(strings.TrimSpace(command), false)
-	for i, word := range words {
-		if word == "sudo" || conditions[word] || strings.Contains(word, "=") {
+	return slices.Contains(words[:leading(words)], assignment)
+}
+
+// leading counts the sudo and VAR=value words before a command's program.
+func leading(words []string) int {
+	n := 0
+	for n < len(words) && (words[n] == "sudo" || strings.Contains(words[n], "=")) {
+		n++
+	}
+	return n
+}
+
+// Unwrap returns words from the program a command runs, past VAR=value and
+// the wrappers that run it with their options and arguments. It returns
+// nothing when a wrapper runs nothing, and words from that wrapper on when it
+// has an option Unwrap doesn't know.
+func Unwrap(words []string) []string {
+	i, _ := program(words, false)
+	return words[i:]
+}
+
+// A wrapper runs the command that follows it. flags take no value, valued
+// options take the next word or an attached one (-oL, --user=x), describing
+// options make it run nothing the step waits for, and positional is how many
+// arguments of its own come before the command.
+type wrapper struct {
+	flags, valued, describing map[string]bool
+	positional                int
+	// numeric accepts nice's old -N form.
+	numeric bool
+}
+
+// nohup is left out: it is almost always used with &, and a backgrounded
+// command cannot fail the step.
+var wrappers = map[string]wrapper{
+	// -b runs the command in the background, like nohup.
+	"sudo": {
+		flags: set("-A", "--askpass", "-B", "--bell", "-E", "--preserve-env", "-H", "--set-home",
+			"-i", "--login", "-k", "--reset-timestamp", "-n", "--non-interactive", "-P", "--preserve-groups",
+			"-S", "--stdin", "-s", "--shell"),
+		valued: set("-u", "--user", "-g", "--group", "-C", "--close-from", "-D", "--chdir", "-h", "--host",
+			"-p", "--prompt", "-r", "--role", "-t", "--type", "-T", "--command-timeout", "-U", "--other-user"),
+		describing: set("-b", "--background"),
+	},
+	"env": {
+		flags:  set("-", "-i", "--ignore-environment", "-0", "--null", "-v", "--debug"),
+		valued: set("-u", "--unset", "-C", "--chdir", "-S", "--split-string"),
+	},
+	"timeout": {
+		flags:      set("--preserve-status", "--foreground", "-v", "--verbose"),
+		valued:     set("-s", "--signal", "-k", "--kill-after"),
+		positional: 1,
+	},
+	// The first argument is a mask, or with -c a CPU list.
+	"taskset": {
+		flags:      set("-a", "--all-tasks", "-c", "--cpu-list"),
+		describing: set("-p", "--pid"),
+		positional: 1,
+	},
+	"nice":    {valued: set("-n", "--adjustment"), numeric: true},
+	"stdbuf":  {valued: set("-i", "--input", "-o", "--output", "-e", "--error")},
+	"time":    {flags: set("-p", "--portability", "-v", "--verbose", "-a", "--append", "-q", "--quiet"), valued: set("-f", "--format", "-o", "--output")},
+	"command": {flags: set("-p"), describing: set("-v", "-V")},
+	"exec":    {flags: set("-c", "-l"), valued: set("-a")},
+	"xvfb-run": {
+		flags: set("-a", "--auto-servernum", "-l", "--listen-tcp"),
+		valued: set("-e", "--error-file", "-f", "--auth-file", "-n", "--server-num", "-p", "--xauth-protocol",
+			"-s", "--server-args", "-w", "--wait"),
+	},
+}
+
+// adjustment reports nice's old -N and --N forms.
+func adjustment(word string) bool {
+	n := strings.TrimPrefix(word[1:], "-")
+	return n != "" && strings.Trim(n, "0123456789") == ""
+}
+
+// skip returns the index past the wrapper's options and arguments that start
+// at words[i], whether the wrapper runs a command and whether it knows each
+// option.
+func (w wrapper) skip(words []string, i int) (next int, runs, known bool) {
+	for i < len(words) && strings.HasPrefix(words[i], "-") {
+		word := words[i]
+		i++
+		if word == "--" {
+			break
+		}
+		if w.numeric && adjustment(word) {
 			continue
 		}
-		program := word
-		if len(program) >= 2 && (program[0] == '\'' || program[0] == '"') && program[len(program)-1] == program[0] {
-			program = program[1 : len(program)-1]
+		name, attached := word, false
+		if k := strings.IndexByte(word, '='); strings.HasPrefix(word, "--") && k > 0 {
+			name, attached = word[:k], true
+		} else if !strings.HasPrefix(word, "--") && len(word) > 2 {
+			name, attached = word[:2], true
 		}
-		base := path.Base(program)
-		// A dynamic basename or incomplete quoting cannot identify a tool.
-		if program != "" && !strings.HasSuffix(program, "/") && !strings.ContainsAny(program, "`\"'") && !strings.ContainsAny(base, "$\\() \t\n") {
-			words[i] = base
+		switch {
+		case w.describing[name]:
+			return i, false, true
+		case w.valued[name]:
+			if !attached {
+				i++
+			}
+		case w.flags[name] && (!attached || strings.HasPrefix(word, "--")):
+		default:
+			return i, true, false
 		}
-		break
+	}
+	return min(i+w.positional, len(words)), true, true
+}
+
+// program returns the index in words of the program a command runs, past
+// VAR=value and the wrappers that run it, and past if, while and ! when
+// conditional is set. It is len(words) when the command runs nothing. ok is
+// false when a wrapper has an option it doesn't know: the index is then that
+// wrapper's, as a missed match is better than an argument taken for a program.
+func program(words []string, conditional bool) (i int, ok bool) {
+	for i < len(words) {
+		word := words[i]
+		if conditional && conditions[word] || strings.Contains(word, "=") {
+			i++
+			continue
+		}
+		w, wraps := wrappers[executable(word)]
+		if !wraps {
+			return i, true
+		}
+		next, runs, known := w.skip(words, i+1)
+		switch {
+		case !known:
+			return i, false
+		case !runs:
+			return len(words), true
+		}
+		i = next
+	}
+	return len(words), true
+}
+
+// NormalizeCommand reduces the executable word, past the wrappers that run
+// it, to its unquoted basename and drops the rustup toolchain word after
+// cargo ("cargo +nightly fmt" is "cargo fmt"). Arguments, assignments and
+// wrappers retain their quoting; no shell expansion is done.
+func NormalizeCommand(command string) string {
+	words := split(strings.TrimSpace(command), false)
+	if i, ok := program(words, true); ok && i < len(words) {
+		words[i] = executable(words[i])
+		if words[i] == "cargo" {
+			words = slices.Delete(words, i+1, i+1+toolchainWords(words[i+1:]))
+		}
 	}
 	return strings.Join(words, " ")
 }
 
-// passiveCommands handle, fetch or look up a tool's files without running it:
-// making a freshly built grype executable, or downloading its installer,
-// scans nothing.
+// executable reduces word to its unquoted basename when that can name a
+// tool, and returns it as it is otherwise.
+func executable(word string) string {
+	program := word
+	if len(program) >= 2 && (program[0] == '\'' || program[0] == '"') && program[len(program)-1] == program[0] {
+		program = program[1 : len(program)-1]
+	}
+	base := path.Base(program)
+	// A dynamic basename or incomplete quoting cannot identify a tool.
+	if program != "" && !strings.HasSuffix(program, "/") && !strings.ContainsAny(program, "`\"'") && !strings.ContainsAny(base, "$\\() \t\n") {
+		return base
+	}
+	return word
+}
+
+// toolchainWords counts the words of a rustup toolchain selector at the start
+// of words: "+nightly", or one holding workflow expressions such as
+// "+${{ env.RUST }}-gnu", which split at their spaces. It returns 0 when an
+// expression is left open.
+func toolchainWords(words []string) int {
+	if len(words) == 0 || len(words[0]) < 2 || words[0][0] != '+' {
+		return 0
+	}
+	open := 0
+	for n, word := range words {
+		open += strings.Count(word, "${{") - strings.Count(word, "}}")
+		if open <= 0 {
+			return n + 1
+		}
+	}
+	return 0
+}
+
+// passiveCommands handle or fetch a tool's files without running it: making
+// a freshly built grype executable, or downloading its installer, scans
+// nothing.
 var passiveCommands = set("cat", "chmod", "chown", "cp", "curl", "echo", "file", "install", "ln", "ls",
 	"mkdir", "mv", "printf", "readlink", "realpath", "rm", "stat", "tar", "touch", "type", "unzip", "wget", "which")
 
@@ -151,6 +317,8 @@ var (
 	}
 	// Runners that take a bare tool name.
 	bareRunners = set("pnpm", "yarn")
+	// Runner flags that take the next word as their value ("npx -p eslint eslint").
+	valueFlags = set("-p", "--package", "--from", "--with", "--python")
 )
 
 // runnerTool returns the words after a leading package runner and the runner's
@@ -169,7 +337,12 @@ func runnerTool(words []string) []string {
 		return nil
 	}
 	for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
+		flag := rest[0]
 		rest = rest[1:]
+		// A runner flag given as "--flag value" takes the value too; "--flag=value" is one word.
+		if valueFlags[flag] && len(rest) > 0 {
+			rest = rest[1:]
+		}
 	}
 	return rest
 }
@@ -188,6 +361,7 @@ func Passive(words []string) bool {
 	for len(words) > 0 && conditions[words[0]] {
 		words = words[1:]
 	}
+	words = Unwrap(words)
 	if len(words) == 0 || tests[words[0]] {
 		return true
 	}
@@ -199,7 +373,7 @@ func Passive(words []string) bool {
 	}
 	program := filepath.Base(words[0])
 	switch {
-	case passiveCommands[program], program == "command" && len(words) > 1 && (words[1] == "-v" || words[1] == "-V"):
+	case passiveCommands[program]:
 		return true
 	case len(words) == 2 && selfDescribing[words[1]]:
 		return true
@@ -210,12 +384,73 @@ func Passive(words []string) bool {
 }
 
 var (
-	statementEnd = regexp.MustCompile(`;|&&`)
 	// A failure handed to || is kept only if what follows fails again.
 	reraise    = regexp.MustCompile(`\bexit\s+(?:[1-9]|"?\$(?:\?|\{?[A-Za-z_]))|\bfalse\b|\breturn\s+[1-9]`)
 	conditions = set("if", "elif", "while", "until", "!")
 	tests      = set("[", "[[", "test")
 )
+
+// unquoted reports, for each byte of line, whether it sits outside quotes,
+// backticks and backslash escapes, the way split reads them, so a ; or ||
+// inside bash -c '...' belongs to the quoted script, not to the line. A line
+// whose quotes do not balance opens or closes a string that spans lines, and
+// reading it alone would take a closing quote for an opening one, so all of
+// such a line counts as unquoted.
+func unquoted(line string) []bool {
+	open := make([]bool, len(line))
+	quote := byte(0)
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case c == '\\' && quote != '\'' && i+1 < len(line):
+			i++
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"' || c == '`':
+			quote = c
+		default:
+			open[i] = true
+		}
+	}
+	if quote != 0 {
+		for i := range open {
+			open[i] = true
+		}
+	}
+	return open
+}
+
+// statementEnds returns the [start, end) of each ; and && in line that is not
+// quoted or escaped.
+func statementEnds(line string) [][]int {
+	open := unquoted(line)
+	var ends [][]int
+	for i := 0; i < len(line); i++ {
+		switch {
+		case !open[i]:
+		case line[i] == ';':
+			ends = append(ends, []int{i, i + 1})
+		case line[i] == '&' && i+1 < len(line) && line[i+1] == '&' && open[i+1]:
+			ends = append(ends, []int{i, i + 2})
+			i++
+		}
+	}
+	return ends
+}
+
+// unquotedIndex is strings.Index for a separator that is not quoted or
+// escaped.
+func unquotedIndex(text, separator string) int {
+	open := unquoted(text)
+	for i := 0; i+len(separator) <= len(text); i++ {
+		if open[i] && strings.HasPrefix(text[i:], separator) {
+			return i
+		}
+	}
+	return -1
+}
 
 // Swallowed reports whether a script discards the failure of every command
 // that runs reports true for: one followed by || and anything but a
@@ -252,10 +487,10 @@ func statements(script string) []statement {
 	textReraise, lineStart := lastReraise(text), 0
 	for _, line := range strings.Split(text, "\n") {
 		lineReraise, start, or := lastReraise(line), 0, -1
-		for _, end := range append(statementEnd.FindAllStringIndex(line, -1), []int{len(line), len(line)}) {
+		for _, end := range append(statementEnds(line), []int{len(line), len(line)}) {
 			if or < start {
 				or = len(line)
-				if i := strings.Index(line[start:], "||"); i >= 0 {
+				if i := unquotedIndex(line[start:], "||"); i >= 0 {
 					or = start + i
 				}
 			}
@@ -476,22 +711,26 @@ func skipHeredoc(text string, newline int, delimiter string) int {
 var namingFlags = set("--bin", "--package", "--chart", "--charts", "--tag", "-t", "--name", "--title",
 	"--message", "--author", "--label", "--target", "--repo")
 
-var shells = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd")
+var (
+	shells     = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd", "julia")
+	buildTools = set("sbt", "sbtn", "sbt.bat", "mill", "millw", "mill.bat")
+)
 
 // Invoked keeps the words that can name what a command runs. A quoted
 // argument to a flag is text, a commit message or a licence holder, unless
-// the command is a shell running it as a script; a naming flag's value
-// names a thing rather than running it.
+// the command is a shell running it as a script or a build tool running each
+// argument as a task; a naming flag's value names a thing rather than running it.
 func Invoked(words []string) []string {
 	if len(words) == 0 {
 		return nil
 	}
-	shell := shells[filepath.Base(words[0])]
+	base := filepath.Base(words[0])
+	keepQuoted := shells[base] || buildTools[base]
 	kept := []string{words[0]}
 	for i := 1; i < len(words); i++ {
 		flag := strings.HasPrefix(words[i-1], "-")
 		quoted := strings.ContainsAny(words[i][:1], `"'`)
-		if flag && (namingFlags[words[i-1]] || quoted && !shell) {
+		if flag && (namingFlags[words[i-1]] || quoted && !keepQuoted) {
 			continue
 		}
 		kept = append(kept, words[i])

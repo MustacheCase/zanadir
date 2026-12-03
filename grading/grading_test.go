@@ -103,6 +103,15 @@ func TestGrade(t *testing.T) {
 	}
 }
 
+func TestGradeRuleWithoutRegexDoesNotInspectRunForSwallowedCommand(t *testing.T) {
+	f := finding([]models.Trigger{{Event: "pull_request"}}, &models.Job{Run: "npm test"})
+	f.Rule = &rules.Rule{ID: "named-test-rule"}
+
+	if got := Grade(f); got != Enforcing {
+		t.Errorf("Grade() = %q, want %q", got, Enforcing)
+	}
+}
+
 func TestWeakened(t *testing.T) {
 	for verdict, want := range map[Verdict]bool{
 		Advisory:  true,
@@ -738,9 +747,16 @@ func TestGradeExitsZeroActionInput(t *testing.T) {
 			ConfigFiles: []string{"acme.yaml"},
 		},
 	}
+	neverRule := &rules.Rule{
+		ID:        "acme-never",
+		ApplyOn:   []string{rules.FieldJobPackage},
+		Regex:     regexp.MustCompile(`\bacme/advisory-action\b`),
+		ExitsZero: &rules.ExitsZeroUnless{Never: true},
+	}
 	tests := []struct {
 		name     string
 		job      models.Job
+		rule     *rules.Rule
 		applyOn  []string
 		configs  map[string]bool
 		expected Verdict
@@ -764,16 +780,20 @@ func TestGradeExitsZeroActionInput(t *testing.T) {
 		{name: "name match has no package", job: models.Job{Name: "acme"}, expected: Enforcing},
 		{name: "unrelated package does not use input fallback", job: models.Job{Name: "acme", Package: "org/other"}, expected: Enforcing},
 		{name: "excluded package does not use input fallback", job: models.Job{Name: "acme", Package: "acme/excluded"}, expected: Enforcing},
+		{name: "never true on Job.Package", job: models.Job{Package: "acme/advisory-action"}, rule: neverRule, expected: Advisory},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := finding([]models.Trigger{{Event: "pull_request"}}, &tt.job)
-			f.Rule, f.Artifact.ToolConfigs = rule, tt.configs
-			if tt.applyOn != nil {
+			activeRule := rule
+			if tt.rule != nil {
+				activeRule = tt.rule
+			} else if tt.applyOn != nil {
 				copy := *rule
 				copy.ApplyOn = tt.applyOn
-				f.Rule = &copy
+				activeRule = &copy
 			}
+			f.Rule, f.Artifact.ToolConfigs = activeRule, tt.configs
 			if got := Grade(f); got != tt.expected {
 				t.Errorf("Grade() = %v, want %v", got, tt.expected)
 			}

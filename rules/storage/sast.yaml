@@ -195,3 +195,12 @@ rules:
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
     categories: ["SAST"]
     regex: "(?i)\\bnjsscan\\b"
+
+  # cov-build only records the build; Coverity Scan analyses it on its server.
+  - id: "coverity-rule"
+    name: "Coverity"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["SAST"]
+    regex: "(?i)(?:(?:^|[\\s/])cov-build(?:\\.exe)?(?:\\s|$)|(?:^|[\\s/])coverity\\s+capture(?:\\s|$)|^vapier/coverity-scan-action$)"
+    exitsZeroUnless:
+      never: true

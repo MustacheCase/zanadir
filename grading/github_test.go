@@ -107,6 +107,25 @@ jobs:
 	}
 }
 
+// Periphery exits 0 on unused code unless --strict is given; a --config file
+// may set strict: true.
+func TestPeripheryExitsZeroUnlessStrict(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"periphery scan --strict --disable-update-check":                    Enforcing,
+		"periphery scan":                                                    Advisory,
+		"periphery scan --config .periphery.yml --skip-build --format json": Unknown,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  dead-code:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 // A rustup toolchain after cargo does not hide the sub-command from the rule.
 func TestCargoToolchainRulesGradeLikeThePlainCommand(t *testing.T) {
 	for _, tc := range []struct {

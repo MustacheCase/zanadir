@@ -1304,6 +1304,26 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"swiftlinter"},
 		},
 		{
+			// "periphery" also names scripts and cache paths; only the scan sub-command counts.
+			ruleID: "periphery-rule",
+			shouldMatch: []string{
+				"periphery scan",
+				"periphery scan --strict --disable-update-check",
+				"periphery scan --config .periphery.yml --skip-build --strict --format json",
+				"/opt/homebrew/bin/periphery scan --strict",
+				"mint run periphery scan --strict",
+				"swift run periphery scan --strict",
+			},
+			shouldNotMatch: []string{
+				"node scripts/periphery-intersection.mjs --ios-results",
+				"swift build --scratch-path ../../.cache/periphery-swift",
+				"brew install periphery",
+				"periphery version",
+				"periphery clear-cache",
+				"echo periphery",
+			},
+		},
+		{
 			ruleID:         "dart-analyze-rule",
 			shouldMatch:    []string{"flutter analyze", "dart analyze --fatal-infos"},
 			shouldNotMatch: []string{"flutter test", "dart analyzer"},

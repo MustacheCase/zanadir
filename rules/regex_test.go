@@ -2444,6 +2444,39 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "appstream-validate-rule",
+			shouldMatch: []string{
+				"appstreamcli validate --no-net assets/dev.zellij.Zellij.metainfo.xml",
+				"appstreamcli validate --no-net --explain apps/desktop/flatpak/org.triliumnotes.Trilium.metainfo.xml",
+				"appstreamcli validate --pedantic data/app.metainfo.xml",
+				"appstreamcli validate --strict data/app.metainfo.xml",
+				"appstreamcli validate-tree --no-net build/install",
+				"/usr/bin/appstreamcli validate data/app.metainfo.xml",
+			},
+			shouldNotMatch: []string{
+				"appstreamcli compose .",
+				"appstreamcli metainfo-to-news data/app.metainfo.xml NEWS",
+				"appstreamcli news-to-metainfo NEWS data/app.metainfo.xml.in out.xml",
+				"appstreamcli status",
+				"appstreamcli get org.example.App",
+				"sudo apt-get install -y appstream",
+				"cp app.metainfo.xml appstreamcli-validate.log",
+			},
+		},
+		{
+			ruleID: "desktop-file-validate-rule",
+			shouldMatch: []string{
+				"desktop-file-validate assets/dev.zellij.Zellij.desktop",
+				"desktop-file-validate --no-hints flatpak/app.motrix.native.desktop",
+				"/usr/bin/desktop-file-validate data/*.desktop",
+			},
+			shouldNotMatch: []string{
+				"desktop-file-install --dir=out data/app.desktop",
+				"update-desktop-database ~/.local/share/applications",
+				"sudo apt-get install -y desktop-file-utils",
+			},
+		},
+		{
 			ruleID: "oasdiff-rule",
 			shouldMatch: []string{
 				"oasdiff breaking base.yaml revision.yaml",

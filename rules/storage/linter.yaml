@@ -703,6 +703,23 @@ rules:
     categories: ["Linter"]
     regex: "(?im)^(?:(?:(?:uvx|pipx\\s+run|uv\\s+run|xargs)(?:\\s+-\\S*)*\\s+)?(?:\\S*/)?check-jsonschema(?:(?:==|@)\\S+)?|(?:python3?|py)(?:\\s+-\\S+)*\\s+-m\\s+check_jsonschema|check-(?:metaschema|azure-pipelines|bamboo-spec|bitbucket-pipelines|buildkite|changie|circle-ci|citation-file-format|cloudbuild|codecov|compose-spec|dependabot|drone-ci|github-(?:actions|discussion|issue-config|issue-forms|workflows(?:-require-timeout)?)|gitlab-ci|meltano|mergify|readthedocs|renovate|snapcraft|taskfile|travis|woodpecker-ci))(?:\\s|$)"
 
+  # appstreamcli validate checks an AppStream metainfo file against the
+  # specification. It fails on errors and warnings; --strict also fails on info
+  # issues. validate-tree checks an installed directory tree the same way.
+  - id: "appstream-validate-rule"
+    name: "AppStream"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])appstreamcli(?:\\s+-\\S+)*\\s+validate(?:-tree)?(?:\\s|$)"
+
+  # desktop-file-validate checks a .desktop file against the Desktop Entry
+  # specification and exits 1 on errors. Its flags only change what is printed.
+  - id: "desktop-file-validate-rule"
+    name: "desktop-file-validate"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])desktop-file-validate(?:\\s|$)"
+
   # oasdiff compares two OpenAPI specs and reports breaking changes.
   # oasdiff breaking exits 0 unless --fail-on or -o is given.
   - id: "oasdiff-rule"

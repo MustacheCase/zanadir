@@ -2482,6 +2482,35 @@ jobs:
 	}
 }
 
+// appstreamcli validate fails on errors and warnings; desktop-file-validate
+// exits 1 on errors.
+func TestDesktopMetadataValidatorsGradeEnforcing(t *testing.T) {
+	for _, run := range []string{
+		"appstreamcli validate --no-net assets/app.metainfo.xml",
+		"desktop-file-validate assets/app.desktop",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  metadata:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, Enforcing, verdicts["Linter"], run)
+	}
+}
+
+func TestAppstreamcliComposeIsNotALinter(t *testing.T) {
+	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  metadata:
+    steps:
+      - run: appstreamcli compose .
+`)
+	assert.NotContains(t, verdicts, "Linter")
+}
+
 // zig fmt --check prints the files that are not formatted and exits 1.
 func TestZigFmtCheckGradesEnforcing(t *testing.T) {
 	for _, run := range []string{

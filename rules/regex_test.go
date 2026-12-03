@@ -2091,6 +2091,31 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"reuse download --all"},
 		},
 		{
+			ruleID: "skywalking-eyes-rule",
+			shouldMatch: []string{
+				"license-eye header check",
+				"license-eye -v info -c .licenserc.yaml header check",
+				"bin/license-eye -c .licenserc.yaml header check",
+				"go tool license-eye -c .licenserc.yaml header check",
+				"license-eye -c .licenserc.yaml dependency check -w",
+				"license-eye -v debug dependency resolve --summary ./dist-material/release-docs/LICENSE.tpl",
+				"go run github.com/apache/skywalking-eyes/cmd/license-eye@v0.9.0 header check",
+				"docker run --rm -v /tmp/apisix:/github/workspace apache/skywalking-eyes header check",
+				`docker run --rm --volume "$PWD:/work" --workdir /work "apache/skywalking-eyes:${LICENSE_EYE_VERSION}" header check`,
+				`docker run --rm -v "${PWD}:/github/workspace" ghcr.io/apache/skywalking-eyes/license-eye:latest -v info -c .licenserc.yaml header check`,
+				"apache/skywalking-eyes", "apache/skywalking-eyes/header",
+				"apache/skywalking-eyes/header/", "apache/skywalking-eyes/dependency",
+			},
+			shouldNotMatch: []string{
+				"apache/skywalking-infra-e2e", "licensee detect .",
+				"addlicense -check -f .license.tpl tests/e2e/windows/*.ps1",
+				"cp .licenserc.yaml /tmp/",
+				"test -x .sca-static-check-tools/license-eye",
+				`echo "Run 'license-eye header fix' to fix the license headers"`,
+				"myapache/skywalking-eyes", "apache/skywalking-eyes-fork",
+			},
+		},
+		{
 			ruleID: "license-checker-rule",
 			shouldMatch: []string{
 				"npx license-checker --production --onlyAllow \"MIT;ISC;Apache-2.0\"",

@@ -824,3 +824,25 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Linter"]
     regex: "(?im)^(?:(?:if|elif|while|until|!)\\s+)*(?:(?:uvx|uv\\s+(?:run|tool\\s+run)|poetry\\s+run|pdm\\s+run|hatch\\s+run|pipx\\s+run|pipenv\\s+run|rye\\s+run)(?:\\s+(?:--(?:directory|from|spec|group|python|project|with|index-url|default-index)(?:=|\\s+)\\S+|--\\S+))*\\s+)?(?:\\S*/)?(?:lint-imports|import-linter\\s+lint)(?:\\s|$)"
+
+  # scalafmt only checks formatting when given --test, --check, --list, or
+  # --reportError (or via sbt/Mill/Scala CLI check tasks); bare invocations
+  # rewrite files in place and exit 0. Task names and --reportError are
+  # case-sensitive.
+  - id: "scalafmt-rule"
+    name: "scalafmt"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/:])scalafmt(?:-native|-cli_[^\\s:]*)?(?::[^\\s;\"'+]+)?\\s+(?:[^\\n;\"'+]*\\s)?--(?:test|check|list|reportError)(?:[\\s\"';+]|$)|(?:^|[\\s/])scala(?:-cli)?(?:\\s+--power)?\\s+(?:fmt|format)\\s+(?:[^\\n;\"'+]*\\s)?--check(?:[\\s\"';+]|$)|(?:^|[\\s\"';+/:])scalafmt(?:Check(?:All|Repo)?|SbtCheck)(?:[\\s\"';+]|$)|(?:^|[\\s/])millw?(?:\\.bat)?(?:\\s+[^\\n;]*)?(?:[\\s.\"'\\]]|scalafmt(?:\\.ScalafmtModule)?/)checkFormat(?:All)?(?:[\\s\"'+\\[]|$)"
+
+  # jrouly/scalafmt-native-action defaults its arguments input to --list,
+  # so an unset input still fails the step on unformatted files; non-empty
+  # arguments without a check flag rewrite in place and pass.
+  - id: "scalafmt-action-rule"
+    name: "scalafmt"
+    applyOn: ["Job.Package"]
+    categories: ["Linter"]
+    regex: "(?i)^jrouly/scalafmt-native-action$"
+    exitsZeroUnless:
+      input: "arguments"
+      runMatches: "^$|(?:^|\\s)--(?:test|check|list|reportError)(?:\\s|$)"

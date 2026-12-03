@@ -107,6 +107,25 @@ jobs:
 	}
 }
 
+// Periphery exits 0 on unused code unless --strict is given; a --config file
+// may set strict: true.
+func TestPeripheryExitsZeroUnlessStrict(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"periphery scan --strict --disable-update-check":                    Enforcing,
+		"periphery scan":                                                    Advisory,
+		"periphery scan --config .periphery.yml --skip-build --format json": Unknown,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  dead-code:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 // A rustup toolchain after cargo does not hide the sub-command from the rule.
 func TestCargoToolchainRulesGradeLikeThePlainCommand(t *testing.T) {
 	for _, tc := range []struct {
@@ -1222,6 +1241,30 @@ jobs:
 	})
 }
 
+// ironheights scan and its action fail on findings; the action's threatmodel mode scans no skills.
+func TestIronheightsGradesByMode(t *testing.T) {
+	for step, expected := range map[string]Verdict{
+		"run: npx --yes ironheights@0.37.0 scan .":                                                                                  Enforcing,
+		"run: npx --yes ironheights@0.37.0 scan . --fail-on critical":                                                               Enforcing,
+		"run: npx --yes ironheights@0.37.0 scan . || true":                                                                          Advisory,
+		"uses: Frank-Masciopinto/ironheights@v0.37.0\n        with:\n          version: 0.37.0":                                     Enforcing,
+		"uses: Frank-Masciopinto/ironheights@v0.37.0\n        with:\n          version: 0.37.0\n          mode: both":               Enforcing,
+		"uses: Frank-Masciopinto/ironheights@v0.37.0\n        with:\n          version: 0.37.0\n          mode: threatmodel":        Advisory,
+		"uses: Frank-Masciopinto/ironheights@v0.37.0\n        with:\n          version: 0.37.0\n          mode: ${{ inputs.mode }}": Unknown,
+	} {
+		t.Run(step, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - `+step+`
+`)
+			assert.Equal(t, expected, verdicts["Agent Skill Security"])
+		})
+	}
+}
+
 // A step is weakened only when every run of the tool in it is. kolide/launcher
 // gates on the first govulncheck and re-runs it with -format json to print.
 func TestWeakenedOnlyWhenEveryRunIs(t *testing.T) {
@@ -2300,6 +2343,25 @@ jobs:
 	}
 }
 
+func TestZigTestGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"zig build test": Enforcing,
+		"nix develop -c zig build -Dapp-runtime=none test": Enforcing,
+		"zig test src/main.zig":                            Enforcing,
+		"zig build":                                        "",
+		"zig fmt --check .":                                "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
 // typos exits 2 when it finds a typo; -w / --write-changes fixes every typo
 // that has a single correction and only fails on the rest, so it is a fixer,
 // not a check.
@@ -2353,6 +2415,31 @@ jobs:
 	}
 }
 
+// yarn dedupe --check and pnpm dedupe --check exit non-zero when the lockfile
+// has duplicates that could be merged; the plain commands rewrite the lockfile
+// and check nothing.
+func TestDedupeCheckGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"yarn dedupe --check":         Enforcing,
+		"yarn dedupe -c":              Enforcing,
+		"pnpm dedupe --check":         Enforcing,
+		"yarn dedupe --check || true": Advisory,
+		"yarn dedupe":                 "",
+		"pnpm dedupe":                 "",
+		"pnpm prune && pnpm dedupe":   "",
+		"npm dedupe":                  "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lockfile:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 // The crate-ci/typos action fails on typos unless write_changes fixes them
 // away; a non-literal write_changes input cannot be graded.
 func TestTyposActionWriteChangesInputGradesCorrectly(t *testing.T) {
@@ -2371,6 +2458,56 @@ jobs:
   spelling:
     steps:
       - uses: crate-ci/typos@v1
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Linter"])
+		})
+	}
+}
+
+func TestScalafmtGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"sbt scalafmtCheckAll":                   Enforcing,
+		"./bin/scalafmt --test":                  Enforcing,
+		"./mill __.checkFormat":                  Enforcing,
+		`./mill -j1 "_.jvm[_].__.checkFormat"`:   Enforcing,
+		`sbt -v "+scalafmtCheckAll"`:             Enforcing,
+		"scala-cli fmt . --check":                Enforcing,
+		"sbt scalafmtCheckAll || true":           Advisory,
+		"sbt scalafmtAll":                        "",
+		"./mill mill.scalalib.scalafmt/reformat": "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+func TestScalafmtActionArgumentsInputGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		input    string
+		expected Verdict
+	}{
+		{name: "default is enforcing", expected: Enforcing},
+		{name: "list flag is enforcing", input: "arguments: '--list --mode diff-ref=origin/main'", expected: Enforcing},
+		{name: "without check flag is advisory", input: "arguments: core pekko", expected: Advisory},
+		{name: "expression is unknown", input: "arguments: ${{ inputs.args }}", expected: Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  format:
+    steps:
+      - uses: jrouly/scalafmt-native-action@v5
 `
 			if tc.input != "" {
 				workflow += "        with:\n          " + tc.input + "\n"
@@ -2482,33 +2619,45 @@ jobs:
 	}
 }
 
-// appstreamcli validate fails on errors and warnings; desktop-file-validate
-// exits 1 on errors.
-func TestDesktopMetadataValidatorsGradeEnforcing(t *testing.T) {
-	for _, run := range []string{
-		"appstreamcli validate --no-net assets/app.metainfo.xml",
-		"desktop-file-validate assets/app.desktop",
+// cppcheck exits 0 on findings unless --error-exitcode names a non-zero code.
+func TestCppcheckErrorExitcodeControlsGating(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"cppcheck --enable=all --error-exitcode=1 src/":                     Enforcing,
+		"cppcheck --project=build/compile_commands.json --error-exitcode=2": Enforcing,
+		"cppcheck --error-exitcode=\"1\" src/":                              Enforcing,
+		"cppcheck --enable=warning,style --inline-suppr src/":               Advisory,
+		"cppcheck --error-exitcode=0 src/":                                  Advisory,
+		"cppcheck --error-exitcode=$CPPCHECK_EXIT src/":                     Unknown,
+		"cppcheck --error-exitcode=${{ inputs.exit-code }} src/":            Unknown,
 	} {
 		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
 on: pull_request
 jobs:
-  metadata:
+  lint:
     steps:
       - run: `+run+`
 `)
-		assert.Equal(t, Enforcing, verdicts["Linter"], run)
+		assert.Equal(t, expected, verdicts["Linter"], run)
 	}
 }
 
-func TestAppstreamcliComposeIsNotALinter(t *testing.T) {
-	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+// These print something and exit without checking any code.
+func TestCppcheckWithoutAnalysisIsNotALinter(t *testing.T) {
+	for _, run := range []string{
+		"cppcheck --doc",
+		"cppcheck --errorlist > errors.xml",
+		"cppcheck --filesdir",
+		"cppcheck-htmlreport --file=report.xml --report-dir=html",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
 on: pull_request
 jobs:
-  metadata:
+  lint:
     steps:
-      - run: appstreamcli compose .
+      - run: `+run+`
 `)
-	assert.NotContains(t, verdicts, "Linter")
+		assert.NotContains(t, verdicts, "Linter", run)
+	}
 }
 
 // zig fmt --check prints the files that are not formatted and exits 1.
@@ -2732,4 +2881,33 @@ jobs:
 			assert.Equal(t, Enforcing, verdicts["Unit Tests"], run)
 		})
 	}
+}
+
+// appstreamcli validate fails on errors and warnings; desktop-file-validate
+// exits 1 on errors.
+func TestDesktopMetadataValidatorsGradeEnforcing(t *testing.T) {
+	for _, run := range []string{
+		"appstreamcli validate --no-net assets/app.metainfo.xml",
+		"desktop-file-validate assets/app.desktop",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  metadata:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, Enforcing, verdicts["Linter"], run)
+	}
+}
+
+func TestAppstreamcliComposeIsNotALinter(t *testing.T) {
+	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  metadata:
+    steps:
+      - run: appstreamcli compose .
+`)
+	assert.NotContains(t, verdicts, "Linter")
 }

@@ -2248,6 +2248,18 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"phpcbf src/", "cp phpcs.xml.dist phpcs.xml", "php-cs-fixer fix --dry-run"},
 		},
 		{
+			ruleID: "cppcheck-rule",
+			shouldMatch: []string{
+				"cppcheck --enable=all --error-exitcode=1 src/", "cppcheck --project=build/compile_commands.json --error-exitcode=2",
+				"cppcheck --enable=warning,style --inline-suppr src/", "/usr/bin/cppcheck -q src", "cppcheck.exe --error-exitcode=1 src",
+				"docker run --rm -v $PWD:/src neszt/cppcheck-docker cppcheck --error-exitcode=1 /src",
+			},
+			shouldNotMatch: []string{
+				"cppcheck-htmlreport --file=report.xml --report-dir=html", "clang-tidy src/main.cpp", "run-cppcheck src",
+				"deep5050/cppcheck-action",
+			},
+		},
+		{
 			ruleID: "formatter-check-rule",
 			shouldMatch: []string{
 				"cargo fmt --all -- --check", "cargo fmt --check", "cargo fmt -- --config imports_granularity=Item --check", "rustfmt --check src/main.rs",

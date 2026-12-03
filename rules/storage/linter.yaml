@@ -204,6 +204,20 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\bclang-tidy\\b"
 
+  # cppcheck exits 0 on findings unless --error-exitcode names a non-zero
+  # code; its config files (cppcheck.cfg, project files) cannot set one.
+  # --doc, --errorlist and --filesdir print and exit without checking, and
+  # cppcheck-htmlreport only converts a report.
+  - id: "cppcheck-rule"
+    name: "cppcheck"
+    applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])cppcheck(?:\\.exe)?(?:\\s|$)"
+    unless: "(?i)(?:^|\\s)--(?:doc|errorlist|filesdir)(?:\\s|$)"
+    exitsZeroUnless:
+      runMatches: "--error-exitcode=[\"']?-?0*[1-9]"
+      unknownWhen: "--error-exitcode=[\"']?\\$"
+
   - id: "shellcheck-rule"
     name: "ShellCheck"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]

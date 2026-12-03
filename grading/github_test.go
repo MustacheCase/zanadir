@@ -2150,6 +2150,24 @@ func TestToolFormsThatCannotFail(t *testing.T) {
 	assert.Equal(t, Enforcing, tools[0].Verdict)
 }
 
+// The psf/black action runs black --check --diff unless options replaces it.
+func TestBlackActionGradesAsTheCommandItRuns(t *testing.T) {
+	for _, tc := range []struct {
+		name, with string
+		want       Verdict
+	}{
+		{"default options", "", Enforcing},
+		{"options with check", "        with:\n          options: --check --verbose\n", Enforcing},
+		{"options without check", "        with:\n          options: --line-length 101\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml",
+				"on: pull_request\njobs:\n  format:\n    runs-on: x\n    steps:\n      - uses: psf/black@stable\n"+tc.with)
+			assert.Equal(t, tc.want, verdicts["Linter"])
+		})
+	}
+}
+
 // basedpyright and pyrefly check fail on errors with no flag to turn it off.
 func TestBasedpyrightAndPyreflyGradesEnforcing(t *testing.T) {
 	for run, expected := range map[string]Verdict{

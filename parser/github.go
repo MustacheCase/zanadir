@@ -563,6 +563,8 @@ func (g *GithubParser) parseGithubWorkflow(root, filePath string) (*models.Artif
 					record.Run = codeqlCommand(record.With["languages"])
 				case "pypa/gh-action-pypi-publish":
 					record.Run = pypiUpload(record.With)
+				case "psf/black":
+					record.Run = blackCommand(record.With)
 				}
 				jobs = append(jobs, record)
 			}
@@ -705,6 +707,30 @@ func codeqlCommand(languages string) string {
 		return "codeql database create"
 	}
 	return "codeql database create --language=" + strings.Join(fields, ",")
+}
+
+// blackCommand is the command the psf/black action runs. options replaces its
+// --check --diff default, so options set without --check only reformats, and
+// the deprecated black_args replaces both options and src.
+func blackCommand(with map[string]string) string {
+	if with["black_args"] != "" {
+		return "black " + with["black_args"]
+	}
+	options, ok := with["options"]
+	if !ok {
+		options = "--check --diff"
+	}
+	src, ok := with["src"]
+	if !ok {
+		src = "."
+	}
+	command := "black"
+	for _, part := range []string{options, src} {
+		if part != "" {
+			command += " " + part
+		}
+	}
+	return command
 }
 
 // pypiUpload is the twine command gh-action-pypi-publish runs. It attests only

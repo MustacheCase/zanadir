@@ -2353,6 +2353,31 @@ jobs:
 	}
 }
 
+// yarn dedupe --check and pnpm dedupe --check exit non-zero when the lockfile
+// has duplicates that could be merged; the plain commands rewrite the lockfile
+// and check nothing.
+func TestDedupeCheckGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"yarn dedupe --check":         Enforcing,
+		"yarn dedupe -c":              Enforcing,
+		"pnpm dedupe --check":         Enforcing,
+		"yarn dedupe --check || true": Advisory,
+		"yarn dedupe":                 "",
+		"pnpm dedupe":                 "",
+		"pnpm prune && pnpm dedupe":   "",
+		"npm dedupe":                  "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lockfile:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 // The crate-ci/typos action fails on typos unless write_changes fixes them
 // away; a non-literal write_changes input cannot be graded.
 func TestTyposActionWriteChangesInputGradesCorrectly(t *testing.T) {

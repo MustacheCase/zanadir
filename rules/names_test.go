@@ -15,6 +15,7 @@ var namedByMatch = []string{
 	"unit-test-command-rule", "coverage-command-rule", "python-type-checker-rule", "php-static-analysis-rule",
 	"kotlin-linter-rule", "haskell-lua-linter-rule", "test-results-step-rule", "coverage-results-step-rule",
 	"npm-audit-rule", "oxsecurity-super-linter-rule", "formatter-check-rule", "pre-commit-rule", "os-code-signing-rule",
+	"dedupe-check-rule",
 }
 
 func TestEmbeddedRulesAreNamed(t *testing.T) {
@@ -98,6 +99,8 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"os-code-signing-rule", "xcrun notarytool submit App.dmg --wait", "notarytool"},
 		// Text the rule does not match leaves only its id.
 		{"unit-test-command-rule", "make", "unit-test-command-rule"},
+		{"dedupe-check-rule", "yarn dedupe --check", "yarn dedupe"},
+		{"dedupe-check-rule", "pnpm dedupe --check --ignore-scripts", "pnpm dedupe"},
 	} {
 		assert.Equal(t, tt.tool, findRule(t, rs, tt.rule).Tool(tt.text), "%s on %q", tt.rule, tt.text)
 	}

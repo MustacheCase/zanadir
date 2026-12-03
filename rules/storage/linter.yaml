@@ -204,6 +204,20 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\bclang-tidy\\b"
 
+  # cppcheck exits 0 on findings unless --error-exitcode names a non-zero
+  # code; its config files (cppcheck.cfg, project files) cannot set one.
+  # --doc, --errorlist and --filesdir print and exit without checking, and
+  # cppcheck-htmlreport only converts a report.
+  - id: "cppcheck-rule"
+    name: "cppcheck"
+    applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])cppcheck(?:\\.exe)?(?:\\s|$)"
+    unless: "(?i)(?:^|\\s)--(?:doc|errorlist|filesdir)(?:\\s|$)"
+    exitsZeroUnless:
+      runMatches: "--error-exitcode=[\"']?-?0*[1-9]"
+      unknownWhen: "--error-exitcode=[\"']?\\$"
+
   - id: "shellcheck-rule"
     name: "ShellCheck"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
@@ -304,6 +318,20 @@ rules:
     weakenedWhen:
       - runMatches: "(?:^|\\s)--(?:fix|autocorrect|lenient)(?:\\s|$)"
         verdict: "advisory"
+
+  # Periphery finds unused Swift code. "periphery" also names scripts and
+  # cache directories, so only the program followed by its scan sub-command
+  # counts. It exits 0 on findings unless --strict is given; strict: true in
+  # .periphery.yml, or in a file named by --config, does the same.
+  - id: "periphery-rule"
+    name: "Periphery"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])periphery\\s+scan(?:\\s|$)"
+    exitsZeroUnless:
+      runMatches: "(?:^|\\s)--strict(?:\\s|$)"
+      unknownWhen: "(?:^|\\s)--config(?:[= ]|$)"
+      configFiles: [".periphery.yml", ".periphery.yaml"]
 
   - id: "dart-analyze-rule"
     name: "dart analyze"
@@ -796,6 +824,15 @@ rules:
       - runMatches: "(?i)(?:^|[\\s/\"'])(?:syncpack(?:@[\\w.-]+)?[ \\t]+fix(?:-mismatches)?|syncpack-fix-mismatches)(?:[\\s\"']|$)"
         verdict: "partial"
 
+  # yarn dedupe and pnpm dedupe merge duplicate copies of a package in the
+  # lockfile. Only --check (yarn also takes -c) reports the duplicates and
+  # exits non-zero without editing anything; the plain commands rewrite the
+  # lockfile and pass. npm dedupe has no check mode.
+  - id: "dedupe-check-rule"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "\\b(?P<name>yarn\\s+dedupe)\\b[^\\n]*\\s(?:--check|-c)(?:\\s|$)|\\b(?P<name>pnpm\\s+dedupe)\\b[^\\n]*\\s--check(?:\\s|$)"
+
   # Import Linter checks Python imports against configured contracts. Only
   # lint-imports and the import-linter lint subcommand perform the check;
   # explore, drawgraph and the bare import-linter command do not.
@@ -804,3 +841,25 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Linter"]
     regex: "(?im)^(?:(?:if|elif|while|until|!)\\s+)*(?:(?:uvx|uv\\s+(?:run|tool\\s+run)|poetry\\s+run|pdm\\s+run|hatch\\s+run|pipx\\s+run|pipenv\\s+run|rye\\s+run)(?:\\s+(?:--(?:directory|from|spec|group|python|project|with|index-url|default-index)(?:=|\\s+)\\S+|--\\S+))*\\s+)?(?:\\S*/)?(?:lint-imports|import-linter\\s+lint)(?:\\s|$)"
+
+  # scalafmt only checks formatting when given --test, --check, --list, or
+  # --reportError (or via sbt/Mill/Scala CLI check tasks); bare invocations
+  # rewrite files in place and exit 0. Task names and --reportError are
+  # case-sensitive.
+  - id: "scalafmt-rule"
+    name: "scalafmt"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/:])scalafmt(?:-native|-cli_[^\\s:]*)?(?::[^\\s;\"'+]+)?\\s+(?:[^\\n;\"'+]*\\s)?--(?:test|check|list|reportError)(?:[\\s\"';+]|$)|(?:^|[\\s/])scala(?:-cli)?(?:\\s+--power)?\\s+(?:fmt|format)\\s+(?:[^\\n;\"'+]*\\s)?--check(?:[\\s\"';+]|$)|(?:^|[\\s\"';+/:])scalafmt(?:Check(?:All|Repo)?|SbtCheck)(?:[\\s\"';+]|$)|(?:^|[\\s/])millw?(?:\\.bat)?(?:\\s+[^\\n;]*)?(?:[\\s.\"'\\]]|scalafmt(?:\\.ScalafmtModule)?/)checkFormat(?:All)?(?:[\\s\"'+\\[]|$)"
+
+  # jrouly/scalafmt-native-action defaults its arguments input to --list,
+  # so an unset input still fails the step on unformatted files; non-empty
+  # arguments without a check flag rewrite in place and pass.
+  - id: "scalafmt-action-rule"
+    name: "scalafmt"
+    applyOn: ["Job.Package"]
+    categories: ["Linter"]
+    regex: "(?i)^jrouly/scalafmt-native-action$"
+    exitsZeroUnless:
+      input: "arguments"
+      runMatches: "^$|(?:^|\\s)--(?:test|check|list|reportError)(?:\\s|$)"

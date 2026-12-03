@@ -521,8 +521,8 @@ Three rules keep the number honest:
   zizmor, actionlint, Scorecard or poutine, and a CircleCI-only repository is
   not scored on it. **Agent Skill Security** needs a `SKILL.md` outside
   dependency and test directories; it is credited for Cisco Skill Scanner,
-  SkillSpector or Snyk Agent Scan run in CI. To check the skills themselves,
-  see [`zanadir skills`](#zanadir-skills).
+  SkillSpector, Snyk Agent Scan or Ironheights run in CI. To check the skills
+  themselves, see [`zanadir skills`](#zanadir-skills).
 
   The rest apply to any codebase, and the ones that arguably do not — load
   testing a library, an SBOM for something that ships nothing — cannot be told

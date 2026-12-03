@@ -1871,6 +1871,53 @@ jobs:
 	}
 }
 
+func TestSkyWalkingEyesModesGradeCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"license-eye header check":                                             Enforcing,
+		"license-eye -c .licenserc.yaml dependency check":                      Enforcing,
+		"license-eye header fix":                                               Advisory,
+		"license-eye dependency resolve --summary ./dist-material/LICENSE.tpl": Partial,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  license:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["License Compliance"], run)
+	}
+}
+
+func TestSkyWalkingEyesActionModeInputGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		uses     string
+		input    string
+		expected Verdict
+	}{
+		{name: "header default is enforcing", uses: "apache/skywalking-eyes/header@v0.9.0", expected: Enforcing},
+		{name: "header mode fix is advisory", uses: "apache/skywalking-eyes/header@v0.9.0", input: "mode: fix", expected: Advisory},
+		{name: "header mode expression is unknown", uses: "apache/skywalking-eyes/header@v0.9.0", input: "mode: ${{ env.LICENCE_MODE }}", expected: Unknown},
+		{name: "dependency default is enforcing", uses: "apache/skywalking-eyes/dependency@v0.9.0", expected: Enforcing},
+		{name: "dependency mode resolve is partial", uses: "apache/skywalking-eyes/dependency@v0.9.0", input: "mode: resolve", expected: Partial},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  license:
+    steps:
+      - uses: ` + tc.uses + `
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["License Compliance"])
+		})
+	}
+}
+
 func TestCSpellNoExitCodeGradesAdvisory(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"npx cspell lint .":                Enforcing,

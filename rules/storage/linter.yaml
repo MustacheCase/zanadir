@@ -748,6 +748,16 @@ rules:
     categories: ["Linter"]
     regex: "(?im)^(?:(?:(?:uvx|pipx\\s+run|uv\\s+run|xargs)(?:\\s+-\\S*)*\\s+)?(?:\\S*/)?check-jsonschema(?:(?:==|@)\\S+)?|(?:python3?|py)(?:\\s+-\\S+)*\\s+-m\\s+check_jsonschema|check-(?:metaschema|azure-pipelines|bamboo-spec|bitbucket-pipelines|buildkite|changie|circle-ci|citation-file-format|cloudbuild|codecov|compose-spec|dependabot|drone-ci|github-(?:actions|discussion|issue-config|issue-forms|workflows(?:-require-timeout)?)|gitlab-ci|meltano|mergify|readthedocs|renovate|snapcraft|taskfile|travis|woodpecker-ci))(?:\\s|$)"
 
+  # composer validate checks composer.json against Composer's schema and that
+  # composer.lock is up to date with it. It exits 2 on errors by default;
+  # --strict only adds warnings (exit 1). composer run validate and
+  # composer run-script validate run a project script, not this check.
+  - id: "composer-validate-rule"
+    name: "composer validate"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])composer(?:\\.phar)?(?:\\s+-\\S+)*\\s+validate(?:\\s|$)"
+
   # oasdiff compares two OpenAPI specs and reports breaking changes.
   # oasdiff breaking exits 0 unless --fail-on or -o is given.
   - id: "oasdiff-rule"
@@ -863,3 +873,20 @@ rules:
     exitsZeroUnless:
       input: "arguments"
       runMatches: "^$|(?:^|\\s)--(?:test|check|list|reportError)(?:\\s|$)"
+
+  # editorconfig-checker exits 1 when a file breaks the .editorconfig. Its
+  # action only puts the binary on PATH, so the action and a workflow named
+  # after it don't count, only the command. The name has to be a whole word:
+  # editorconfig-checker/ (the organisation) and action-editorconfig-checker
+  # don't match. Up to v3 the binaries were ec-<os>-<arch>. They only count as
+  # the program being run, since anywhere else on the line they are a
+  # download, and bare "ec" is another tool. -fix repairs whitespace, line
+  # endings and final newlines before checking, so they can't fail the step.
+  - id: "editorconfig-checker-rule"
+    name: "editorconfig-checker"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?im)(?:^|[\\s/#])editorconfig-checker(?:[\\s:@]|$)|^(?:xargs(?:\\s+-\\S+)*\\s+)?(?:\\S*/)?ec-(?:linux|darwin|windows|freebsd|netbsd|openbsd|dragonfly|solaris|plan9)-[a-z0-9]+(?:\\.exe)?(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--?fix(?:=true)?(?:\\s|$)"
+        verdict: "advisory"

@@ -44,6 +44,15 @@ func TestQuotedToolPathsGradeLikeBareCommands(t *testing.T) {
 		{"neighbor flag cannot enforce", "gitleaks detect --exit-code 1\n\"./bin/trivy\" fs .", "SCA", Advisory},
 		{"neighbor flag cannot weaken", "gitleaks detect --exit-code 0\n\"./bin/trivy\" fs --exit-code 1 .", "SCA", Enforcing},
 		{"neighbor failure is unrelated", "gitleaks detect || true\n\"./bin/grant\" check dir:.", "License Compliance", Enforcing},
+		{"trivy behind timeout", `timeout 10m "./bin/trivy" fs --exit-code 1 .`, "SCA", Enforcing},
+		{"trivy behind taskset", `taskset -c 5-7 "$root/trivy" fs --exit-code 1 .`, "SCA", Enforcing},
+		{"trivy behind stacked wrappers", `sudo -E timeout 10m nice -n 5 "./bin/trivy" fs --exit-code 1 .`, "SCA", Enforcing},
+		{"trivy behind timeout reports", `timeout 10m "./bin/trivy" fs .`, "SCA", Advisory},
+		{"swallowed trivy behind timeout", `timeout 10m "./bin/trivy" fs --exit-code 1 . || true`, "SCA", Advisory},
+		{"trivy behind an unknown option", `timeout --frobnicate 5 "./bin/trivy" fs --exit-code 1 .`, "SCA", ""},
+		{"trivy in the background", `sudo -b "./bin/trivy" fs --exit-code 1 .`, "SCA", ""},
+		{"bats behind timeout", "timeout 10m bats --tap test", "Unit Tests", Enforcing},
+		{"quoted bats behind sudo", `sudo -E "./test/bats/bin/bats" --tap test`, "Unit Tests", Enforcing},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
@@ -1871,6 +1880,53 @@ jobs:
 	}
 }
 
+func TestSkyWalkingEyesModesGradeCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"license-eye header check":                                             Enforcing,
+		"license-eye -c .licenserc.yaml dependency check":                      Enforcing,
+		"license-eye header fix":                                               Advisory,
+		"license-eye dependency resolve --summary ./dist-material/LICENSE.tpl": Partial,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  license:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["License Compliance"], run)
+	}
+}
+
+func TestSkyWalkingEyesActionModeInputGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		uses     string
+		input    string
+		expected Verdict
+	}{
+		{name: "header default is enforcing", uses: "apache/skywalking-eyes/header@v0.9.0", expected: Enforcing},
+		{name: "header mode fix is advisory", uses: "apache/skywalking-eyes/header@v0.9.0", input: "mode: fix", expected: Advisory},
+		{name: "header mode expression is unknown", uses: "apache/skywalking-eyes/header@v0.9.0", input: "mode: ${{ env.LICENCE_MODE }}", expected: Unknown},
+		{name: "dependency default is enforcing", uses: "apache/skywalking-eyes/dependency@v0.9.0", expected: Enforcing},
+		{name: "dependency mode resolve is partial", uses: "apache/skywalking-eyes/dependency@v0.9.0", input: "mode: resolve", expected: Partial},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  license:
+    steps:
+      - uses: ` + tc.uses + `
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["License Compliance"])
+		})
+	}
+}
+
 func TestCSpellNoExitCodeGradesAdvisory(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"npx cspell lint .":                Enforcing,
@@ -2322,6 +2378,33 @@ jobs:
 	}
 }
 
+func TestJuliaTestsAndCoverageGradeCorrectly(t *testing.T) {
+	for name, tc := range map[string]struct {
+		step     string
+		category string
+		expected Verdict
+	}{
+		"runtest action":                {step: "uses: julia-actions/julia-runtest@v1", category: "Unit Tests", expected: Enforcing},
+		"runtest action coverage false": {step: "uses: julia-actions/julia-runtest@v1\n        with:\n          coverage: false", category: "Unit Tests", expected: Enforcing},
+		"Pkg.test in -e":                {step: "run: julia --project -e 'using Pkg; Pkg.test()'", category: "Unit Tests", expected: Enforcing},
+		"runtests.jl script":            {step: "run: julia --project=. test/runtests.jl", category: "Unit Tests", expected: Enforcing},
+		"shell julia step":              {step: "shell: julia --color=yes {0}\n        run: |\n          using Pkg\n          Pkg.test(coverage=true)", category: "Unit Tests", expected: Enforcing},
+		"Pkg.test swallowed":            {step: "run: julia --project -e 'using Pkg; Pkg.test()' || true", category: "Unit Tests", expected: Advisory},
+		"Pkg.instantiate only":          {step: "run: julia --project -e 'using Pkg; Pkg.instantiate()'", category: "Unit Tests", expected: ""},
+		"processcoverage alone":         {step: "uses: julia-actions/julia-processcoverage@v1", category: "Coverage", expected: Enforcing},
+		"Coverage.jl Codecov submit":    {step: "run: julia -e 'using Coverage; Codecov.submit(process_folder())'", category: "Coverage", expected: Enforcing},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  julia:
+    steps:
+      - `+tc.step+`
+`)
+		assert.Equal(t, tc.expected, verdicts[tc.category], name)
+	}
+}
+
 func TestSbtMillScalaCliGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"sbt +test":                     Enforcing,
@@ -2619,6 +2702,32 @@ jobs:
 	}
 }
 
+// composer validate exits 2 on a schema error or an out-of-date composer.lock,
+// with or without --strict.
+func TestComposerValidateGradesEnforcing(t *testing.T) {
+	for _, run := range []string{"composer validate", "composer validate --strict"} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  composer:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, Enforcing, verdicts["Linter"], run)
+	}
+}
+
+func TestComposerInstallIsNotALinter(t *testing.T) {
+	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  composer:
+    steps:
+      - run: composer install
+`)
+	assert.NotContains(t, verdicts, "Linter")
+}
+
 // cppcheck exits 0 on findings unless --error-exitcode names a non-zero code.
 func TestCppcheckErrorExitcodeControlsGating(t *testing.T) {
 	for run, expected := range map[string]Verdict{
@@ -2881,6 +2990,57 @@ jobs:
 			assert.Equal(t, Enforcing, verdicts["Unit Tests"], run)
 		})
 	}
+}
+
+func TestXcodebuildTestGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		`xcodebuild -scheme App -destination "platform=iOS Simulator,name=iPhone 16" test`: Enforcing,
+		"xcodebuild test-without-building -scheme App":                                     Enforcing,
+		"xcodebuild -scheme App test || true":                                              Advisory,
+		"xcodebuild build-for-testing -scheme App":                                         "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  ios:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
+// editorconfig-checker exits 1 on any violation, but -fix repairs most of them
+// before checking. Its action only puts the binary on PATH, so alone it checks
+// nothing, even in a workflow named after the tool.
+func TestEditorconfigCheckerGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"editorconfig-checker":                        Enforcing,
+		"editorconfig-checker -format github-actions": Enforcing,
+		"xargs ec/bin/ec-linux-amd64 -v":              Enforcing,
+		"editorconfig-checker -fix":                   Advisory,
+		"editorconfig-checker --fix":                  Advisory,
+		"editorconfig-checker -fix=true":              Advisory,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  editorconfig:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+
+	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+name: editorconfig-checker
+on: pull_request
+jobs:
+  editorconfig:
+    steps:
+      - uses: editorconfig-checker/action-editorconfig-checker@v3.0.0
+`)
+	assert.NotContains(t, verdicts, "Linter")
 }
 
 // cargo-semver-checks fails on a breaking API change unless the release is

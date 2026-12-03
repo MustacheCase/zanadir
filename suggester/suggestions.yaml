@@ -297,3 +297,7 @@ categories:
       - name: "Snyk Agent Scan"
         repository: "https://github.com/snyk/agent-scan"
         description: "Scans agent skills and MCP servers for prompt injection, tool poisoning and toxic flows; --ci fails the build on findings."
+
+      - name: "Ironheights"
+        repository: "https://github.com/Frank-Masciopinto/ironheights"
+        description: "Rule-based scanner that grades each agent skill A-F for prompt injection, credential exfiltration, remote instructions and obfuscated payloads; fails the build on review or block findings."

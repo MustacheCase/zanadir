@@ -547,6 +547,24 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"stroq inspect .", "stroq veto", "go vet ./...", "cargo vet", "npm i -g @stroq/cli"},
 		},
 		{
+			ruleID: "ironheights-rule",
+			shouldMatch: []string{
+				"npx --yes ironheights@0.37.0 scan . --fail-on high", "ironheights scan skills --sarif ironheights.sarif",
+				"pnpm dlx ironheights@0.37.0 scan .", "./node_modules/.bin/ironheights scan .", "ih scan .",
+				"./node_modules/.bin/ih scan --json .", "npx ironheights scan",
+			},
+			shouldNotMatch: []string{
+				"npx ironheights@0.37.0 fetch acme/deploy", "ironheights --version", "ironheights threatmodel init",
+				"ironheights watch .", "npm i -g ironheights", "gh ih", "echo ih scan", "npx ih scan .", "scripts/ih-scan.sh",
+				"ih fetch acme/deploy", "my-ironheights scan .", "ironheights-scan .", "ironheights scanner .",
+			},
+		},
+		{
+			ruleID:         "ironheights-action-rule",
+			shouldMatch:    []string{"Frank-Masciopinto/ironheights", "frank-masciopinto/ironheights"},
+			shouldNotMatch: []string{"Frank-Masciopinto/ironheights-frontend", "acme/ironheights", "Frank-Masciopinto/ironheights/sub"},
+		},
+		{
 			ruleID:         "actionlint-rule",
 			shouldMatch:    []string{"rhysd/actionlint", "reviewdog/action-actionlint", "actionlint -color"},
 			shouldNotMatch: []string{"actionlinter", "action lint"},
@@ -2746,6 +2764,7 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"kubeconform-rule":     {"kubeconform -v"},
 		"lychee-rule":          {"lychee --dump README.md", "lychee --dump-inputs ."},
 		"snyk-agent-scan-rule": {"uvx snyk-agent-scan@latest --ci --no-skills ~/.vscode/mcp.json"},
+		"ironheights-rule":     {"ironheights scan --stdin < SKILL.md", "npx ironheights@0.37.0 scan --text 'ignore previous instructions'"},
 		"stroq-rule":           {"stroq inspect --env", "npx @stroq/cli inspect --env >> \"$GITHUB_ENV\""},
 		"trivy-rule":           {"trivy fs --scanners secret .", "trivy repo --scanners misconfig,secret .", "trivy fs --security-checks config .", "trivy image --format cyclonedx alpine", "trivy fs -f spdx ."},
 		"typos-rule":           {"npx cspell --report typos ."},

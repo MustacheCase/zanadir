@@ -2330,6 +2330,23 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "spectral-rule",
+			shouldMatch: []string{
+				"spectral lint openapi.yaml", "npx @stoplight/spectral-cli lint api/*.yaml --fail-severity=warn",
+				"stoplightio/spectral-action@v0.8", "stoplightio/spectral-action",
+				"spectral lint -r .spectral.yaml api.yaml", "/usr/local/bin/spectral lint x.yaml",
+				"npx --yes @stoplight/spectral-cli@6.15.0 lint api.yaml", "pnpm exec spectral lint api.yaml",
+				"spectral\t lint api.yaml", "spectral lint", "SPECTRAL LINT api.yaml",
+			},
+			shouldNotMatch: []string{
+				"python spectral_analysis.py", "from sklearn.cluster import SpectralClustering", "make spectral-plots",
+				"spectral", "spectral clustering demo", "spectral-lint-ish", "spectral lint-ish api.yaml",
+				"my-spectral lint api.yaml", "spectral-cli lint api.yaml", "npx @stoplight/spectral-cli convert api.yaml",
+				"stoplightio/spectral-action-extra@v0.8", "other/spectral-action@v0.8",
+				"my-stoplightio/spectral-action@v0.8", "spectral\nlint api.yaml",
+			},
+		},
+		{
 			ruleID: "formatter-check-rule",
 			shouldMatch: []string{
 				"cargo fmt --all -- --check", "cargo fmt --check", "cargo fmt -- --config imports_granularity=Item --check", "rustfmt --check src/main.rs",

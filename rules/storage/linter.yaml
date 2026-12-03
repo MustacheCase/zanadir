@@ -230,6 +230,12 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\byamllint\\b"
 
+  - id: "spectral-rule"
+    name: "Spectral"
+    applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])(?:spectral|@stoplight/spectral-cli)(?:@[\\w.-]+)?[ \\t]+lint(?:\\s|$)|^stoplightio/spectral-action(?:@\\S+)?$"
+
   - id: "clippy-rule"
     name: "Clippy"
     applyOn: ["Job.Package", "Job.Run"]

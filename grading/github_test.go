@@ -2686,6 +2686,48 @@ jobs:
 	}
 }
 
+func TestCargoMiriUnitTests(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		run      string
+		expected Verdict
+		present  bool
+	}{
+		{
+			name:     "cargo miri test is enforcing",
+			run:      "cargo miri test -p bevy_ecs",
+			expected: Enforcing,
+			present:  true,
+		},
+		{
+			name:     "cargo miri nextest run is enforcing",
+			run:      "cargo miri nextest run",
+			expected: Enforcing,
+			present:  true,
+		},
+		{
+			name:    "cargo miri setup alone adds no verdict",
+			run:     "cargo miri setup",
+			present: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  miri:
+    steps:
+      - run: ` + tc.run + `
+`
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			verdict, ok := verdicts["Unit Tests"]
+			assert.Equal(t, tc.present, ok)
+			if tc.present {
+				assert.Equal(t, tc.expected, verdict)
+			}
+		})
+	}
+}
+
 func TestPythonUnittestInterpreterFlagsGradeEnforcing(t *testing.T) {
 	for _, run := range []string{
 		"python -B -m unittest discover -s tests",

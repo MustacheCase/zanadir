@@ -15,6 +15,7 @@ var namedByMatch = []string{
 	"unit-test-command-rule", "coverage-command-rule", "python-type-checker-rule", "php-static-analysis-rule",
 	"kotlin-linter-rule", "haskell-lua-linter-rule", "test-results-step-rule", "coverage-results-step-rule",
 	"npm-audit-rule", "oxsecurity-super-linter-rule", "formatter-check-rule", "pre-commit-rule", "os-code-signing-rule",
+	"dedupe-check-rule",
 }
 
 func TestEmbeddedRulesAreNamed(t *testing.T) {
@@ -64,6 +65,8 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"unit-test-command-rule", "sbtn test", "sbtn"},
 		{"unit-test-command-rule", "./mill __.test", "mill"},
 		{"unit-test-command-rule", "scala-cli test .", "scala-cli test"},
+		{"unit-test-command-rule", "zig build test", "zig"},
+		{"unit-test-command-rule", "zig test src/main.zig", "zig"},
 		{"coverage-command-rule", "pytest --cov=app tests", "pytest"},
 		{"coverage-command-rule", "go  test -coverprofile=c.out ./...", "go test"},
 		{"coverage-command-rule", "coverage run -m pytest", "coverage"},
@@ -92,12 +95,17 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"formatter-check-rule", "./gradlew spotlessCheck", "spotless"},
 		{"formatter-check-rule", "dprint/check", "dprint"},
 		{"formatter-check-rule", "nix develop -c zig fmt --check .", "zig fmt"},
+		{"scalafmt-rule", "sbt scalafmtCheckAll", "scalafmt"},
+		{"scalafmt-rule", "./mill __.checkFormat", "scalafmt"},
+		{"scalafmt-action-rule", "jrouly/scalafmt-native-action", "scalafmt"},
 		{"pre-commit-rule", "pre-commit/action", "pre-commit"},
 		{"pre-commit-rule", "prek --all-files", "prek"},
 		{"os-code-signing-rule", `codesign -f -s "$IDENTITY" App.app`, "codesign"},
 		{"os-code-signing-rule", "xcrun notarytool submit App.dmg --wait", "notarytool"},
 		// Text the rule does not match leaves only its id.
 		{"unit-test-command-rule", "make", "unit-test-command-rule"},
+		{"dedupe-check-rule", "yarn dedupe --check", "yarn dedupe"},
+		{"dedupe-check-rule", "pnpm dedupe --check --ignore-scripts", "pnpm dedupe"},
 	} {
 		assert.Equal(t, tt.tool, findRule(t, rs, tt.rule).Tool(tt.text), "%s on %q", tt.rule, tt.text)
 	}

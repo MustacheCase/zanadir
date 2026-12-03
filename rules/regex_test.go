@@ -2046,6 +2046,28 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "cargo-semver-checks-rule",
+			shouldMatch: []string{
+				"obi1kenobi/cargo-semver-checks-action",
+				"n0-computer/cargo-semver-checks-action",
+				"orhun/cargo-semver-checks-action",
+				"cargo semver-checks",
+				"cargo semver-checks --workspace",
+				"cargo semver-checks --package tokenizers --baseline-rev origin/main",
+				`cargo semver-checks --workspace --release-type=patch --baseline-rev "$BASE"`,
+				"cargo semver-checks check-release -p mycrate",
+				"cargo-semver-checks semver-checks --workspace",
+			},
+			shouldNotMatch: []string{
+				"obi1kenobi/cargo-semver-checks-action-extra",
+				"cargo install cargo-semver-checks --locked",
+				"cargo binstall cargo-semver-checks",
+				"cargo check",
+				"cargo semver",
+				"cargo semver-check",
+			},
+		},
+		{
 			ruleID: "lychee-rule",
 			shouldMatch: []string{
 				"lychee .", "lychee --no-progress --config lychee.toml './**/*.md'", "lychee --scheme https --timeout 60 --exclude-all-private .",

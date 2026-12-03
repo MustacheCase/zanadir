@@ -2381,6 +2381,48 @@ jobs:
 	}
 }
 
+// cargo-semver-checks fails on a breaking API change unless the release is
+// major, which accepts any breaking change.
+func TestCargoSemverChecksGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		input    string
+		expected Verdict
+	}{
+		{name: "default is enforcing", expected: Enforcing},
+		{name: "release-type minor is enforcing", input: "release-type: minor", expected: Enforcing},
+		{name: "release-type major is advisory", input: "release-type: major", expected: Advisory},
+		{name: "expression is unknown", input: "release-type: ${{ inputs.level }}", expected: Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  semver:
+    steps:
+      - uses: obi1kenobi/cargo-semver-checks-action@v2
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Linter"])
+		})
+	}
+	for run, expected := range map[string]Verdict{
+		"cargo semver-checks --workspace":          Enforcing,
+		"cargo semver-checks --release-type major": Advisory,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  semver:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 // ast-grep scan exits 1 when a rule at the error level matches; --update-all
 // fixes the matches it can, and --warning/--info/--hint/--off lower every
 // rule, so nothing can fail.

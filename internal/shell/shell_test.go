@@ -204,6 +204,7 @@ func TestNormalizeCommand(t *testing.T) {
 		`cargo hack --remove-dev-deps --workspace`:                   `cargo hack --remove-dev-deps --workspace`,
 		`cargo hack ${{ matrix.args }} test`:                         `cargo hack ${{ matrix.args }} test`,
 		`cargo hack --target ${{ matrix.target test`:                 `cargo hack --target ${{ matrix.target test`,
+		`cargo hack --target=${{ matrix.target test`:                 `cargo hack --target=${{ matrix.target test`,
 		`cargo hack --depth --each-feature test`:                     `cargo hack --depth --each-feature test`,
 		`cargo hack -- test`:                                         `cargo hack -- test`,
 		`cargo hack`:                                                 `cargo hack`,

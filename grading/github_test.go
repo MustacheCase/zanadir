@@ -120,8 +120,8 @@ jobs:
 // may set strict: true.
 func TestPeripheryExitsZeroUnlessStrict(t *testing.T) {
 	for run, expected := range map[string]Verdict{
-		"periphery scan --strict --disable-update-check":                    Enforcing,
-		"periphery scan":                                                    Advisory,
+		"periphery scan --strict --disable-update-check": Enforcing,
+		"periphery scan": Advisory,
 		"periphery scan --config .periphery.yml --skip-build --format json": Unknown,
 	} {
 		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
@@ -151,6 +151,33 @@ func TestCargoToolchainRulesGradeLikeThePlainCommand(t *testing.T) {
 on: pull_request
 jobs:
   rust:
+    steps:
+      - run: `+tc.run+`
+`)
+		assert.Equal(t, tc.expected, verdicts[tc.category], tc.run)
+	}
+}
+
+func TestCargoHackRulesGradeLikeThePlainCommand(t *testing.T) {
+	for _, tc := range []struct {
+		run, category string
+		expected      Verdict
+	}{
+		{"cargo hack test --each-feature --workspace", "Unit Tests", Enforcing},
+		{"cargo hack --feature-powerset --depth 2 test --tests", "Unit Tests", Enforcing},
+		{"cargo hack nextest run --feature-powerset --partition ${{ matrix.partition }}", "Unit Tests", Enforcing},
+		{"cargo hack clippy --feature-powerset -- -D warnings", "Linter", Enforcing},
+		{"cargo hack test --feature-powerset || true", "Unit Tests", Advisory},
+		{"cargo hack test --each-feature --no-run", "Unit Tests", ""},
+		{"cargo hack check --feature-powerset", "Unit Tests", ""},
+		{"cargo hack check --feature-powerset", "Linter", ""},
+		{"cargo hack --print-command-list test --feature-powerset", "Unit Tests", ""},
+		{"cargo hack --version", "Unit Tests", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  features:
     steps:
       - run: `+tc.run+`
 `)

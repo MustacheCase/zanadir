@@ -397,6 +397,22 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\bmix\\s+credo\\b"
 
+  # Dialyzer, the Erlang/OTP type checker, run as `mix dialyzer` (dialyxir) or
+  # `rebar3 dialyzer`. Both fail on warnings by default. The task name must be
+  # followed by whitespace, "," or "+" (or the end), so mix dialyzer.build,
+  # .clean and .explain (which analyse nothing) and dialyzer_test.exs do not
+  # match. `unless` drops `mix dialyzer --plt`, which only builds the PLT.
+  # --ignore-exit-status keeps dialyxir at exit 0; rebar3 has no such flag.
+  - id: "dialyzer-rule"
+    name: "Dialyzer"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])(?:mix\\s+(?:do\\s+(?:[^\\n]*[\\s,+])?)?|rebar3\\s+(?:as\\s+\\S+\\s+)?(?:do\\s+(?:[^\\n]*[\\s,])?)?)dialyzer(?:[\\s,+]|$)"
+    unless: "(?:^|\\s)--plt(?:[\\s,+]|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--ignore-exit-status(?:[\\s,+]|$)"
+        verdict: "advisory"
+
   - id: "standardrb-rule"
     name: "Standard Ruby"
     applyOn: ["Job.Package", "Job.Run"]
@@ -781,6 +797,14 @@ rules:
     categories: ["Linter"]
     regex: "(?i)(?:^|[\\s/])composer(?:\\.phar)?(?:\\s+-\\S+)*\\s+validate(?:\\s|$)"
 
+  # terraform validate and tofu validate check a configuration and exit 1 on
+  # errors. No flag turns that off. Global options such as -chdir sit between
+  # the program and validate. The dflook actions run the same command.
+  - id: "terraform-validate-rule"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])(?P<name>(?:terraform|tofu)\\s+validate)(?:\\s|$)|(?:^|[\\s/])(?P<name>terraform|tofu)(?:\\s+-\\S+)+\\s+validate(?:\\s|$)|^dflook/(?P<name>(?:terraform|tofu)-validate)$"
+
   # oasdiff compares two OpenAPI specs and reports breaking changes.
   # oasdiff breaking exits 0 unless --fail-on or -o is given.
   - id: "oasdiff-rule"
@@ -913,3 +937,29 @@ rules:
     weakenedWhen:
       - runMatches: "(?:^|\\s)--?fix(?:=true)?(?:\\s|$)"
         verdict: "advisory"
+
+  # Invoke-ScriptAnalyzer returns findings and exits 0 unless -EnableExit is
+  # set. -EnableExit:$false turns that off. A result stored in a variable, or
+  # passed straight into parentheses, is checked by later code this rule
+  # cannot see, so that form is unknown. The module name on its own is an
+  # install or a settings path, not a run.
+  - id: "psscriptanalyzer-rule"
+    name: "PSScriptAnalyzer"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)\\binvoke-scriptanalyzer\\b"
+    exitsZeroUnless:
+      runMatches: "(?i)(?:^|\\s)-EnableExit(?::\\$true)?(?:[\\s\"']|$)"
+      unknownWhen: "(?i)\\$\\w+\\s*\\+?=|\\(\\s*invoke-scriptanalyzer\\b"
+
+  # microsoft/psscriptanalyzer-action adds -EnableExit whenever enableExit is
+  # set, including enableExit: false. With the input missing it only writes a
+  # report and the step passes.
+  - id: "psscriptanalyzer-action-rule"
+    name: "PSScriptAnalyzer"
+    applyOn: ["Job.Package"]
+    categories: ["Linter"]
+    regex: "(?i)^microsoft/psscriptanalyzer-action$"
+    exitsZeroUnless:
+      input: "enableExit"
+      runMatches: ".+"

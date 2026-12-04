@@ -120,8 +120,8 @@ jobs:
 // may set strict: true.
 func TestPeripheryExitsZeroUnlessStrict(t *testing.T) {
 	for run, expected := range map[string]Verdict{
-		"periphery scan --strict --disable-update-check":                    Enforcing,
-		"periphery scan":                                                    Advisory,
+		"periphery scan --strict --disable-update-check": Enforcing,
+		"periphery scan": Advisory,
 		"periphery scan --config .periphery.yml --skip-build --format json": Unknown,
 	} {
 		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
@@ -2316,6 +2316,34 @@ jobs:
 	}
 }
 
+// Dialyzer fails on warnings by default; --ignore-exit-status and || true
+// keep it at exit 0, and building the PLT analyses nothing.
+func TestDialyzerGradesCorrectly(t *testing.T) {
+	grade := func(run string) map[string]Verdict {
+		return gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  static:
+    steps:
+      - run: `+run+`
+`)
+	}
+	for run, expected := range map[string]Verdict{
+		"mix dialyzer":                      Enforcing,
+		"mix dialyzer --format github":      Enforcing,
+		"rebar3 dialyzer":                   Enforcing,
+		"rebar3 as test dialyzer":           Enforcing,
+		"mix do compile, dialyzer":          Enforcing,
+		"mix dialyzer --ignore-exit-status": Advisory,
+		"mix dialyzer || true":              Advisory,
+	} {
+		assert.Equal(t, expected, grade(run)["Linter"], run)
+	}
+	for _, run := range []string{"mix dialyzer --plt", "mix dialyzer.build"} {
+		assert.NotContains(t, grade(run), "Linter", run)
+	}
+}
+
 // Trivy and grype read their settings from the environment, which a
 // workflow sets as often in env: as before the command.
 func TestEnvSettingsAreRead(t *testing.T) {
@@ -2375,6 +2403,63 @@ jobs:
       - run: `+run+`
 `)
 		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
+func TestPSScriptAnalyzerExitFlagsGradeCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error -EnableExit": Enforcing,
+		"Invoke-ScriptAnalyzer -Path . -EnableExit:$true":                    Enforcing,
+		`pwsh -Command "Invoke-ScriptAnalyzer -Path . -EnableExit"`:          Enforcing,
+		"Invoke-ScriptAnalyzer -Path . -Recurse":                             Advisory,
+		"Invoke-ScriptAnalyzer -Path . -EnableExit:$false":                   Advisory,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  pwsh:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+
+	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  pwsh:
+    steps:
+      - run: |
+          $results = Invoke-ScriptAnalyzer -Path . -Recurse
+          if ($results) { exit 1 }
+`)
+	assert.Equal(t, Unknown, verdicts["Linter"])
+}
+
+func TestPSScriptAnalyzerActionEnableExitGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		input    string
+		expected Verdict
+	}{
+		{name: "no input is advisory", expected: Advisory},
+		{name: "enableExit true is enforcing", input: "enableExit: true", expected: Enforcing},
+		{name: "enableExit false is enforcing", input: "enableExit: false", expected: Enforcing},
+		{name: "expression is unknown", input: "enableExit: ${{ inputs.strict }}", expected: Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  pwsh:
+    steps:
+      - uses: microsoft/psscriptanalyzer-action@v1.1
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Linter"])
+		})
 	}
 }
 
@@ -2548,6 +2633,45 @@ jobs:
 			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
 			assert.Equal(t, tc.expected, verdicts["Linter"])
 		})
+	}
+}
+
+func TestTerraformValidateGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"terraform validate":                          Enforcing,
+		"tofu validate -no-color":                     Enforcing,
+		"terraform -chdir=examples/complete validate": Enforcing,
+		"terraform validate || true":                  Advisory,
+		"terraform init -backend=false":               "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  validate:
+    steps:
+      - run: `+run+`
+`)
+		if expected == "" {
+			assert.NotContains(t, verdicts, "Linter", run)
+			continue
+		}
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+	for _, step := range []struct {
+		body     string
+		expected Verdict
+	}{
+		{"uses: dflook/terraform-validate@v3", Enforcing},
+		{"uses: dflook/terraform-validate@v3\n        continue-on-error: true", Advisory},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  validate:
+    steps:
+      - `+step.body+`
+`)
+		assert.Equal(t, step.expected, verdicts["Linter"], step.body)
 	}
 }
 
@@ -3082,6 +3206,45 @@ jobs:
       - run: `+run+`
 `)
 		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+// R CMD check fails on a failing test, and r-lib/actions/check-r-package, which
+// runs it, fails the step on a finding unless error-on is "never". With
+// --no-tests the tests do not run. The job is not named test, which would count
+// on its own. "" is no Unit Tests verdict.
+func TestRCmdCheckGradesCorrectly(t *testing.T) {
+	const action = "uses: r-lib/actions/check-r-package@v2"
+	for _, tc := range []struct {
+		name     string
+		step     string
+		input    string
+		expected Verdict
+	}{
+		{name: "the action stops on a warning by default", step: action, expected: Enforcing},
+		{name: "error-on error is enforcing", step: action, input: `error-on: '"error"'`, expected: Enforcing},
+		{name: "error-on note is enforcing", step: action, input: `error-on: '"note"'`, expected: Enforcing},
+		{name: "error-on never is advisory", step: action, input: `error-on: '"never"'`, expected: Advisory},
+		{name: "error-on never in single quotes is advisory", step: action, input: `error-on: "'never'"`, expected: Advisory},
+		{name: "error-on expression is unknown", step: action, input: `error-on: ${{ runner.os == 'Windows' && '"never"' || '"warning"' }}`, expected: Unknown},
+		{name: "args with --no-tests runs no test", step: action, input: `args: 'c("--no-manual", "--no-tests")'`, expected: ""},
+		{name: "the command is enforcing", step: `run: R CMD check --as-cran "$install_file.tar.gz"`, expected: Enforcing},
+		{name: "the command swallowed is advisory", step: "run: R CMD check pkg.tar.gz || true", expected: Advisory},
+		{name: "the command with --no-tests", step: "run: R CMD check --no-manual --no-tests --as-cran workflowr_*.tar.gz", expected: ""},
+		{name: "R CMD build", step: "run: R CMD build .", expected: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  rcmdcheck:
+    steps:
+      - ` + tc.step + "\n"
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Unit Tests"])
+		})
 	}
 }
 

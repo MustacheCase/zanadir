@@ -1232,6 +1232,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "r-cmd-check-rule",
+			shouldMatch: []string{
+				`R CMD check --as-cran "$install_file.tar.gz"`, "R CMD check --no-manual --as-cran psychrolib*tar.gz",
+				"R CMD check *tar.gz --as-cran", "R CMD check rdrobust_*.tar.gz --no-manual",
+				`R CMD check --no-manual --no-vignettes --ignore-vignettes "$tarball"`, "R CMD check --as-cran --run-donttest *.tar.gz",
+				"R CMD check --install=check:install.log pkg_1.0.tar.gz", "/opt/R/4.5.2/bin/R CMD check --as-cran pkg_1.0.tar.gz",
+				`R CMD check c("--no-manual", "--as-cran")`, `R CMD check "--no-manual"`,
+			},
+			shouldNotMatch: []string{
+				"R CMD build .", "R CMD build --no-build-vignettes .", "R CMD INSTALL .", "R CMD Rd2pdf .",
+				`Rscript -e 'rcmdcheck::rcmdcheck()'`, `R -e 'devtools::check()'`,
+			},
+		},
+		{
 			ruleID: "julia-test-rule",
 			shouldMatch: []string{
 				"julia-actions/julia-runtest",
@@ -1976,6 +1990,22 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"credo", "mix test"},
 		},
 		{
+			ruleID: "dialyzer-rule",
+			shouldMatch: []string{
+				"mix dialyzer", "mix dialyzer --format github", "mix dialyzer --halt-exit-status",
+				"MIX_ENV=dev mix dialyzer --no-check --halt-exit-status --format github",
+				"MIX_ENV=dev mix dialyzer --unmatched_returns --error_handling --underspecs",
+				"mix dialyzer --format github --format dialyxir", "mix dialyzer --ignore-exit-status",
+				"mix do compile, dialyzer", "mix do compile + dialyzer --format github",
+				"rebar3 dialyzer", "./rebar3 dialyzer", "rebar3 as test dialyzer", "rebar3 do xref, dialyzer",
+			},
+			shouldNotMatch: []string{
+				"mix dialyzer.build", "mix dialyzer.clean", "mix dialyzer.explain unmatched_return",
+				"mix help dialyzer", "mix test test/dialyzer_test.exs", "mix credo --strict",
+				"rebar3 xref", "rebar3 help dialyzer", "rebar3 eunit --module dialyzer_tests",
+			},
+		},
+		{
 			ruleID:         "standardrb-rule",
 			shouldMatch:    []string{"bundle exec standardrb"},
 			shouldNotMatch: []string{"standard"},
@@ -2623,6 +2653,37 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			// The module name shows up in Install-Module and settings paths
+			// without running the checker. Only Invoke-ScriptAnalyzer does.
+			ruleID: "psscriptanalyzer-rule",
+			shouldMatch: []string{
+				"Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error -EnableExit",
+				"Invoke-ScriptAnalyzer -Path scripts/binary/install.ps1 -Severity Warning,Error -ExcludeRule PSAvoidUsingWriteHost -EnableExit",
+				"$results = Invoke-ScriptAnalyzer -Path . -Settings ./lint/PSScriptAnalyser.ps1 -Recurse",
+				"$findings = Invoke-ScriptAnalyzer -Path scripts/install.ps1 -Severity Error",
+				"invoke-scriptanalyzer -path .",
+				"pwsh -Command \"Invoke-ScriptAnalyzer -Path . -Recurse -EnableExit\"",
+				"if (Invoke-ScriptAnalyzer -Path . -Recurse) {",
+			},
+			shouldNotMatch: []string{
+				"Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.20.0 -Scope CurrentUser -Force",
+				"Install-PSResource -Name PSScriptAnalyzer",
+				"Import-Module PSScriptAnalyzer -RequiredVersion 1.20.0 -Force",
+				"Get-Module PSScriptAnalyzer",
+				"Write-Host \"PSScriptAnalyzer found no diagnostics.\"",
+				"-Settings .lintrc/infrastructure/shell/PSScriptAnalyzerSettings.psd1",
+				"Get-ScriptAnalyzerRule",
+				"Invoke-Formatter -ScriptDefinition $script",
+				"ConvertTo-SARIF -FilePath results.sarif",
+				"./script/lint_powershell -ci",
+			},
+		},
+		{
+			ruleID:         "psscriptanalyzer-action-rule",
+			shouldMatch:    []string{"microsoft/psscriptanalyzer-action"},
+			shouldNotMatch: []string{"microsoft/psscriptanalyzer-action-fork", "Invoke-ScriptAnalyzer -Path ."},
+		},
+		{
 			ruleID: "check-jsonschema-rule",
 			shouldMatch: []string{
 				"check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml",
@@ -2886,6 +2947,41 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldMatch:    []string{"jrouly/scalafmt-native-action"},
 			shouldNotMatch: []string{"jrouly/scalafmt-native-action-extra", "openlawteam/scalafmt-ci"},
 		},
+		{
+			ruleID: "terraform-validate-rule",
+			shouldMatch: []string{
+				"terraform validate",
+				"terraform validate -no-color",
+				"terraform validate -json",
+				"terraform validate -json | jq -e .valid",
+				"tofu validate",
+				"tofu validate -no-color",
+				`terraform -chdir="$SAMPLE" validate`,
+				"terraform -chdir=examples/complete validate -no-color",
+				"/usr/local/bin/terraform validate",
+				"dflook/terraform-validate",
+				"dflook/tofu-validate",
+			},
+			shouldNotMatch: []string{
+				"terraform init -backend=false -input=false",
+				"terraform fmt -check -recursive",
+				"terraform plan",
+				"terraform -chdir=infra plan",
+				"tofu test",
+				"terraform validate-config",
+				"packer validate .",
+				"terragrunt validate",
+				"terragrunt run --all validate",
+				"terragrunt hcl validate",
+				"pre-commit run terraform_validate --all-files",
+				"make terraform-validate",
+				"tflint --recursive",
+				"dflook/terraform-plan",
+				"dflook/terraform-validate-extra",
+				"acme/terraform-validate",
+				"hashicorp/setup-terraform",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -2927,6 +3023,7 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		},
 		"opengrep-rule":      {"opengrep test rules/", "opengrep --experimental validate rules/"},
 		"sobelow-rule":       {"mix escript.install hex sobelow --force", "mix deps.compile jason sobelow", "mix sobelow --version"},
+		"dialyzer-rule":      {"mix dialyzer --plt", "MIX_ENV=dev mix dialyzer --plt"},
 		"bundler-audit-rule": {"bundle-audit update", "bundle exec bundle-audit update", "bundle audit version", "rake bundle:audit:update"},
 		"cargo-vet-rule": {
 			"cargo vet init", "cargo vet suggest", "cargo vet fmt", "cargo vet prune",
@@ -2974,6 +3071,10 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"unit-test-rule":   {"deploy-test", "publish-test-pypi", "report-test-failure", "tests-result", "set-test-package-matrix", "Snyk Test", "Test GitHub OIDC"},
 		"bundlewatch-rule": {"bundlewatch update-max-sizes", "npx bundlewatch update-max-sizes --write", "pnpm exec bundlewatch update-max-sizes --write --headroom 1KB", "bundlewatch update-max-sizes --config .bundlewatch.config.json"},
 		"taurus-rule":      {"pip install bzt", "pip3 install bzt", "bzt --help", "bzt -h"},
+		"r-cmd-check-rule": {
+			"R CMD check --no-manual --no-tests --as-cran workflowr_*.tar.gz", "R CMD check --install=fake pkg_1.0.tar.gz",
+			`R CMD check c("--no-manual", "--no-tests")`, `R CMD check c('--no-tests', '--as-cran')`,
+		},
 	} {
 		rule := findRule(t, rs, id)
 		for _, command := range excepted {

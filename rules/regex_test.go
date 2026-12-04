@@ -1976,6 +1976,22 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"credo", "mix test"},
 		},
 		{
+			ruleID: "dialyzer-rule",
+			shouldMatch: []string{
+				"mix dialyzer", "mix dialyzer --format github", "mix dialyzer --halt-exit-status",
+				"MIX_ENV=dev mix dialyzer --no-check --halt-exit-status --format github",
+				"MIX_ENV=dev mix dialyzer --unmatched_returns --error_handling --underspecs",
+				"mix dialyzer --format github --format dialyxir", "mix dialyzer --ignore-exit-status",
+				"mix do compile, dialyzer", "mix do compile + dialyzer --format github",
+				"rebar3 dialyzer", "./rebar3 dialyzer", "rebar3 as test dialyzer", "rebar3 do xref, dialyzer",
+			},
+			shouldNotMatch: []string{
+				"mix dialyzer.build", "mix dialyzer.clean", "mix dialyzer.explain unmatched_return",
+				"mix help dialyzer", "mix test test/dialyzer_test.exs", "mix credo --strict",
+				"rebar3 xref", "rebar3 help dialyzer", "rebar3 eunit --module dialyzer_tests",
+			},
+		},
+		{
 			ruleID:         "standardrb-rule",
 			shouldMatch:    []string{"bundle exec standardrb"},
 			shouldNotMatch: []string{"standard"},
@@ -2894,6 +2910,7 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		},
 		"opengrep-rule":      {"opengrep test rules/", "opengrep --experimental validate rules/"},
 		"sobelow-rule":       {"mix escript.install hex sobelow --force", "mix deps.compile jason sobelow", "mix sobelow --version"},
+		"dialyzer-rule":      {"mix dialyzer --plt", "MIX_ENV=dev mix dialyzer --plt"},
 		"bundler-audit-rule": {"bundle-audit update", "bundle exec bundle-audit update", "bundle audit version", "rake bundle:audit:update"},
 		"cargo-vet-rule": {
 			"cargo vet init", "cargo vet suggest", "cargo vet fmt", "cargo vet prune",

@@ -461,6 +461,23 @@ rules:
         equals: "true"
         verdict: "advisory"
 
+  # cargo-semver-checks fails when a Rust crate's public API breaks SemVer for
+  # the version being released (exit 100). The action matches after any owner,
+  # so forks count; the command is cargo semver-checks, or the binary's own
+  # name cargo-semver-checks semver-checks. A major release accepts any
+  # breaking change, so --release-type major or release-type: major can't fail.
+  - id: "cargo-semver-checks-rule"
+    name: "cargo-semver-checks"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "^[\\w.-]+/cargo-semver-checks-action$|(?:^|[\\s/])cargo(?:-semver-checks)?\\s+semver-checks(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--release-type[= ]major(?:\\s|$)"
+        verdict: "advisory"
+      - input: "release-type"
+        equals: "major"
+        verdict: "advisory"
+
   # lychee checks links and exits 2 when one is broken. Its name also turns up
   # in its config (lychee.toml), cache (.lycheecache), release tarballs and the
   # action's report (lychee/out.md), so it only matches as a whole word: after

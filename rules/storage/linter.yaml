@@ -780,6 +780,14 @@ rules:
     categories: ["Linter"]
     regex: "(?i)(?:^|[\\s/])composer(?:\\.phar)?(?:\\s+-\\S+)*\\s+validate(?:\\s|$)"
 
+  # terraform validate and tofu validate check a configuration and exit 1 on
+  # errors. No flag turns that off. Global options such as -chdir sit between
+  # the program and validate. The dflook actions run the same command.
+  - id: "terraform-validate-rule"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])(?P<name>(?:terraform|tofu)\\s+validate)(?:\\s|$)|(?:^|[\\s/])(?P<name>terraform|tofu)(?:\\s+-\\S+)+\\s+validate(?:\\s|$)|^dflook/(?P<name>(?:terraform|tofu)-validate)$"
+
   # oasdiff compares two OpenAPI specs and reports breaking changes.
   # oasdiff breaking exits 0 unless --fail-on or -o is given.
   - id: "oasdiff-rule"

@@ -2579,6 +2579,45 @@ jobs:
 	}
 }
 
+func TestTerraformValidateGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"terraform validate":                          Enforcing,
+		"tofu validate -no-color":                     Enforcing,
+		"terraform -chdir=examples/complete validate": Enforcing,
+		"terraform validate || true":                  Advisory,
+		"terraform init -backend=false":               "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  validate:
+    steps:
+      - run: `+run+`
+`)
+		if expected == "" {
+			assert.NotContains(t, verdicts, "Linter", run)
+			continue
+		}
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+	for _, step := range []struct {
+		body     string
+		expected Verdict
+	}{
+		{"uses: dflook/terraform-validate@v3", Enforcing},
+		{"uses: dflook/terraform-validate@v3\n        continue-on-error: true", Advisory},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  validate:
+    steps:
+      - `+step.body+`
+`)
+		assert.Equal(t, step.expected, verdicts["Linter"], step.body)
+	}
+}
+
 func TestScalafmtGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"sbt scalafmtCheckAll":                   Enforcing,

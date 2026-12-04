@@ -397,6 +397,22 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\bmix\\s+credo\\b"
 
+  # Dialyzer, the Erlang/OTP type checker, run as `mix dialyzer` (dialyxir) or
+  # `rebar3 dialyzer`. Both fail on warnings by default. The task name must be
+  # followed by whitespace, "," or "+" (or the end), so mix dialyzer.build,
+  # .clean and .explain (which analyse nothing) and dialyzer_test.exs do not
+  # match. `unless` drops `mix dialyzer --plt`, which only builds the PLT.
+  # --ignore-exit-status keeps dialyxir at exit 0; rebar3 has no such flag.
+  - id: "dialyzer-rule"
+    name: "Dialyzer"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])(?:mix\\s+(?:do\\s+(?:[^\\n]*[\\s,+])?)?|rebar3\\s+(?:as\\s+\\S+\\s+)?(?:do\\s+(?:[^\\n]*[\\s,])?)?)dialyzer(?:[\\s,+]|$)"
+    unless: "(?:^|\\s)--plt(?:[\\s,+]|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--ignore-exit-status(?:[\\s,+]|$)"
+        verdict: "advisory"
+
   - id: "standardrb-rule"
     name: "Standard Ruby"
     applyOn: ["Job.Package", "Job.Run"]

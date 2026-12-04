@@ -2316,6 +2316,34 @@ jobs:
 	}
 }
 
+// Dialyzer fails on warnings by default; --ignore-exit-status and || true
+// keep it at exit 0, and building the PLT analyses nothing.
+func TestDialyzerGradesCorrectly(t *testing.T) {
+	grade := func(run string) map[string]Verdict {
+		return gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  static:
+    steps:
+      - run: `+run+`
+`)
+	}
+	for run, expected := range map[string]Verdict{
+		"mix dialyzer":                      Enforcing,
+		"mix dialyzer --format github":      Enforcing,
+		"rebar3 dialyzer":                   Enforcing,
+		"rebar3 as test dialyzer":           Enforcing,
+		"mix do compile, dialyzer":          Enforcing,
+		"mix dialyzer --ignore-exit-status": Advisory,
+		"mix dialyzer || true":              Advisory,
+	} {
+		assert.Equal(t, expected, grade(run)["Linter"], run)
+	}
+	for _, run := range []string{"mix dialyzer --plt", "mix dialyzer.build"} {
+		assert.NotContains(t, grade(run), "Linter", run)
+	}
+}
+
 // Trivy and grype read their settings from the environment, which a
 // workflow sets as often in env: as before the command.
 func TestEnvSettingsAreRead(t *testing.T) {

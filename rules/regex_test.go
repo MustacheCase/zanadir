@@ -2623,6 +2623,37 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			// The module name shows up in Install-Module and settings paths
+			// without running the checker. Only Invoke-ScriptAnalyzer does.
+			ruleID: "psscriptanalyzer-rule",
+			shouldMatch: []string{
+				"Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error -EnableExit",
+				"Invoke-ScriptAnalyzer -Path scripts/binary/install.ps1 -Severity Warning,Error -ExcludeRule PSAvoidUsingWriteHost -EnableExit",
+				"$results = Invoke-ScriptAnalyzer -Path . -Settings ./lint/PSScriptAnalyser.ps1 -Recurse",
+				"$findings = Invoke-ScriptAnalyzer -Path scripts/install.ps1 -Severity Error",
+				"invoke-scriptanalyzer -path .",
+				"pwsh -Command \"Invoke-ScriptAnalyzer -Path . -Recurse -EnableExit\"",
+				"if (Invoke-ScriptAnalyzer -Path . -Recurse) {",
+			},
+			shouldNotMatch: []string{
+				"Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.20.0 -Scope CurrentUser -Force",
+				"Install-PSResource -Name PSScriptAnalyzer",
+				"Import-Module PSScriptAnalyzer -RequiredVersion 1.20.0 -Force",
+				"Get-Module PSScriptAnalyzer",
+				"Write-Host \"PSScriptAnalyzer found no diagnostics.\"",
+				"-Settings .lintrc/infrastructure/shell/PSScriptAnalyzerSettings.psd1",
+				"Get-ScriptAnalyzerRule",
+				"Invoke-Formatter -ScriptDefinition $script",
+				"ConvertTo-SARIF -FilePath results.sarif",
+				"./script/lint_powershell -ci",
+			},
+		},
+		{
+			ruleID:         "psscriptanalyzer-action-rule",
+			shouldMatch:    []string{"microsoft/psscriptanalyzer-action"},
+			shouldNotMatch: []string{"microsoft/psscriptanalyzer-action-fork", "Invoke-ScriptAnalyzer -Path ."},
+		},
+		{
 			ruleID: "check-jsonschema-rule",
 			shouldMatch: []string{
 				"check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml",

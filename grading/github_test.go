@@ -2548,6 +2548,30 @@ jobs:
 	}
 }
 
+// bazel test and bazel coverage exit non-zero when a test fails; --keep_going
+// doesn't change that. --nobuild stops before any test runs (#786).
+func TestBazelTestGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"bazel test //...":                            Enforcing,
+		"bazelisk test --config=ci ...":               Enforcing,
+		"bazel test --keep_going //...":               Enforcing,
+		"bazel coverage --combined_report=lcov //...": Enforcing,
+		"bazel test //... || true":                    Advisory,
+		"bazel build //...":                           "",
+		"bazel test --nobuild //...":                  "",
+		"bazel run //:buildifier.check":               "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
 // typos exits 2 when it finds a typo; -w / --write-changes fixes every typo
 // that has a single correction and only fails on the rest, so it is a fixer,
 // not a check.

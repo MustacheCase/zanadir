@@ -1178,6 +1178,8 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"xcodebuild analyze test-without-building -scheme IGListKit -configuration Debug",
 				"env NSUnbufferedIO=YES xcodebuild -scheme Alamofire -testPlan iOS clean test",
 				"xcrun xcodebuild -scheme App test", "/usr/bin/xcodebuild -scheme App test -only-testing:AppTests/LoginTests",
+				// Bazel and Bazelisk: only test and coverage run tests (#786).
+				"bazel test //...", "bazel test ...", "bazel test  --config=ci //ortools/...", `bazel test //tensorboard/... --test_tag_filters="support_notf"`, "bazel test --test_arg=-test.v //...", "bazelisk test //... --config=skip_android", "bazelisk test --config=ci ...", "bazelisk test ... -c dbg --build_tests_only --test_output=errors", "pnpm bazel test --test_tag_filters=-e2e,-audit //docs/...", "bazel --bazelrc=.github/ci.bazelrc test //...", "bazel test --keep_going //...", "bazel coverage --combined_report=lcov //...", "bazel coverage --config=ci //... --combined_report=lcov --keep_going", "./tools/bazel coverage //go/...", "bazelisk test buildifier:buildifier_test", "bazel test //:buildifier_test",
 			},
 			shouldNotMatch: []string{
 				"if test -f go.mod; then echo yes; fi", `test -z "$VAR" && exit 1`,
@@ -1217,6 +1219,7 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"xcodebuild -showTestPlans -scheme App", "xcodebuild -list", "xcodebuild -showsdks",
 				"xcodebuild -scheme App -testPlan Smoke build", "xcodebuild -downloadPlatform iOS",
 				"xcode-select -s /Applications/Xcode.app",
+				"bazel build //...", "bazelisk build //...", "bazel run //:buildifier.check", "bazel run //third-party:vendor", "bazel query //...", "bazel query 'tests(//...)'", "bazel info workspace", "bazel build //:test", "bazel run //tools:test", "bazel build test/...", "bazel run //cli -- test", "bazel build --config=test //...", "bazel clean --expunge",
 			},
 		},
 		{
@@ -3067,6 +3070,7 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 			"helm unittest --help", "helm unittest --help >/dev/null",
 			"gotestsum tool slowest --jsonfile tests.json --threshold 500ms",
 			"gotestsum tool ci-matrix --timing-files 'tests/*.log' --partitions 4",
+			"bazel test --nobuild //...", "bazelisk test //... --build=false",
 		},
 		"unit-test-rule":   {"deploy-test", "publish-test-pypi", "report-test-failure", "tests-result", "set-test-package-matrix", "Snyk Test", "Test GitHub OIDC"},
 		"bundlewatch-rule": {"bundlewatch update-max-sizes", "npx bundlewatch update-max-sizes --write", "pnpm exec bundlewatch update-max-sizes --write --headroom 1KB", "bundlewatch update-max-sizes --config .bundlewatch.config.json"},

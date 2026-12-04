@@ -920,3 +920,29 @@ rules:
     weakenedWhen:
       - runMatches: "(?:^|\\s)--?fix(?:=true)?(?:\\s|$)"
         verdict: "advisory"
+
+  # Invoke-ScriptAnalyzer returns findings and exits 0 unless -EnableExit is
+  # set. -EnableExit:$false turns that off. A result stored in a variable, or
+  # passed straight into parentheses, is checked by later code this rule
+  # cannot see, so that form is unknown. The module name on its own is an
+  # install or a settings path, not a run.
+  - id: "psscriptanalyzer-rule"
+    name: "PSScriptAnalyzer"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)\\binvoke-scriptanalyzer\\b"
+    exitsZeroUnless:
+      runMatches: "(?i)(?:^|\\s)-EnableExit(?::\\$true)?(?:[\\s\"']|$)"
+      unknownWhen: "(?i)\\$\\w+\\s*\\+?=|\\(\\s*invoke-scriptanalyzer\\b"
+
+  # microsoft/psscriptanalyzer-action adds -EnableExit whenever enableExit is
+  # set, including enableExit: false. With the input missing it only writes a
+  # report and the step passes.
+  - id: "psscriptanalyzer-action-rule"
+    name: "PSScriptAnalyzer"
+    applyOn: ["Job.Package"]
+    categories: ["Linter"]
+    regex: "(?i)^microsoft/psscriptanalyzer-action$"
+    exitsZeroUnless:
+      input: "enableExit"
+      runMatches: ".+"

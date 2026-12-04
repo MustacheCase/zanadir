@@ -120,8 +120,8 @@ jobs:
 // may set strict: true.
 func TestPeripheryExitsZeroUnlessStrict(t *testing.T) {
 	for run, expected := range map[string]Verdict{
-		"periphery scan --strict --disable-update-check":                    Enforcing,
-		"periphery scan":                                                    Advisory,
+		"periphery scan --strict --disable-update-check": Enforcing,
+		"periphery scan": Advisory,
 		"periphery scan --config .periphery.yml --skip-build --format json": Unknown,
 	} {
 		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
@@ -2403,6 +2403,63 @@ jobs:
       - run: `+run+`
 `)
 		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
+func TestPSScriptAnalyzerExitFlagsGradeCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error -EnableExit": Enforcing,
+		"Invoke-ScriptAnalyzer -Path . -EnableExit:$true":                    Enforcing,
+		`pwsh -Command "Invoke-ScriptAnalyzer -Path . -EnableExit"`:          Enforcing,
+		"Invoke-ScriptAnalyzer -Path . -Recurse":                             Advisory,
+		"Invoke-ScriptAnalyzer -Path . -EnableExit:$false":                   Advisory,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  pwsh:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+
+	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  pwsh:
+    steps:
+      - run: |
+          $results = Invoke-ScriptAnalyzer -Path . -Recurse
+          if ($results) { exit 1 }
+`)
+	assert.Equal(t, Unknown, verdicts["Linter"])
+}
+
+func TestPSScriptAnalyzerActionEnableExitGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		input    string
+		expected Verdict
+	}{
+		{name: "no input is advisory", expected: Advisory},
+		{name: "enableExit true is enforcing", input: "enableExit: true", expected: Enforcing},
+		{name: "enableExit false is enforcing", input: "enableExit: false", expected: Enforcing},
+		{name: "expression is unknown", input: "enableExit: ${{ inputs.strict }}", expected: Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  pwsh:
+    steps:
+      - uses: microsoft/psscriptanalyzer-action@v1.1
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Linter"])
+		})
 	}
 }
 

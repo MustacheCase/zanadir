@@ -3247,3 +3247,30 @@ jobs:
 		})
 	}
 }
+
+// Plumber fails below its gate unless soft-fail is true; min-points and
+// min-score only move the gate.
+func TestPlumberSoftFailInputGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		step     string
+		expected Verdict
+	}{
+		{name: "default is enforcing", step: "uses: getplumber/plumber@v0.7.24", expected: Enforcing},
+		{name: "min-points is enforcing", step: "uses: getplumber/plumber@v0.7.24\n        with:\n          min-points: 85", expected: Enforcing},
+		{name: "soft-fail false is enforcing", step: "uses: getplumber/plumber@v0.7.24\n        with:\n          soft-fail: false", expected: Enforcing},
+		{name: "soft-fail true is advisory", step: "uses: getplumber/plumber@v0.7.24\n        with:\n          soft-fail: true", expected: Advisory},
+		{name: "expression is unknown", step: "uses: getplumber/plumber@v0.7.24\n        with:\n          soft-fail: ${{ inputs.soft }}", expected: Unknown},
+		{name: "analyze command is enforcing", step: "run: plumber analyze", expected: Enforcing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `on: pull_request
+jobs:
+  ci-security:
+    steps:
+      - `+tc.step+`
+`)
+			assert.Equal(t, tc.expected, verdicts["Workflow Security"])
+		})
+	}
+}

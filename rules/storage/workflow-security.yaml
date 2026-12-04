@@ -91,3 +91,19 @@ rules:
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
     categories: ["Workflow Security"]
     regex: "(?i)\\bghalint\\s+(?:run|run-action|act)\\b"
+
+  # Plumber scores GitHub Actions workflows and fails below min-points (100 by
+  # default) or min-score. "plumber" is also a common word and an R package,
+  # so only its action or the analyze command counts. soft-fail: true exits 0
+  # below the gate; --no-controls runs no controls at all.
+  - id: "plumber-rule"
+    name: "Plumber"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Workflow Security"]
+    regex: "(?i)^getplumber/plumber$|(?:^|[\\s/])plumber\\s+analyze(?:\\s|$)"
+    weakenedWhen:
+      - input: "soft-fail"
+        equals: "true"
+        verdict: "advisory"
+      - runMatches: "(?:^|\\s)--no-controls(?:[\\s=]|$)"
+        verdict: "advisory"

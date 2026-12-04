@@ -65,6 +65,24 @@ rules:
       - input: "runTests"
         equals: "0"
         verdict: "advisory"
+  # R CMD check runs an R package's tests among its other checks, and exits 1
+  # on an ERROR, which a failing test is. --no-tests skips them, and a faked or
+  # skipped installation cannot run them. r-lib/actions/check-r-package runs
+  # the command with its args input, and fails the step on a finding unless
+  # error-on is "never", written in YAML as '"never"' or "'never'".
+  - id: "r-cmd-check-rule"
+    name: "R CMD check"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?:^|[\\s/])R\\s+CMD\\s+check(?:\\s|$)"
+    unless: "(?:^|[\\s\"'(,])--(?:no-tests|install=(?:fake|no))(?:[\\s\"'),]|$)"
+    weakenedWhen:
+      - input: "error-on"
+        equals: "\"never\""
+        verdict: "advisory"
+      - input: "error-on"
+        equals: "'never'"
+        verdict: "advisory"
   - id: "julia-test-rule"
     name: "Pkg.test"
     applyOn: ["Job.Package", "Job.Run"]

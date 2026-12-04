@@ -3008,6 +3008,29 @@ jobs:
 	}
 }
 
+// renovate-config-validator exits 1 on any error or warning whatever its flags,
+// so the actions' strict input does not weaken it.
+func TestRenovateConfigValidatorGradesCorrectly(t *testing.T) {
+	for step, expected := range map[string]Verdict{
+		"uses: suzuki-shunsuke/github-action-renovate-config-validator@v2.4.1":                                             Enforcing,
+		"uses: suzuki-shunsuke/github-action-renovate-config-validator@v2.4.1\n        with:\n          strict: \"false\"": Enforcing,
+		"uses: rinchsan/renovate-config-validator@v0.2.1":                                                                  Enforcing,
+		"run: npx --yes --package renovate -- renovate-config-validator --strict":                                          Enforcing,
+		"run: npx --yes --package renovate renovate-config-validator --strict --no-global .github/renovate.json5":          Enforcing,
+		"run: npx --yes --package renovate -- renovate-config-validator || true":                                           Advisory,
+		"run: npx --yes --package renovate -- renovate-config-validator --version":                                         "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  renovate-config:
+    steps:
+      - `+step+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], step)
+	}
+}
+
 func TestGcovrGradesByTriggers(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"gcovr --root . --xml-pretty -o coverage.xml":         Enforcing,

@@ -770,6 +770,17 @@ rules:
     categories: ["Linter"]
     regex: "(?im)^(?:(?:(?:uvx|pipx\\s+run|uv\\s+run|xargs)(?:\\s+-\\S*)*\\s+)?(?:\\S*/)?check-jsonschema(?:(?:==|@)\\S+)?|(?:python3?|py)(?:\\s+-\\S+)*\\s+-m\\s+check_jsonschema|check-(?:metaschema|azure-pipelines|bamboo-spec|bitbucket-pipelines|buildkite|changie|circle-ci|citation-file-format|cloudbuild|codecov|compose-spec|dependabot|drone-ci|github-(?:actions|discussion|issue-config|issue-forms|workflows(?:-require-timeout)?)|gitlab-ci|meltano|mergify|readthedocs|renovate|snapcraft|taskfile|travis|woodpecker-ci))(?:\\s|$)"
 
+  # renovate-config-validator checks a Renovate config against Renovate's
+  # schema and exits 1 on any error or warning; --strict only adds configs that
+  # need migration, so neither leaving it out nor the action's strict: "false"
+  # weakens it. The actions run it in a quoted npx -c script that is not
+  # matched, so they are matched by name (rinchsan's name is the program's).
+  - id: "renovate-config-validator-rule"
+    name: "renovate-config-validator"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "^suzuki-shunsuke/github-action-renovate-config-validator$|(?:^|[\\s/])renovate-config-validator(?:\\s|$)"
+
   # appstreamcli validate checks an AppStream metainfo file against the
   # specification. It fails on errors and warnings; --strict also fails on info
   # issues. validate-tree checks an installed directory tree the same way.

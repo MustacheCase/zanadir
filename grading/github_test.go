@@ -3084,3 +3084,42 @@ jobs:
 		assert.Equal(t, expected, verdicts["Linter"], run)
 	}
 }
+
+// R CMD check fails on a failing test, and r-lib/actions/check-r-package, which
+// runs it, fails the step on a finding unless error-on is "never". With
+// --no-tests the tests do not run. The job is not named test, which would count
+// on its own. "" is no Unit Tests verdict.
+func TestRCmdCheckGradesCorrectly(t *testing.T) {
+	const action = "uses: r-lib/actions/check-r-package@v2"
+	for _, tc := range []struct {
+		name     string
+		step     string
+		input    string
+		expected Verdict
+	}{
+		{name: "the action stops on a warning by default", step: action, expected: Enforcing},
+		{name: "error-on error is enforcing", step: action, input: `error-on: '"error"'`, expected: Enforcing},
+		{name: "error-on note is enforcing", step: action, input: `error-on: '"note"'`, expected: Enforcing},
+		{name: "error-on never is advisory", step: action, input: `error-on: '"never"'`, expected: Advisory},
+		{name: "error-on never in single quotes is advisory", step: action, input: `error-on: "'never'"`, expected: Advisory},
+		{name: "error-on expression is unknown", step: action, input: `error-on: ${{ runner.os == 'Windows' && '"never"' || '"warning"' }}`, expected: Unknown},
+		{name: "args with --no-tests runs no test", step: action, input: `args: 'c("--no-manual", "--no-tests")'`, expected: ""},
+		{name: "the command is enforcing", step: `run: R CMD check --as-cran "$install_file.tar.gz"`, expected: Enforcing},
+		{name: "the command swallowed is advisory", step: "run: R CMD check pkg.tar.gz || true", expected: Advisory},
+		{name: "the command with --no-tests", step: "run: R CMD check --no-manual --no-tests --as-cran workflowr_*.tar.gz", expected: ""},
+		{name: "R CMD build", step: "run: R CMD build .", expected: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  rcmdcheck:
+    steps:
+      - ` + tc.step + "\n"
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Unit Tests"])
+		})
+	}
+}

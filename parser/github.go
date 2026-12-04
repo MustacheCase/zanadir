@@ -581,6 +581,13 @@ func (g *GithubParser) parseGithubWorkflow(root, filePath string) (*models.Artif
 					record.Run = codeqlCommand(record.With["languages"])
 				case "pypa/gh-action-pypi-publish":
 					record.Run = pypiUpload(record.With)
+				case "r-lib/actions/check-r-package":
+					// args replaces the action's default when it is set, even to nothing.
+					args, set := record.With["args"]
+					if !set {
+						args = `c("--no-manual", "--as-cran")`
+					}
+					record.Run = "R CMD check " + args
 				}
 				jobs = append(jobs, record)
 			}

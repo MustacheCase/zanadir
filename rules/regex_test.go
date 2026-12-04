@@ -1232,6 +1232,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "r-cmd-check-rule",
+			shouldMatch: []string{
+				`R CMD check --as-cran "$install_file.tar.gz"`, "R CMD check --no-manual --as-cran psychrolib*tar.gz",
+				"R CMD check *tar.gz --as-cran", "R CMD check rdrobust_*.tar.gz --no-manual",
+				`R CMD check --no-manual --no-vignettes --ignore-vignettes "$tarball"`, "R CMD check --as-cran --run-donttest *.tar.gz",
+				"R CMD check --install=check:install.log pkg_1.0.tar.gz", "/opt/R/4.5.2/bin/R CMD check --as-cran pkg_1.0.tar.gz",
+				`R CMD check c("--no-manual", "--as-cran")`, `R CMD check "--no-manual"`,
+			},
+			shouldNotMatch: []string{
+				"R CMD build .", "R CMD build --no-build-vignettes .", "R CMD INSTALL .", "R CMD Rd2pdf .",
+				`Rscript -e 'rcmdcheck::rcmdcheck()'`, `R -e 'devtools::check()'`,
+			},
+		},
+		{
 			ruleID: "julia-test-rule",
 			shouldMatch: []string{
 				"julia-actions/julia-runtest",
@@ -2941,6 +2955,10 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"unit-test-rule":   {"deploy-test", "publish-test-pypi", "report-test-failure", "tests-result", "set-test-package-matrix", "Snyk Test", "Test GitHub OIDC"},
 		"bundlewatch-rule": {"bundlewatch update-max-sizes", "npx bundlewatch update-max-sizes --write", "pnpm exec bundlewatch update-max-sizes --write --headroom 1KB", "bundlewatch update-max-sizes --config .bundlewatch.config.json"},
 		"taurus-rule":      {"pip install bzt", "pip3 install bzt", "bzt --help", "bzt -h"},
+		"r-cmd-check-rule": {
+			"R CMD check --no-manual --no-tests --as-cran workflowr_*.tar.gz", "R CMD check --install=fake pkg_1.0.tar.gz",
+			`R CMD check c("--no-manual", "--no-tests")`, `R CMD check c('--no-tests', '--as-cran')`,
+		},
 	} {
 		rule := findRule(t, rs, id)
 		for _, command := range excepted {

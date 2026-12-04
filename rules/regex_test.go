@@ -246,8 +246,8 @@ func TestRuleRegexPrecision(t *testing.T) {
 		},
 		{
 			ruleID:         "coverage-results-step-rule",
-			shouldMatch:    []string{"PublishCodeCoverageResults", "recordCoverage", "publishCoverage", "coverage_report"},
-			shouldNotMatch: []string{"PublishTestResults", "PublishCodeCoverageResultsV2Wrapper", "coverage_report_upload"},
+			shouldMatch:    []string{"PublishCodeCoverageResults", "recordCoverage", "publishCoverage", "coverage_report", "julia-actions/julia-processcoverage"},
+			shouldNotMatch: []string{"PublishTestResults", "PublishCodeCoverageResultsV2Wrapper", "coverage_report_upload", "julia-actions/julia-processcoverage-extra"},
 		},
 		{
 			ruleID:         "test-results-step-rule",
@@ -1037,6 +1037,43 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			// The action only installs the binary, and its name holds the tool's
+			// name twice. The old ec-<os>-<arch> binaries only count when run.
+			ruleID: "editorconfig-checker-rule",
+			shouldMatch: []string{
+				"editorconfig-checker",
+				"editorconfig-checker -format github-actions",
+				"editorconfig-checker -exclude vendor",
+				"editorconfig-checker -fix",
+				"./bin/editorconfig-checker",
+				"npx editorconfig-checker",
+				"npx --yes editorconfig-checker",
+				"docker run --rm --volume=$PWD:/check mstruebing/editorconfig-checker:4.0.2",
+				"docker run --rm --volume=$PWD:/check ghcr.io/editorconfig-checker/editorconfig-checker:4.0.2",
+				"mstruebing/editorconfig-checker",
+				"pre-commit run editorconfig-checker --all-files",
+				"nix run nixpkgs#editorconfig-checker",
+				"bin/ec-linux-amd64",
+				"xargs ec/bin/ec-linux-amd64 -v",
+				"ec-windows-amd64.exe",
+				"ec-darwin-arm64 -exclude vendor",
+			},
+			shouldNotMatch: []string{
+				"editorconfig-checker/action-editorconfig-checker@v3.0.0",
+				"editorconfig-checker/action-editorconfig-checker",
+				"cp .editorconfig-checker.json /tmp/",
+				"ec",
+				"ec validate image --policy policy.yaml",
+				"./murphysec-linux-amd64 scan .",
+				"tar -xzf ec-linux-amd64.tar.gz -C ec",
+				".github/workflows/install-executable.sh ec https://github.com/editorconfig-checker/editorconfig-checker/releases/download/2.6.0/ec-linux-amd64 23e29f5b",
+				"sha256sum ec-linux-amd64.tar.gz",
+				"ec-linux-amd64.tar.gz",
+				"./scripts/ec-deploy-prod",
+				"eclint check",
+			},
+		},
+		{
 			ruleID: "kubeconform-rule",
 			shouldMatch: []string{
 				"kubeconform -strict -summary -",
@@ -1156,6 +1193,13 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"zig build test -Drenderer=metal -Dfont-backend=coretext_freetype",
 				"zig build -Dprebuilt_v8_path=v8/libc_v8_debug.a -Dtsan=true test", "zig build --summary all test",
 				"zig test src/main.zig", "zig test -O ReleaseSafe lib.zig",
+				`xcodebuild -scheme AudioKit -destination "platform=iOS Simulator,name=iPhone 17 Pro" test`,
+				"xcodebuild test -scheme App -destination 'platform=macOS'",
+				"xcodebuild -project App.xcodeproj -scheme App clean test", "xcodebuild build test -project App.xcodeproj -scheme App",
+				"xcodebuild test-without-building -project Sparkle.xcodeproj -scheme Distribution -enableCodeCoverage YES",
+				"xcodebuild analyze test-without-building -scheme IGListKit -configuration Debug",
+				"env NSUnbufferedIO=YES xcodebuild -scheme Alamofire -testPlan iOS clean test",
+				"xcrun xcodebuild -scheme App test", "/usr/bin/xcodebuild -scheme App test -only-testing:AppTests/LoginTests",
 			},
 			shouldNotMatch: []string{
 				"if test -f go.mod; then echo yes; fi", `test -z "$VAR" && exit 1`,
@@ -1189,6 +1233,12 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"zig build", "zig build -Doptimize=ReleaseFast", "zig build run", "zig build fmt",
 				"zig build test-lib-vt", "zig build test-server", "zig build test_nlua0",
 				"zig build -Dtest-filter=foo install", "zig fmt --check .", "zig version", "zig env",
+				"xcodebuild build-for-testing -scheme App", "xcodebuild -scheme App build",
+				"xcodebuild -scheme App archive -archivePath build/App.xcarchive",
+				"xcodebuild -exportArchive -archivePath build/App.xcarchive",
+				"xcodebuild -showTestPlans -scheme App", "xcodebuild -list", "xcodebuild -showsdks",
+				"xcodebuild -scheme App -testPlan Smoke build", "xcodebuild -downloadPlatform iOS",
+				"xcode-select -s /Applications/Xcode.app",
 			},
 		},
 		{
@@ -1201,6 +1251,48 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{
 				"npx cypress open", "npx cypress verify", "npx cypress install", "npx cypress info",
 				"npx cypress cache path", "npm ci --prefix ./cypress-tests",
+			},
+		},
+		{
+			ruleID: "r-cmd-check-rule",
+			shouldMatch: []string{
+				`R CMD check --as-cran "$install_file.tar.gz"`, "R CMD check --no-manual --as-cran psychrolib*tar.gz",
+				"R CMD check *tar.gz --as-cran", "R CMD check rdrobust_*.tar.gz --no-manual",
+				`R CMD check --no-manual --no-vignettes --ignore-vignettes "$tarball"`, "R CMD check --as-cran --run-donttest *.tar.gz",
+				"R CMD check --install=check:install.log pkg_1.0.tar.gz", "/opt/R/4.5.2/bin/R CMD check --as-cran pkg_1.0.tar.gz",
+				`R CMD check c("--no-manual", "--as-cran")`, `R CMD check "--no-manual"`,
+			},
+			shouldNotMatch: []string{
+				"R CMD build .", "R CMD build --no-build-vignettes .", "R CMD INSTALL .", "R CMD Rd2pdf .",
+				`Rscript -e 'rcmdcheck::rcmdcheck()'`, `R -e 'devtools::check()'`,
+			},
+		},
+		{
+			ruleID: "julia-test-rule",
+			shouldMatch: []string{
+				"julia-actions/julia-runtest",
+				`julia --project -e 'using Pkg; Pkg.test()'`,
+				`julia --check-bounds=yes --color=yes -e "using Pkg; Pkg.test(coverage=true)"`,
+				`julia --project=. -e 'import Pkg; Pkg.test(; coverage=true)'`,
+				`julia -e 'using Pkg; Pkg.test("OpenAPI")'`,
+				`julia -e 'using Pkg; Pkg.clone(pwd()); Pkg.build("MyPackage"); Pkg.test("MyPackage"; coverage = true)'`,
+				`julia --project=. -e 'using Pkg; Pkg.develop(;path="lib/TimespanLogging"); Pkg.instantiate(); Pkg.test("TimespanLogging")'`,
+				"julia --project=. test/runtests.jl",
+				"julia --code-coverage=user -t auto test/runtests.jl -p 0",
+				"xvfb-run julia --project=. --code-coverage=user test/runtests.jl",
+				`julia -e 'using Pkg; Pkg.develop([PackageSpec(path=pwd())]); include("lib/DaggerWebDash/test/runtests.jl")'`,
+				"julia --code-coverage=user -e '\nusing Pkg\ninclude(joinpath(\"test\", \"runtests.jl\"))\n' \"Git\"",
+			},
+			shouldNotMatch: []string{
+				`julia --project -e 'using Pkg; Pkg.instantiate()'`,
+				`julia -e 'using Pkg; Pkg.add("Test")'`,
+				"julia --project=docs docs/make.jl",
+				"sed -i 's/a/b/' test/runtests.jl",
+				"git diff --exit-code test/runtests.jl",
+				"julia --project test/runtests_gpu_helpers.jl",
+				"julia-actions/julia-buildpkg",
+				"julia-actions/julia-runtest-extra",
+				"npm run test:julia",
 			},
 		},
 		{
@@ -1920,6 +2012,22 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"credo", "mix test"},
 		},
 		{
+			ruleID: "dialyzer-rule",
+			shouldMatch: []string{
+				"mix dialyzer", "mix dialyzer --format github", "mix dialyzer --halt-exit-status",
+				"MIX_ENV=dev mix dialyzer --no-check --halt-exit-status --format github",
+				"MIX_ENV=dev mix dialyzer --unmatched_returns --error_handling --underspecs",
+				"mix dialyzer --format github --format dialyxir", "mix dialyzer --ignore-exit-status",
+				"mix do compile, dialyzer", "mix do compile + dialyzer --format github",
+				"rebar3 dialyzer", "./rebar3 dialyzer", "rebar3 as test dialyzer", "rebar3 do xref, dialyzer",
+			},
+			shouldNotMatch: []string{
+				"mix dialyzer.build", "mix dialyzer.clean", "mix dialyzer.explain unmatched_return",
+				"mix help dialyzer", "mix test test/dialyzer_test.exs", "mix credo --strict",
+				"rebar3 xref", "rebar3 help dialyzer", "rebar3 eunit --module dialyzer_tests",
+			},
+		},
+		{
 			ruleID:         "standardrb-rule",
 			shouldMatch:    []string{"bundle exec standardrb"},
 			shouldNotMatch: []string{"standard"},
@@ -2035,6 +2143,31 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"reuse download --all"},
 		},
 		{
+			ruleID: "skywalking-eyes-rule",
+			shouldMatch: []string{
+				"license-eye header check",
+				"license-eye -v info -c .licenserc.yaml header check",
+				"bin/license-eye -c .licenserc.yaml header check",
+				"go tool license-eye -c .licenserc.yaml header check",
+				"license-eye -c .licenserc.yaml dependency check -w",
+				"license-eye -v debug dependency resolve --summary ./dist-material/release-docs/LICENSE.tpl",
+				"go run github.com/apache/skywalking-eyes/cmd/license-eye@v0.9.0 header check",
+				"docker run --rm -v /tmp/apisix:/github/workspace apache/skywalking-eyes header check",
+				`docker run --rm --volume "$PWD:/work" --workdir /work "apache/skywalking-eyes:${LICENSE_EYE_VERSION}" header check`,
+				`docker run --rm -v "${PWD}:/github/workspace" ghcr.io/apache/skywalking-eyes/license-eye:latest -v info -c .licenserc.yaml header check`,
+				"apache/skywalking-eyes", "apache/skywalking-eyes/header",
+				"apache/skywalking-eyes/header/", "apache/skywalking-eyes/dependency",
+			},
+			shouldNotMatch: []string{
+				"apache/skywalking-infra-e2e", "licensee detect .",
+				"addlicense -check -f .license.tpl tests/e2e/windows/*.ps1",
+				"cp .licenserc.yaml /tmp/",
+				"test -x .sca-static-check-tools/license-eye",
+				`echo "Run 'license-eye header fix' to fix the license headers"`,
+				"myapache/skywalking-eyes", "apache/skywalking-eyes-fork",
+			},
+		},
+		{
 			ruleID: "license-checker-rule",
 			shouldMatch: []string{
 				"npx license-checker --production --onlyAllow \"MIT;ISC;Apache-2.0\"",
@@ -2110,6 +2243,28 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"bufbuild/buf-lint-action", "bufbuild/buf-lint-action@v1", "bufbuild/buf-setup-action@v1",
 				"acme/buf-action@v1", "bufbuild/buf-action-fork",
 				"git clone https://github.com/bufbuild/buf-action.git",
+			},
+		},
+		{
+			ruleID: "cargo-semver-checks-rule",
+			shouldMatch: []string{
+				"obi1kenobi/cargo-semver-checks-action",
+				"n0-computer/cargo-semver-checks-action",
+				"orhun/cargo-semver-checks-action",
+				"cargo semver-checks",
+				"cargo semver-checks --workspace",
+				"cargo semver-checks --package tokenizers --baseline-rev origin/main",
+				`cargo semver-checks --workspace --release-type=patch --baseline-rev "$BASE"`,
+				"cargo semver-checks check-release -p mycrate",
+				"cargo-semver-checks semver-checks --workspace",
+			},
+			shouldNotMatch: []string{
+				"obi1kenobi/cargo-semver-checks-action-extra",
+				"cargo install cargo-semver-checks --locked",
+				"cargo binstall cargo-semver-checks",
+				"cargo check",
+				"cargo semver",
+				"cargo semver-check",
 			},
 		},
 		{
@@ -2352,6 +2507,23 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "spectral-rule",
+			shouldMatch: []string{
+				"spectral lint openapi.yaml", "npx @stoplight/spectral-cli lint api/*.yaml --fail-severity=warn",
+				"stoplightio/spectral-action@v0.8", "stoplightio/spectral-action",
+				"spectral lint -r .spectral.yaml api.yaml", "/usr/local/bin/spectral lint x.yaml",
+				"npx --yes @stoplight/spectral-cli@6.15.0 lint api.yaml", "pnpm exec spectral lint api.yaml",
+				"spectral\t lint api.yaml", "spectral lint", "SPECTRAL LINT api.yaml",
+			},
+			shouldNotMatch: []string{
+				"python spectral_analysis.py", "from sklearn.cluster import SpectralClustering", "make spectral-plots",
+				"spectral", "spectral clustering demo", "spectral-lint-ish", "spectral lint-ish api.yaml",
+				"my-spectral lint api.yaml", "spectral-cli lint api.yaml", "npx @stoplight/spectral-cli convert api.yaml",
+				"stoplightio/spectral-action-extra@v0.8", "other/spectral-action@v0.8",
+				"my-stoplightio/spectral-action@v0.8", "spectral\nlint api.yaml",
+			},
+		},
+		{
 			ruleID: "formatter-check-rule",
 			shouldMatch: []string{
 				"cargo fmt --all -- --check", "cargo fmt --check", "cargo fmt -- --config imports_granularity=Item --check", "rustfmt --check src/main.rs",
@@ -2503,6 +2675,37 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			// The module name shows up in Install-Module and settings paths
+			// without running the checker. Only Invoke-ScriptAnalyzer does.
+			ruleID: "psscriptanalyzer-rule",
+			shouldMatch: []string{
+				"Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error -EnableExit",
+				"Invoke-ScriptAnalyzer -Path scripts/binary/install.ps1 -Severity Warning,Error -ExcludeRule PSAvoidUsingWriteHost -EnableExit",
+				"$results = Invoke-ScriptAnalyzer -Path . -Settings ./lint/PSScriptAnalyser.ps1 -Recurse",
+				"$findings = Invoke-ScriptAnalyzer -Path scripts/install.ps1 -Severity Error",
+				"invoke-scriptanalyzer -path .",
+				"pwsh -Command \"Invoke-ScriptAnalyzer -Path . -Recurse -EnableExit\"",
+				"if (Invoke-ScriptAnalyzer -Path . -Recurse) {",
+			},
+			shouldNotMatch: []string{
+				"Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.20.0 -Scope CurrentUser -Force",
+				"Install-PSResource -Name PSScriptAnalyzer",
+				"Import-Module PSScriptAnalyzer -RequiredVersion 1.20.0 -Force",
+				"Get-Module PSScriptAnalyzer",
+				"Write-Host \"PSScriptAnalyzer found no diagnostics.\"",
+				"-Settings .lintrc/infrastructure/shell/PSScriptAnalyzerSettings.psd1",
+				"Get-ScriptAnalyzerRule",
+				"Invoke-Formatter -ScriptDefinition $script",
+				"ConvertTo-SARIF -FilePath results.sarif",
+				"./script/lint_powershell -ci",
+			},
+		},
+		{
+			ruleID:         "psscriptanalyzer-action-rule",
+			shouldMatch:    []string{"microsoft/psscriptanalyzer-action"},
+			shouldNotMatch: []string{"microsoft/psscriptanalyzer-action-fork", "Invoke-ScriptAnalyzer -Path ."},
+		},
+		{
 			ruleID: "check-jsonschema-rule",
 			shouldMatch: []string{
 				"check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml",
@@ -2545,6 +2748,19 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"pre-commit autoupdate --repo https://github.com/python-jsonschema/check-jsonschema",
 				"jsonschema -i data.json schema.json",
 				"Install check-jsonschema",
+			},
+		},
+		{
+			ruleID: "composer-validate-rule",
+			shouldMatch: []string{
+				"composer validate", "composer validate --strict", "composer validate --no-check-publish --strict",
+				"composer validate --no-check-lock", "composer --working-dir=sdk validate --strict",
+				"php composer.phar validate", "./composer.phar validate --strict", "composer validate --with-dependencies",
+			},
+			shouldNotMatch: []string{
+				"composer install --no-interaction", "composer update --lock", "composer audit",
+				"composer run-script validate", "composer run validate", "composer require --dev phpunit/phpunit",
+				"npm run validate",
 			},
 		},
 		{
@@ -2720,6 +2936,41 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldMatch:    []string{"jrouly/scalafmt-native-action"},
 			shouldNotMatch: []string{"jrouly/scalafmt-native-action-extra", "openlawteam/scalafmt-ci"},
 		},
+		{
+			ruleID: "terraform-validate-rule",
+			shouldMatch: []string{
+				"terraform validate",
+				"terraform validate -no-color",
+				"terraform validate -json",
+				"terraform validate -json | jq -e .valid",
+				"tofu validate",
+				"tofu validate -no-color",
+				`terraform -chdir="$SAMPLE" validate`,
+				"terraform -chdir=examples/complete validate -no-color",
+				"/usr/local/bin/terraform validate",
+				"dflook/terraform-validate",
+				"dflook/tofu-validate",
+			},
+			shouldNotMatch: []string{
+				"terraform init -backend=false -input=false",
+				"terraform fmt -check -recursive",
+				"terraform plan",
+				"terraform -chdir=infra plan",
+				"tofu test",
+				"terraform validate-config",
+				"packer validate .",
+				"terragrunt validate",
+				"terragrunt run --all validate",
+				"terragrunt hcl validate",
+				"pre-commit run terraform_validate --all-files",
+				"make terraform-validate",
+				"tflint --recursive",
+				"dflook/terraform-plan",
+				"dflook/terraform-validate-extra",
+				"acme/terraform-validate",
+				"hashicorp/setup-terraform",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -2761,6 +3012,7 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		},
 		"opengrep-rule":      {"opengrep test rules/", "opengrep --experimental validate rules/"},
 		"sobelow-rule":       {"mix escript.install hex sobelow --force", "mix deps.compile jason sobelow", "mix sobelow --version"},
+		"dialyzer-rule":      {"mix dialyzer --plt", "MIX_ENV=dev mix dialyzer --plt"},
 		"bundler-audit-rule": {"bundle-audit update", "bundle exec bundle-audit update", "bundle audit version", "rake bundle:audit:update"},
 		"cargo-vet-rule": {
 			"cargo vet init", "cargo vet suggest", "cargo vet fmt", "cargo vet prune",
@@ -2808,6 +3060,10 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"unit-test-rule":   {"deploy-test", "publish-test-pypi", "report-test-failure", "tests-result", "set-test-package-matrix", "Snyk Test", "Test GitHub OIDC"},
 		"bundlewatch-rule": {"bundlewatch update-max-sizes", "npx bundlewatch update-max-sizes --write", "pnpm exec bundlewatch update-max-sizes --write --headroom 1KB", "bundlewatch update-max-sizes --config .bundlewatch.config.json"},
 		"taurus-rule":      {"pip install bzt", "pip3 install bzt", "bzt --help", "bzt -h"},
+		"r-cmd-check-rule": {
+			"R CMD check --no-manual --no-tests --as-cran workflowr_*.tar.gz", "R CMD check --install=fake pkg_1.0.tar.gz",
+			`R CMD check c("--no-manual", "--no-tests")`, `R CMD check c('--no-tests', '--as-cran')`,
+		},
 	} {
 		rule := findRule(t, rs, id)
 		for _, command := range excepted {

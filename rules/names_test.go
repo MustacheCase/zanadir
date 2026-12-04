@@ -15,6 +15,7 @@ var namedByMatch = []string{
 	"unit-test-command-rule", "coverage-command-rule", "python-type-checker-rule", "php-static-analysis-rule",
 	"kotlin-linter-rule", "haskell-lua-linter-rule", "test-results-step-rule", "coverage-results-step-rule",
 	"npm-audit-rule", "oxsecurity-super-linter-rule", "formatter-check-rule", "pre-commit-rule", "os-code-signing-rule",
+	"terraform-validate-rule",
 	"dedupe-check-rule",
 }
 
@@ -67,6 +68,7 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"unit-test-command-rule", "scala-cli test .", "scala-cli test"},
 		{"unit-test-command-rule", "zig build test", "zig"},
 		{"unit-test-command-rule", "zig test src/main.zig", "zig"},
+		{"unit-test-command-rule", "xcodebuild -scheme App test", "xcodebuild"},
 		{"coverage-command-rule", "pytest --cov=app tests", "pytest"},
 		{"coverage-command-rule", "go  test -coverprofile=c.out ./...", "go test"},
 		{"coverage-command-rule", "coverage run -m pytest", "coverage"},
@@ -95,6 +97,8 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"formatter-check-rule", "./gradlew spotlessCheck", "spotless"},
 		{"formatter-check-rule", "dprint/check", "dprint"},
 		{"formatter-check-rule", "nix develop -c zig fmt --check .", "zig fmt"},
+		{"terraform-validate-rule", "terraform validate -no-color", "terraform validate"},
+		{"terraform-validate-rule", "tofu validate", "tofu validate"},
 		{"scalafmt-rule", "sbt scalafmtCheckAll", "scalafmt"},
 		{"scalafmt-rule", "./mill __.checkFormat", "scalafmt"},
 		{"scalafmt-action-rule", "jrouly/scalafmt-native-action", "scalafmt"},

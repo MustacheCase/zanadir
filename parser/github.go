@@ -81,12 +81,30 @@ type stepDef struct {
 	Name             string          `yaml:"name"`
 	Uses             usesRef         `yaml:"uses"`
 	Run              string          `yaml:"run"`
+	Shell            string          `yaml:"shell"`
 	WorkingDirectory string          `yaml:"working-directory"`
 	If               string          `yaml:"if"`
 	ContinueOnError  continueOnError `yaml:"continue-on-error"`
 	With             map[string]any  `yaml:"with"`
 	Env              envMap          `yaml:"env"`
 	Parallel         []stepDef       `yaml:"parallel"`
+}
+
+// stepRun returns step.Run as a shell command string. When shell: invokes Julia
+// directly (`shell: julia --color=yes {0}`), the body is wrapped in `julia -e '...'`
+// so multi-line Julia code stays one command rather than splitting as shell.
+func stepRun(step stepDef) string {
+	if step.Run == "" {
+		return ""
+	}
+	fields := strings.Fields(step.Shell)
+	if len(fields) > 0 {
+		base := filepath.Base(fields[0])
+		if base == "julia" || base == "julia.exe" {
+			return "julia -e '" + strings.ReplaceAll(step.Run, "'", `'\''`) + "'"
+		}
+	}
+	return step.Run
 }
 
 // flatSteps lists the steps of parallel: groups in place of the group. Each
@@ -525,7 +543,7 @@ func (g *GithubParser) parseGithubWorkflow(root, filePath string) (*models.Artif
 
 			// Tools invoked directly, e.g. "trivy fs .", only appear in Run.
 			if step.Run != "" {
-				record.Run = step.Run
+				record.Run = stepRun(step)
 				record.WorkingDirectory = workingDirectory(cmp.Or(step.WorkingDirectory,
 					job.Defaults.workingDirectory, wf.Defaults.workingDirectory), jobEnv)
 				jobs = append(jobs, record)
@@ -565,6 +583,13 @@ func (g *GithubParser) parseGithubWorkflow(root, filePath string) (*models.Artif
 					record.Run = pypiUpload(record.With)
 				case "psf/black":
 					record.Run = blackCommand(record.With)
+				case "r-lib/actions/check-r-package":
+					// args replaces the action's default when it is set, even to nothing.
+					args, set := record.With["args"]
+					if !set {
+						args = `c("--no-manual", "--as-cran")`
+					}
+					record.Run = "R CMD check " + args
 				}
 				jobs = append(jobs, record)
 			}
@@ -647,7 +672,7 @@ func (c *composites) steps(uses string, caller *models.Job, depth int) []*models
 		record.If = joinConditions(caller.If, joinConditions(step.If, step.ContinueOnError.condition()))
 		record.With = stepInputs(step.With)
 		record.Env = withEnv(caller.Env, step.Env)
-		record.Package, record.Version, record.Run = "", "", step.Run
+		record.Package, record.Version, record.Run = "", "", stepRun(step)
 		switch {
 		case step.Run != "":
 		case strings.HasPrefix(string(step.Uses), "./"):

@@ -684,6 +684,7 @@ func TestTemplatesAreReadByTheirRule(t *testing.T) {
 	}{
 		"poutine":             {models.WorkflowSecurity, "poutine-rule"},
 		"Cisco Skill Scanner": {models.AgentSkillSecurity, "cisco-skill-scanner-rule"},
+		"Ironheights":         {models.AgentSkillSecurity, "ironheights-rule"},
 	} {
 		idx := slices.IndexFunc(rs.GetCategoryRules(want.category), func(r *rules.Rule) bool { return r.ID == want.rule })
 		require.NotEqual(t, -1, idx, want.rule)

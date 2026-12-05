@@ -49,6 +49,7 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"acme-everything", "acme-run --target production --region eu-west-1 --verbose", "acme-run --target production --region e…"},
 		{"acme-blank", "a  b", "acme-blank"},
 		{"unit-test-command-rule", "go test ./...", "go test"},
+		{"unit-test-command-rule", "bazelisk test //...", "bazel"},
 		{"unit-test-command-rule", "npm run test", "npm run test"},
 		{"unit-test-command-rule", "mvn -B -ntp clean verify", "mvn"},
 		{"unit-test-command-rule", "./gradlew build check", "gradlew"},

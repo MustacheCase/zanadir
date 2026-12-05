@@ -163,7 +163,7 @@ func FetchWith(ctx context.Context, repo Repository, token string, opts Options)
 	err = os.Mkdir(filepath.Join(dir, ".git"), 0o755)
 	if err == nil {
 		recordDefaultBranch(ctx, repo, token, dir)
-		recordDisabledWorkflows(ctx, repo, token, dir)
+		dependabot := recordWorkflows(ctx, repo, token, dir)
 		skills, listErr := fetchFiles(ctx, repo, token, dir, opts)
 		if listErr != nil {
 			err = resetTo(dir)
@@ -177,6 +177,9 @@ func FetchWith(ctx context.Context, repo Repository, token string, opts Options)
 			if err == nil {
 				err = restoreExportIgnored(ctx, repo, token, dir, skills)
 			}
+		}
+		if err == nil {
+			recordDependabotSecurityUpdates(ctx, repo, token, dir, dependabot)
 		}
 	}
 	if err != nil {
@@ -356,25 +359,41 @@ func recordDefaultBranch(ctx context.Context, repo Repository, token, dir string
 // maxWorkflowPages bounds the workflow listing, at 100 workflows a page.
 const maxWorkflowPages = 10
 
-// recordDisabledWorkflows writes models.DisabledWorkflowsFile. A failure
-// leaves it unwritten, and every workflow counts as enabled.
-func recordDisabledWorkflows(ctx context.Context, repo Repository, token, dir string) {
+// codeScanningWorkflow is the dynamic workflow code scanning's default setup
+// runs, which no file in the repository shows.
+const codeScanningWorkflow = "dynamic/github-code-scanning/codeql"
+
+const dependabotSecurityUpdatesWorkflow = "dynamic/dependabot/dependabot-updates"
+
+// recordWorkflows writes models.DisabledWorkflowsFile, and
+// models.CodeScanningFile when default setup is on. A failure leaves them
+// unwritten, and every workflow counts as enabled. It returns the active
+// Dependabot security updates workflow ID, or zero if it is absent or unknown.
+func recordWorkflows(ctx context.Context, repo Repository, token, dir string) int64 {
 	var disabled []string
+	codeScanning := int64(0)
+	dependabot := int64(0)
 	for page, seen := 1, 0; page <= maxWorkflowPages; page++ {
 		var list struct {
 			TotalCount int `json:"total_count"`
 			Workflows  []struct {
+				ID    int64  `json:"id"`
 				Path  string `json:"path"`
 				State string `json:"state"`
 			} `json:"workflows"`
 		}
 		endpoint := fmt.Sprintf("%s/repos/%s/%s/actions/workflows?per_page=100&page=%d", apiBase, repo.Owner, repo.Name, page)
 		if getJSON(ctx, endpoint, token, &list) != nil {
-			return
+			return 0
 		}
 		for _, workflow := range list.Workflows {
 			if strings.HasPrefix(workflow.State, "disabled") {
 				disabled = append(disabled, workflow.Path)
+			} else if workflow.Path == codeScanningWorkflow {
+				codeScanning = workflow.ID
+			}
+			if workflow.Path == dependabotSecurityUpdatesWorkflow && workflow.State == "active" {
+				dependabot = workflow.ID
 			}
 		}
 		seen += len(list.Workflows)
@@ -382,11 +401,98 @@ func recordDisabledWorkflows(ctx context.Context, repo Repository, token, dir st
 			break
 		}
 	}
-	if len(disabled) == 0 {
+	if codeScanning != 0 {
+		writeLines(dir, models.CodeScanningFile, codeScanningLanguages(ctx, repo, token, codeScanning))
+	}
+	if len(disabled) > 0 {
+		writeLines(dir, models.DisabledWorkflowsFile, disabled)
+	}
+	return dependabot
+}
+
+var dependabotRun = regexp.MustCompile(`^(\S+) in (\S+) for `)
+
+// Run titles use Dependabot's internal package-manager names. The marker uses
+// package-ecosystem names, like dependabot.yml and the parser's tooling filter.
+// See dependabot-core/common/lib/dependabot/config/file.rb's PACKAGE_MANAGER_LOOKUP.
+var dependabotEcosystems = map[string]string{
+	"github_actions": "github-actions",
+	"npm_and_yarn":   "npm",
+	"go_modules":     "gomod",
+	"submodules":     "gitsubmodule",
+	"hex":            "mix",
+	"docker_compose": "docker-compose",
+	"dotnet_sdk":     "dotnet-sdk",
+	"pre_commit":     "pre-commit",
+	"rust_toolchain": "rust-toolchain",
+}
+
+// recordDependabotSecurityUpdates records ecosystems only when no explicit
+// configuration exists, after archive fallback has restored export-ignored files.
+func recordDependabotSecurityUpdates(ctx context.Context, repo Repository, token, dir string, workflow int64) {
+	if workflow == 0 || utils.FirstFile(dir, ".github/dependabot.yml", ".github/dependabot.yaml") != "" {
 		return
 	}
-	body := strings.Join(disabled, "\n") + "\n"
-	_ = writeFile(filepath.Join(dir, filepath.FromSlash(models.DisabledWorkflowsFile)), strings.NewReader(body), int64(len(body)))
+	var runs struct {
+		Runs []struct {
+			DisplayTitle string `json:"display_title"`
+			Name         string `json:"name"`
+		} `json:"workflow_runs"`
+	}
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/actions/workflows/%d/runs?per_page=100", apiBase, repo.Owner, repo.Name, workflow)
+	var ecosystems []string
+	if getJSON(ctx, endpoint, token, &runs) == nil {
+		for _, run := range runs.Runs {
+			match := dependabotRun.FindStringSubmatch(run.DisplayTitle)
+			if match == nil {
+				match = dependabotRun.FindStringSubmatch(run.Name)
+			}
+			if match != nil {
+				ecosystems = append(ecosystems, cmp.Or(dependabotEcosystems[match[1]], match[1]))
+			}
+		}
+	}
+	slices.Sort(ecosystems)
+	writeLines(dir, models.DependabotSecurityUpdatesFile, slices.Compact(ecosystems))
+}
+
+var analyzeJob = regexp.MustCompile(`^Analyze \((.+)\)$`)
+
+// codeScanningLanguages reads the languages off the jobs of default setup's
+// latest run, one "Analyze (go)" job a language. Nil means unknown.
+func codeScanningLanguages(ctx context.Context, repo Repository, token string, workflow int64) []string {
+	base := fmt.Sprintf("%s/repos/%s/%s/actions", apiBase, repo.Owner, repo.Name)
+	var runs struct {
+		Runs []struct {
+			ID int64 `json:"id"`
+		} `json:"workflow_runs"`
+	}
+	if getJSON(ctx, fmt.Sprintf("%s/workflows/%d/runs?per_page=1", base, workflow), token, &runs) != nil || len(runs.Runs) == 0 {
+		return nil
+	}
+	var jobs struct {
+		Jobs []struct {
+			Name string `json:"name"`
+		} `json:"jobs"`
+	}
+	if getJSON(ctx, fmt.Sprintf("%s/runs/%d/jobs?per_page=100", base, runs.Runs[0].ID), token, &jobs) != nil {
+		return nil
+	}
+	var languages []string
+	for _, job := range jobs.Jobs {
+		if m := analyzeJob.FindStringSubmatch(job.Name); m != nil {
+			languages = append(languages, m[1])
+		}
+	}
+	return languages
+}
+
+func writeLines(dir, name string, lines []string) {
+	body := strings.Join(lines, "\n")
+	if body != "" {
+		body += "\n"
+	}
+	_ = writeFile(filepath.Join(dir, filepath.FromSlash(name)), strings.NewReader(body), int64(len(body)))
 }
 
 func download(ctx context.Context, repo Repository, token, dir string, skills skillDirs) error {
@@ -566,7 +672,7 @@ func exists(path string) bool {
 }
 
 // contentOf says how much of a file zanadir reads: CI and build files, the
-// root uv.lock and files of the skills asked for whole, the head of other
+// root lockfiles and files of the skills asked for whole, the head of other
 // JSON for IaC detection, else only the name.
 func contentOf(name string, skills skillDirs) content {
 	if keepContent(name) || skills.holds(name) {
@@ -582,13 +688,13 @@ func keepContent(name string) bool {
 	if slices.Contains(strings.Split(filepath.ToSlash(name), "/"), ".make") {
 		return true
 	}
-	// Only the root lockfile is read; a monorepo can hold hundreds more.
-	if filepath.ToSlash(name) == "uv.lock" {
+	// Only the root lockfiles are read; a monorepo can hold hundreds more.
+	if rel := filepath.ToSlash(name); rel == "uv.lock" || rel == "package-lock.json" {
 		return true
 	}
 	base := strings.ToLower(filepath.Base(name))
 	switch filepath.Ext(base) {
-	case ".yml", ".yaml", ".mk", ".sh", ".bash":
+	case ".yml", ".yaml", ".mk", ".sh", ".bash", ".bat", ".cmd":
 		return true
 	}
 	switch base {

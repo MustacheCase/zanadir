@@ -23,10 +23,12 @@ const (
 	FieldJobName      = "Job.Name"
 	FieldJobPackage   = "Job.Package"
 	FieldJobRun       = "Job.Run"
+	// FieldJobEnv is a step's env:, one NAME=value line per variable.
+	FieldJobEnv = "Job.Env"
 )
 
 // SupportedFields lists every selector matchesRule handles.
-var SupportedFields = []string{FieldArtifactName, FieldJobName, FieldJobPackage, FieldJobRun}
+var SupportedFields = []string{FieldArtifactName, FieldJobName, FieldJobPackage, FieldJobRun, FieldJobEnv}
 
 // FileRule is a rule as written in the catalogue or a config file.
 type FileRule struct {
@@ -38,7 +40,10 @@ type FileRule struct {
 	Categories []string `yaml:"categories"`
 	// Ecosystems limits SCA coverage to canonical language names; empty is unrestricted.
 	Ecosystems []string `yaml:"ecosystems"`
-	Regex      string   `yaml:"regex"`
+	// Languages maps each name a --language flag can give to the detected
+	// languages it analyses. A run naming none of the repository's is partial.
+	Languages map[string][]string `yaml:"languages"`
+	Regex     string              `yaml:"regex"`
 	// Unless excludes a match: on Job.Run a command, such as a test runner
 	// told to skip the tests, and on the other fields their whole text.
 	Unless string `yaml:"unless"`
@@ -52,12 +57,17 @@ type FileRule struct {
 // FileExitsZeroUnless marks a tool that exits 0 on findings: its commands,
 // or Input on a step matched by its package with no matching command, are
 // advisory unless one matches RunMatches, and unknown if one may set it
-// another way or the repository has a config file the tool reads.
+// another way or the repository has a config file the tool reads. Setting Never
+// declares that the tool never fails a build on findings.
 type FileExitsZeroUnless struct {
+	Never       bool     `yaml:"never"`
 	RunMatches  string   `yaml:"runMatches"`
 	Input       string   `yaml:"input"`
 	UnknownWhen string   `yaml:"unknownWhen"`
 	ConfigFiles []string `yaml:"configFiles"`
+	// HookRewrites marks a formatter that rewrites files unless told to
+	// check: run by a pre-commit hook it fails the hook, as if it checked.
+	HookRewrites bool `yaml:"hookRewrites"`
 }
 
 // FileWeakenedWhen is one way a tool can be configured so that it cannot
@@ -97,6 +107,7 @@ type Rule struct {
 	ApplyOn    []string
 	Categories []string
 	Ecosystems []string
+	Languages  map[string][]string
 	Regex      *regexp.Regexp
 	// Literals are strings one of which a match contains, lowercased.
 	Literals      []string
@@ -109,10 +120,12 @@ type Rule struct {
 
 // ExitsZeroUnless is a compiled FileExitsZeroUnless.
 type ExitsZeroUnless struct {
-	RunMatches  *regexp.Regexp
-	Input       string
-	UnknownWhen *regexp.Regexp
-	ConfigFiles []string
+	Never        bool
+	RunMatches   *regexp.Regexp
+	Input        string
+	UnknownWhen  *regexp.Regexp
+	ConfigFiles  []string
+	HookRewrites bool
 }
 
 // WeakenedWhen is a compiled FileWeakenedWhen.
@@ -179,7 +192,10 @@ func (s *service) convertRules(rules []FileRule) []*Rule {
 
 		var exitsZero *ExitsZeroUnless
 		if e := r.ExitsZeroUnless; e != nil {
-			exitsZero = &ExitsZeroUnless{RunMatches: regexp.MustCompile(e.RunMatches), Input: e.Input, ConfigFiles: e.ConfigFiles}
+			exitsZero = &ExitsZeroUnless{Never: e.Never, Input: e.Input, ConfigFiles: e.ConfigFiles, HookRewrites: e.HookRewrites}
+			if e.RunMatches != "" {
+				exitsZero.RunMatches = regexp.MustCompile(e.RunMatches)
+			}
 			if e.UnknownWhen != "" {
 				exitsZero.UnknownWhen = regexp.MustCompile(e.UnknownWhen)
 			}
@@ -198,6 +214,7 @@ func (s *service) convertRules(rules []FileRule) []*Rule {
 			ApplyOn:       r.ApplyOn,
 			Categories:    r.Categories,
 			Ecosystems:    slices.Clone(r.Ecosystems),
+			Languages:     analysedLanguages(r.Languages),
 			Regex:         regexp.MustCompile(r.Regex),
 			Literals:      requiredLiterals(r.Regex),
 			Unless:        unless,
@@ -208,6 +225,19 @@ func (s *service) convertRules(rules []FileRule) []*Rule {
 		})
 	}
 	return convertedRules
+}
+
+// analysedLanguages keys a rule's languages as a lowercased flag reads them.
+func analysedLanguages(file map[string][]string) map[string][]string {
+	if len(file) == 0 {
+		return nil
+	}
+	languages := make(map[string][]string, len(file))
+	for name, analysed := range file {
+		key := strings.ToLower(name)
+		languages[key] = append(languages[key], analysed...)
+	}
+	return languages
 }
 
 // validateRules rejects unknown applyOn selectors, categories and ecosystems, which would
@@ -240,6 +270,13 @@ func validateRules(fileRules []FileRule) error {
 				return fmt.Errorf("rule %q: unknown ecosystem %q, expected one of %s", r.ID, ecosystem, strings.Join(knownEcosystems, ", "))
 			}
 		}
+		for name, languages := range r.Languages {
+			for _, analysed := range languages {
+				if !slices.Contains(knownEcosystems, analysed) {
+					return fmt.Errorf("rule %q: --language %s analyses unknown language %q, expected one of %s", r.ID, name, analysed, strings.Join(knownEcosystems, ", "))
+				}
+			}
+		}
 		if err := validateUnless(r); err != nil {
 			return err
 		}
@@ -258,16 +295,28 @@ func validateExitsZero(r FileRule) error {
 	if e == nil {
 		return nil
 	}
-	if e.Input != "" && !slices.Contains(r.ApplyOn, FieldJobPackage) {
-		return fmt.Errorf("rule %q: exitsZeroUnless input needs %s in applyOn", r.ID, FieldJobPackage)
-	}
-	if e.Input == "" && !slices.Contains(r.ApplyOn, FieldJobRun) {
-		return fmt.Errorf("rule %q: exitsZeroUnless reads commands, so applyOn needs %s", r.ID, FieldJobRun)
-	}
-	if e.RunMatches == "" {
-		return fmt.Errorf("rule %q: exitsZeroUnless needs runMatches", r.ID)
+	if e.Never {
+		if !slices.Contains(r.ApplyOn, FieldJobRun) && !slices.Contains(r.ApplyOn, FieldJobPackage) {
+			return fmt.Errorf("rule %q: exitsZeroUnless never needs %s or %s in applyOn", r.ID, FieldJobRun, FieldJobPackage)
+		}
+		if e.RunMatches != "" || e.Input != "" || e.UnknownWhen != "" || len(e.ConfigFiles) > 0 || e.HookRewrites {
+			return fmt.Errorf("rule %q: exitsZeroUnless never cannot be set with runMatches, input, unknownWhen, configFiles or hookRewrites", r.ID)
+		}
+	} else {
+		if e.Input != "" && !slices.Contains(r.ApplyOn, FieldJobPackage) {
+			return fmt.Errorf("rule %q: exitsZeroUnless input needs %s in applyOn", r.ID, FieldJobPackage)
+		}
+		if e.Input == "" && !slices.Contains(r.ApplyOn, FieldJobRun) {
+			return fmt.Errorf("rule %q: exitsZeroUnless reads commands, so applyOn needs %s", r.ID, FieldJobRun)
+		}
+		if e.RunMatches == "" {
+			return fmt.Errorf("rule %q: exitsZeroUnless needs runMatches", r.ID)
+		}
 	}
 	for _, pattern := range []string{e.RunMatches, e.UnknownWhen} {
+		if pattern == "" {
+			continue
+		}
 		if _, err := regexp.Compile(pattern); err != nil {
 			return fmt.Errorf("rule %q: exitsZeroUnless %q: %w", r.ID, pattern, err)
 		}

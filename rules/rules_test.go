@@ -106,6 +106,7 @@ func TestEmbeddedRulesCarryWeakenedChecks(t *testing.T) {
 	assert.False(t, gitleaks.Weakened[0].RunMatches.MatchString("gitleaks detect --exit-code 1"))
 
 	for id, gate := range map[string]string{
+		"polaris-rule":      "polaris audit --set-exit-code-on-danger",
 		"guarddog-rule":     "guarddog pypi verify requirements.txt --exit-non-zero-on-finding",
 		"trivy-rule":        "trivy fs --exit-code 1 .",
 		"trivy-config-rule": "trivy config --exit-code 1 .",
@@ -141,6 +142,12 @@ func TestEmbeddedRulesCarryWeakenedChecks(t *testing.T) {
 	assert.False(t, kubescape.RunMatches.MatchString("kubescape scan --fail-threshold 0 ."), "ignored by current kubescape")
 	assert.True(t, kubescape.UnknownWhen.MatchString("kubescape scan --fail-threshold 0 ."))
 	assert.True(t, kubescape.UnknownWhen.MatchString("kubescape scan -t 10 ."))
+	polaris := byID["polaris-rule"].ExitsZero
+	assert.True(t, polaris.RunMatches.MatchString("polaris audit --set-exit-code-below-score=90"))
+	assert.True(t, polaris.RunMatches.MatchString("polaris audit --set-exit-code-on-danger=true"))
+	assert.False(t, polaris.RunMatches.MatchString("polaris audit --set-exit-code-on-danger=false"))
+	assert.False(t, polaris.RunMatches.MatchString("polaris audit --set-exit-code-below-score 0"))
+	assert.False(t, polaris.RunMatches.MatchString("polaris audit --format pretty"))
 
 	tfsec := byID["tfsec-rule"]
 	assert.NotNil(t, tfsec)
@@ -210,6 +217,26 @@ func TestCustomRulesAreChecked(t *testing.T) {
 		{"exitsZeroUnless without runMatches", func(r *rules.FileRule) {
 			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{UnknownWhen: "--config"}
 		}, "needs runMatches"},
+		{"exitsZeroUnless never without commands or packages", func(r *rules.FileRule) {
+			r.ApplyOn = []string{rules.FieldArtifactName}
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true}
+		}, "needs Job.Run or Job.Package"},
+		{"exitsZeroUnless never with runMatches", func(r *rules.FileRule) {
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, RunMatches: "--fail"}
+		}, "never cannot be set"},
+		{"exitsZeroUnless never with input", func(r *rules.FileRule) {
+			r.ApplyOn = []string{rules.FieldJobPackage}
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, Input: "arguments"}
+		}, "never cannot be set"},
+		{"exitsZeroUnless never with unknownWhen", func(r *rules.FileRule) {
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, UnknownWhen: "--config"}
+		}, "never cannot be set"},
+		{"exitsZeroUnless never with configFiles", func(r *rules.FileRule) {
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, ConfigFiles: []string{"acme.yaml"}}
+		}, "never cannot be set"},
+		{"exitsZeroUnless never with hookRewrites", func(r *rules.FileRule) {
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, HookRewrites: true}
+		}, "never cannot be set"},
 		{"exitsZeroUnless input without packages", func(r *rules.FileRule) {
 			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{RunMatches: "--fail", Input: "arguments"}
 		}, "input needs Job.Package in applyOn"},
@@ -256,6 +283,17 @@ func TestCustomRuleExitsZeroInput(t *testing.T) {
 			assert.True(t, rule.ExitsZero.RunMatches.MatchString("--fail"))
 		})
 	}
+	t.Run("never on Job.Package without input", func(t *testing.T) {
+		rs, err := rules.NewRulesService(rules.FileRule{
+			ID: "acme", ApplyOn: []string{rules.FieldJobPackage}, Categories: []string{"SAST"}, Regex: "acme/action",
+			ExitsZeroUnless: &rules.FileExitsZeroUnless{Never: true},
+		})
+		require.NoError(t, err)
+		rule := findRule(t, rs, "acme")
+		require.NotNil(t, rule.ExitsZero)
+		assert.True(t, rule.ExitsZero.Never)
+		assert.Nil(t, rule.ExitsZero.RunMatches)
+	})
 }
 
 func TestRuleEcosystemsValidation(t *testing.T) {
@@ -309,6 +347,29 @@ func TestCustomRuleCarriesEcosystems(t *testing.T) {
 	assert.Equal(t, []string{language.Go, language.Python}, custom.Ecosystems, "compiled metadata must not alias the caller's slice")
 }
 
+func TestCustomRuleCarriesLanguages(t *testing.T) {
+	file := rules.FileRule{
+		ID: "custom-languages", ApplyOn: []string{rules.FieldJobRun}, Categories: []string{"SAST"}, Regex: "custom",
+		Languages: map[string][]string{"Go": {language.Go}, "go": {language.Go}, "none": {}},
+	}
+	rs, err := rules.NewRulesService(file)
+	require.NoError(t, err)
+	var custom *rules.Rule
+	for _, rule := range rs.GetCategoryRules(models.SAST) {
+		if rule.ID == "custom-languages" {
+			custom = rule
+		}
+	}
+	require.NotNil(t, custom)
+	assert.Equal(t, map[string][]string{"go": {language.Go, language.Go}, "none": nil}, custom.Languages)
+	file.Languages["go"][0] = language.Rust
+	assert.Equal(t, []string{language.Go, language.Go}, custom.Languages["go"], "compiled metadata must not alias the caller's slice")
+
+	file.Languages = map[string][]string{"kotlin": {"Kotlin"}}
+	_, err = rules.NewRulesService(file)
+	require.ErrorContains(t, err, `rule "custom-languages": --language kotlin analyses unknown language "Kotlin"`)
+}
+
 func TestEmbeddedSCAEcosystems(t *testing.T) {
 	want := map[string][]string{
 		"govulncheck-rule":           {language.Go},
@@ -317,6 +378,7 @@ func TestEmbeddedSCAEcosystems(t *testing.T) {
 		"safety-rule":                {language.Python},
 		"bundler-audit-rule":         {language.Ruby},
 		"cargo-audit-rule":           {language.Rust},
+		"cargo-vet-rule":             {language.Rust},
 		"cargo-deny-advisories-rule": {language.Rust},
 		"npm-audit-rule":             {language.JavaScript},
 		"audit-ci-rule":              {language.JavaScript},

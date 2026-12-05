@@ -95,17 +95,29 @@ func (runs scripts) matchingSteps(artifact *models.Artifact, rule *rules.Rule, f
 				text = job.Package
 			}
 		case rules.FieldJobRun:
-			text = runs.invocations(job.Run, rule.Unless)
+			run := job.RuleRunFor(func(expanded string) bool { return matches(rule, expanded) })
+			text = runs.invocations(run, rule.Unless)
+		case rules.FieldJobEnv:
+			text = envLines(job.Env)
 		default:
 			continue
 		}
 		// A rule that can match "" would otherwise match every step that
 		// lacks the field. A run's excepted commands are already dropped.
-		if text != "" && (field == rules.FieldJobRun && runs.mayMatch(rule, job.Run) && rule.Regex.MatchString(text) || field != rules.FieldJobRun && matches(rule, text)) {
+		if text != "" && (field == rules.FieldJobRun && runs.mayMatch(rule, job.RuleRunFor(func(expanded string) bool { return matches(rule, expanded) })) && rule.Regex.MatchString(text) || field != rules.FieldJobRun && matches(rule, text)) {
 			matched = append(matched, hit{job, text})
 		}
 	}
 	return matched
+}
+
+func envLines(env map[string]string) string {
+	lines := make([]string, 0, len(env))
+	for name, value := range env {
+		lines = append(lines, name+"="+value)
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "\n")
 }
 
 // packageDecides reports whether a step's package rules a name match out.
@@ -189,6 +201,10 @@ func eachInvocation(run string, visit func(command, invoked string)) {
 	for _, command := range shell.Commands(run) {
 		if words := shell.Words(shell.NormalizeCommand(command)); len(words) > 0 && !shell.Passive(words) {
 			visit(command, strings.Join(shell.Invoked(words), " "))
+		}
+		inner, _ := shell.Substitutions(command)
+		for _, script := range inner {
+			eachInvocation(script, visit)
 		}
 	}
 }

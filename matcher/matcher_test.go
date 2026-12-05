@@ -123,6 +123,54 @@ func TestMatchRunCommands(t *testing.T) {
 	assert.Equal(t, "SCA", findings[0].Category)
 }
 
+func TestMatchFollowedCommandsForTheRuleTheyExpandTo(t *testing.T) {
+	m := matcher.NewMatchService()
+	for _, tt := range []struct {
+		name, command string
+		expansion     []string
+		pattern       string
+		want          bool
+	}{
+		{"grade the matching expansion", "npm run eslint", []string{"eslint . || true"}, `\beslint\b`, true},
+		{"keep wrapper when expansion does not match", "npm test", []string{"node scripts/runner.js"}, `\bnpm test\b`, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rule := &rules.Rule{
+				ID: "wrapper-test", Regex: regexp.MustCompile(tt.pattern),
+				ApplyOn: []string{rules.FieldJobRun}, Categories: []string{"Unit Tests"},
+			}
+			job := &models.Job{
+				Run:      tt.command + "\n" + tt.expansion[0],
+				Followed: []models.FollowedCommand{{Command: tt.command, Expansion: tt.expansion}},
+			}
+			findings := m.Match([]*models.Artifact{{Jobs: []*models.Job{job}}}, []*rules.Rule{rule})
+			assert.Equal(t, tt.want, len(findings) > 0)
+		})
+	}
+}
+
+func TestMatchStepEnvironment(t *testing.T) {
+	m := matcher.NewMatchService()
+	rule := &rules.Rule{
+		ID:         "npm-provenance-rule",
+		ApplyOn:    []string{rules.FieldJobEnv},
+		Categories: []string{"Supply Chain"},
+		Regex:      regexp.MustCompile("(?im)^npm_config_provenance=true$"),
+	}
+
+	artifacts := []*models.Artifact{{
+		Name: "release",
+		Jobs: []*models.Job{
+			{Name: "build", Run: "npm ci", Env: map[string]string{"CI": "true"}},
+			{Name: "publish", Package: "changesets/action", Env: map[string]string{"NODE_ENV": "production", "NPM_CONFIG_PROVENANCE": "true"}},
+		},
+	}}
+
+	findings := m.Match(artifacts, []*rules.Rule{rule})
+	assert.Len(t, findings, 1)
+	assert.Equal(t, "publish", findings[0].Job.Name)
+}
+
 // unit-tests.yaml declared Job.Name but matchesRule had no case for it.
 func TestMatchJobName(t *testing.T) {
 	m := matcher.NewMatchService()
@@ -317,6 +365,9 @@ func TestQuotedPathsUseExistingCatalogueRules(t *testing.T) {
 		{`"/tmp/k6/" run load.js`, models.CategoryTitle("Performance Testing"), false},
 		{`"./bin/trivy" fs .`, models.CategoryTitle("SCA"), true},
 		{`"./bin/trivy" fs --scanners secret .`, models.CategoryTitle("SCA"), false},
+		{`sbt -v "testOnly foo.BarSpec"`, models.CategoryTitle("Unit Tests"), true},
+		{`./mill -ij1 "__.test"`, models.CategoryTitle("Unit Tests"), true},
+		{`sbt -v "Test/compile"`, models.CategoryTitle("Unit Tests"), false},
 	} {
 		found := matcher.NewMatchService().Match([]*models.Artifact{{Jobs: []*models.Job{{Run: tt.run}}}}, rs.GetCategoryRules(tt.category))
 		assert.Equal(t, tt.want, len(found) > 0, tt.run)
@@ -329,6 +380,7 @@ func TestCommandsAreTheOnesTheRuleMatches(t *testing.T) {
 	assert.Equal(t, []string{"gitleaks detect --exit-code 1", "gitleaks protect"},
 		matcher.Commands("trivy fs --exit-code 0 . && gitleaks detect --exit-code 1\necho gitleaks\ngitleaks --version\ngitleaks protect", gitleaks))
 	assert.Empty(t, matcher.Commands("make lint", gitleaks))
+	assert.Equal(t, []string{"gitleaks detect --source ."}, matcher.Commands(`OUT="$(cd src && gitleaks detect --source .)"`, gitleaks))
 }
 
 func TestUnlessExceptsANameOrWorkflow(t *testing.T) {

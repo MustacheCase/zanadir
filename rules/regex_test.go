@@ -1133,6 +1133,7 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"python -X dev -m unittest", "python -bb -Wdefault -m unittest discover",
 
 				"bun test", "deno test -A", "swift test --parallel",
+				"mix test", "mix test --cover --warnings-as-errors", "flutter test --coverage", "dart test", "dart test test/unit",
 				"cargo nextest run --workspace", "cargo nextest run --profile ci --no-fail-fast", "cargo nextest r --workspace",
 				"bats test/", "./test/bats/bin/bats --tap test", "npx bats tests",
 				"time bats test", "(bats tests | tee out.txt)", "xargs bats", "make lint\nbats --tap test",
@@ -1182,6 +1183,7 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"bazel test //...", "bazel test ...", "bazel test  --config=ci //ortools/...", `bazel test //tensorboard/... --test_tag_filters="support_notf"`, "bazel test --test_arg=-test.v //...", "bazelisk test //... --config=skip_android", "bazelisk test --config=ci ...", "bazelisk test ... -c dbg --build_tests_only --test_output=errors", "pnpm bazel test --test_tag_filters=-e2e,-audit //docs/...", "bazel --bazelrc=.github/ci.bazelrc test //...", "bazel test --keep_going //...", "bazel coverage --combined_report=lcov //...", "bazel coverage --config=ci //... --combined_report=lcov --keep_going", "./tools/bazel coverage //go/...", "bazelisk test buildifier:buildifier_test", "bazel test //:buildifier_test",
 			},
 			shouldNotMatch: []string{
+				"MIX_ENV=test mix compile", "flutter analyze", "dart analyze", "flutter build apk",
 				"if test -f go.mod; then echo yes; fi", `test -z "$VAR" && exit 1`,
 				"curl https://test.example.com", `echo "testing the build"`,
 				"go build ./...", "go vet ./...", "npm run build", "docker build -t app:test .",
@@ -2104,6 +2106,33 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"Shopify/lighthouse-ci-action", "foo-software/lighthouse-check-action"},
 		},
 		{
+			ruleID: "codspeed-rule",
+			shouldMatch: []string{
+				"CodSpeedHQ/action",
+				"CodSpeedHQ/action@v5",
+				"codspeed run --mode simulation -- pytest tests/ --codspeed",
+				"codspeed run --mode simulation -- cargo codspeed run",
+				"codspeed exec -- ./my-benchmark",
+				"codspeed run",
+				"codspeed --config codspeed.yml run",
+				"codspeed --config=codspeed.yml run",
+				"codspeed -v run",
+				"~/.cargo/bin/codspeed run --mode simulation -- pytest",
+			},
+			shouldNotMatch: []string{
+				"cargo codspeed run",
+				"cargo codspeed build",
+				"pytest tests/ --codspeed",
+				"codspeed auth login",
+				"codspeed setup",
+				"CodSpeedHQ/action-extra",
+				"find target/codspeed -type f",
+				"codspeed run-extra",
+				"codspeed execute",
+				"codspeed auth run",
+			},
+		},
+		{
 			ruleID:         "size-limit-rule",
 			shouldMatch:    []string{"npx size-limit --json", "pnpm exec size-limit", "yarn size-limit", "bun x size-limit", "npx -y size-limit@11", "./node_modules/.bin/size-limit", "andresz1/size-limit-action@v1", "ant-design/size-limit-action@master", "npx size-limit --why", "yarn size-limit --why --hide-passed", "size-limit", "npx size-limit", "pnpm exec size-limit --json", "pnpm size-limit", "bunx size-limit", "npm exec -- size-limit", "./node_modules/.bin/size-limit --hide-passed", `npx size-limit --limit "10 kB" dist/bundle.js`, "andresz1/size-limit-action", "ant-design/size-limit-action"},
 			shouldNotMatch: []string{"/size-limit-override", "@size-limit/preset-app", "size-limit-preset-node-lib", ".size-limit.json", "./dev-packages/size-limit-gh-action", "PR Size Limit", "echo size-limit", `gh pr comment 42 --body "/size-limit-override"`, `jq '.[].limit' .size-limit.json`, "@size-limit/file", "pr-size-limit-42", "npm run size"},
@@ -2636,6 +2665,24 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "locust-rule",
+			shouldMatch: []string{
+				"locust --headless -u 50 -r 5 -t 2m -f locustfile.py",
+				"locust -f tests/load.py --headless --host https://example.com",
+				"python -m locust --headless -f locustfile.py -u 10 -t 30s",
+				"uv run locust --headless --run-time 1m",
+				"docker run -v $PWD:/mnt/locust locustio/locust -f /mnt/locust/locustfile.py --headless -u 10 -t 1m",
+			},
+			shouldNotMatch: []string{
+				"pip install locust",
+				"locust --version",
+				"locust -f locustfile.py",
+				"pip install locust-plugins",
+				"python locustfile.py --headless",
+				"chromium --headless --disable-gpu",
+			},
+		},
+		{
 			// "pester" alone is the module name, which Install-Module and
 			// Import-Module load without running anything; only the
 			// Invoke-Pester cmdlet runs the tests.
@@ -3075,6 +3122,13 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"unit-test-rule":   {"deploy-test", "publish-test-pypi", "report-test-failure", "tests-result", "set-test-package-matrix", "Snyk Test", "Test GitHub OIDC"},
 		"bundlewatch-rule": {"bundlewatch update-max-sizes", "npx bundlewatch update-max-sizes --write", "pnpm exec bundlewatch update-max-sizes --write --headroom 1KB", "bundlewatch update-max-sizes --config .bundlewatch.config.json"},
 		"taurus-rule":      {"pip install bzt", "pip3 install bzt", "bzt --help", "bzt -h"},
+		"locust-rule": {
+			"locust -f locustfile.py --headless --list",
+			"locust --headless -l",
+			"locust --headless --show-task-ratio",
+			"locust --headless --show-task-ratio-json",
+			"locust --headless --version",
+		},
 		"r-cmd-check-rule": {
 			"R CMD check --no-manual --no-tests --as-cran workflowr_*.tar.gz", "R CMD check --install=fake pkg_1.0.tar.gz",
 			`R CMD check c("--no-manual", "--no-tests")`, `R CMD check c('--no-tests', '--as-cran')`,

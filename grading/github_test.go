@@ -158,6 +158,33 @@ jobs:
 	}
 }
 
+func TestCargoHackRulesGradeLikeThePlainCommand(t *testing.T) {
+	for _, tc := range []struct {
+		run, category string
+		expected      Verdict
+	}{
+		{"cargo hack test --each-feature --workspace", "Unit Tests", Enforcing},
+		{"cargo hack --feature-powerset --depth 2 test --tests", "Unit Tests", Enforcing},
+		{"cargo hack nextest run --feature-powerset --partition ${{ matrix.partition }}", "Unit Tests", Enforcing},
+		{"cargo hack clippy --feature-powerset -- -D warnings", "Linter", Enforcing},
+		{"cargo hack test --feature-powerset || true", "Unit Tests", Advisory},
+		{"cargo hack test --each-feature --no-run", "Unit Tests", ""},
+		{"cargo hack check --feature-powerset", "Unit Tests", ""},
+		{"cargo hack check --feature-powerset", "Linter", ""},
+		{"cargo hack --print-command-list test --feature-powerset", "Unit Tests", ""},
+		{"cargo hack --version", "Unit Tests", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  features:
+    steps:
+      - run: `+tc.run+`
+`)
+		assert.Equal(t, tc.expected, verdicts[tc.category], tc.run)
+	}
+}
+
 // buildifier defaults to -mode=fix and -lint=off (exits 0 on findings);
 // -mode=check, -mode=diff (-d) or -lint=warn fail the build unless -format=...
 // is passed, and -config may set mode/lint in a file.
@@ -3317,4 +3344,49 @@ jobs:
       - run: appstreamcli compose .
 `)
 	assert.NotContains(t, verdicts, "Linter")
+}
+
+func TestCodSpeedGradesCorrectly(t *testing.T) {
+	for name, tc := range map[string]struct {
+		step     string
+		expected Verdict
+	}{
+		"action is enforcing": {
+			step: `      - uses: CodSpeedHQ/action@v5
+        with:
+          mode: simulation
+          run: cargo codspeed run`,
+			expected: Enforcing,
+		},
+		"action with continue-on-error is advisory": {
+			step: `      - uses: CodSpeedHQ/action@v5
+        continue-on-error: true
+        with:
+          mode: simulation
+          run: cargo codspeed run`,
+			expected: Advisory,
+		},
+		"cli run is enforcing": {
+			step:     "      - run: codspeed run --mode simulation -- pytest tests/ --codspeed",
+			expected: Enforcing,
+		},
+		"cli run swallowed is advisory": {
+			step:     "      - run: codspeed run --mode simulation -- pytest tests/ --codspeed || true",
+			expected: Advisory,
+		},
+		"bare cargo codspeed run is not matched": {
+			step:     "      - run: cargo codspeed run",
+			expected: Verdict(""),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  bench:
+    steps:
+`+tc.step+"\n")
+			assert.Equal(t, tc.expected, verdicts["Performance Testing"])
+		})
+	}
 }

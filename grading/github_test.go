@@ -227,6 +227,56 @@ jobs:
 	}
 }
 
+// pip-licenses only lists licences unless --fail-on or --allow-only makes it
+// fail, written in full, as a unique prefix, or as -F or -A, alone or after
+// other short flags. --warn-on only warns.
+func TestPipLicensesExitsZeroUnlessFailFlag(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"pip-licenses --format=markdown --output-file=THIRD_PARTY.md": Advisory,
+		"uvx pip-licenses --from=mixed":                               Advisory,
+		"pip-licenses --warn-on=\"GPL\"":                              Advisory,
+		"pip-licenses -sW GPL":                                        Advisory,
+		"pip-licenses --fail-on=\"GPL;AGPL\"":                         Enforcing,
+		"pip-licenses --allow-only=\"MIT;BSD License;Apache Software License\" --partial-match": Enforcing,
+		"pip-licenses -A \"MIT License\"":        Enforcing,
+		"pip-licenses -sF GPL":                   Enforcing,
+		"pip-licenses --fail GPL":                Enforcing,
+		"pip-licenses --allow MIT":               Enforcing,
+		"python -m piplicenses --allow-only MIT": Enforcing,
+		"pip-licenses ${{ inputs.flags }}":       Unknown,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  licenses:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["License Compliance"], run)
+	}
+}
+
+// The pip-licenses image run as a docker:// step gets its flags from args.
+func TestPipLicensesDockerStepReadsArgs(t *testing.T) {
+	for args, expected := range map[string]Verdict{
+		"":              Advisory,
+		"--summary":     Advisory,
+		"--fail-on GPL": Enforcing,
+		"-A MIT":        Enforcing,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/licenses.yml", `
+on: pull_request
+jobs:
+  licenses:
+    steps:
+      - uses: docker://ghcr.io/raimon49/pip-licenses:6.0.1
+        with:
+          args: "`+args+`"
+`)
+		assert.Equal(t, expected, verdicts["License Compliance"], args)
+	}
+}
+
 // lockfile-lint checks nothing unless a validator is enabled; a bare command
 // may get its path and validators from configuration that is not read here.
 func TestLockfileLintExitsZeroUnlessValidator(t *testing.T) {

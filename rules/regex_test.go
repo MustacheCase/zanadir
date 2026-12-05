@@ -2201,6 +2201,27 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"addlicense -check .", "licensee detect .", "npm run check-licenses", "pip-license-checker --fail-on GPL", "npx license-checker-webpack-plugin"},
 		},
 		{
+			ruleID: "pip-licenses-rule",
+			shouldMatch: []string{
+				"pip-licenses --fail-on=\"GPL;AGPL\"",
+				"pip-licenses --allow-only=\"MIT;BSD License;Apache Software License\" --partial-match",
+				"pip-licenses --format=markdown --output-file=THIRD_PARTY.md",
+				"uvx pip-licenses --from=mixed",
+				"uvx pip-licenses@6.0.1 --summary",
+				"pipx run pip-licenses -A \"MIT License\"",
+				".venv/bin/pip-licenses --summary",
+				"python -m piplicenses --fail-on GPL",
+				"python3 -m piplicenses --format=json",
+				"docker run --rm ghcr.io/raimon49/pip-licenses:6.0.1 --summary",
+				"docker://ghcr.io/raimon49/pip-licenses",
+			},
+			shouldNotMatch: []string{
+				"pip list --format=json", "pip-audit", "licensecheck",
+				"pip-license-checker --fail-on GPL", "./scripts/pip-licenses-report.sh",
+				"cat pip-licenses.md", "python -m pip list",
+			},
+		},
+		{
 			ruleID:         "cargo-deny-licenses-rule",
 			shouldMatch:    []string{"cargo deny check", "cargo deny --all-features check licenses", "cargo-deny check licenses bans", "EmbarkStudios/cargo-deny-action"},
 			shouldNotMatch: []string{"cargo deny init"},

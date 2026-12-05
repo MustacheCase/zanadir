@@ -11,6 +11,18 @@ rules:
     categories: ["Performance Testing"]
     regex: "(?i)\\bjmeter\\b"
 
+  # Locust runs a load test in CI only with --headless: without it, it serves
+  # its web UI and waits for someone to start the test. Installing it or
+  # printing its version runs nothing, and --list and --show-task-ratio print
+  # the User classes and exit, so those are excepted. Only a run command can
+  # carry --headless, so the rule reads Job.Run alone.
+  - id: "locust-rule"
+    name: "Locust"
+    applyOn: ["Job.Run"]
+    categories: ["Performance Testing"]
+    regex: "(?i)(?:^|[\\s/])locust\\s(?:.*\\s)?--headless(?:\\s|$)"
+    unless: "(?:^|[\\s/])locust\\s(?:.*\\s)?(?:-l|--list|--show-task-ratio(?:-json)?|-V|--version|-h|--help)(?:\\s|$)"
+
   - id: "gatling-rule"
     name: "Gatling"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
@@ -130,3 +142,13 @@ rules:
       input: "budgetPath"
       runMatches: "\\S"
       configFiles: [".lighthouserc.cjs", "lighthouserc.cjs", ".lighthouserc.mjs", "lighthouserc.mjs", ".lighthouserc.js", "lighthouserc.js", ".lighthouserc.json", "lighthouserc.json", ".lighthouserc.yml", "lighthouserc.yml", ".lighthouserc.yaml", "lighthouserc.yaml"]
+
+  # CodSpeed runs benchmarks through CodSpeedHQ/action or the codspeed CLI
+  # (`codspeed run` / `codspeed exec`). Bare runner commands such as
+  # `cargo codspeed run` or `pytest --codspeed` do not upload results on their
+  # own, so the CLI form is anchored to the start of the command.
+  - id: "codspeed-rule"
+    name: "CodSpeed"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Performance Testing"]
+    regex: "(?im)^codspeedhq/action(?:@|$)|^\\s*(?:\\S*/)?codspeed(?:\\s+-\\S+(?:\\s+[^-\\s]\\S*)?)*\\s+(?:run|exec)(?:\\s|$)"

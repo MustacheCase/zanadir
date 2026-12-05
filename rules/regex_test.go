@@ -2791,6 +2791,33 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "renovate-config-validator-rule",
+			shouldMatch: []string{
+				"suzuki-shunsuke/github-action-renovate-config-validator",
+				"rinchsan/renovate-config-validator",
+				"renovate-config-validator",
+				"renovate-config-validator --strict",
+				"renovate-config-validator --strict --no-global .github/renovate.json5",
+				"npx --yes --package -- renovate-config-validator --strict",
+				"npx --yes --package renovate renovate-config-validator --strict renovate.json",
+				"npx -p renovate renovate-config-validator",
+				"pnpm dlx --package renovate renovate-config-validator --strict",
+				"./node_modules/.bin/renovate-config-validator --strict",
+				"npx --yes @suzuki-shunsuke/renovate-config-validator --strict",
+				"docker run --rm -v $PWD:/usr/src/app renovate/renovate renovate-config-validator --strict",
+			},
+			shouldNotMatch: []string{
+				"suzuki-shunsuke/github-action-renovate-config-validator-extra",
+				"suzuki-shunsuke/renovate-config-validator-action",
+				"renovatebot/github-action",
+				"renovate",
+				"npx renovate --platform=local --dry-run=full",
+				".github/workflows/renovate-config-validator.yml",
+				"check-renovate",
+				"check-jsonschema --builtin-schema vendor.renovate renovate.json",
+			},
+		},
+		{
 			ruleID: "appstream-validate-rule",
 			shouldMatch: []string{
 				"appstreamcli validate --no-net assets/dev.zellij.Zellij.metainfo.xml",

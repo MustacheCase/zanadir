@@ -70,6 +70,8 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"unit-test-command-rule", "zig build test", "zig"},
 		{"unit-test-command-rule", "zig test src/main.zig", "zig"},
 		{"unit-test-command-rule", "xcodebuild -scheme App test", "xcodebuild"},
+		{"unit-test-command-rule", "bundle exec rake test", "rake"},
+		{"unit-test-command-rule", "bin/rails db:test:prepare test", "rails"},
 		{"coverage-command-rule", "pytest --cov=app tests", "pytest"},
 		{"coverage-command-rule", "go  test -coverprofile=c.out ./...", "go test"},
 		{"coverage-command-rule", "coverage run -m pytest", "coverage"},

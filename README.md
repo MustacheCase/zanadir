@@ -1295,14 +1295,17 @@ results. The Markdown lists errors first, at most 50 findings, and starts with
 `<!-- zanadir-skills-report -->` so a workflow can update its last comment.
 
 `--home` checks the skills agents load for you in every project:
-`~/.claude/skills` (or `$CLAUDE_CONFIG_DIR/skills`) for Claude Code,
-`~/.agents/skills` and `~/.codex/skills` for Codex, and `~/.cursor/skills` for
-Cursor, which reads the others too. A skill folder that is a symlink is read
-where it points, as the agents do, and a skill linked from two places is
-checked once. Skills inside installed plugins are not read yet. Dependency, test and `.git` directories are
-skipped. `--repo` fetches only the skill directories' files, as `scan --repo`
-fetches only CI files, and needs GitHub's file list to find them: a repository
-too large for one listing has to be cloned and checked with `--dir`.
+`~/.claude/skills` (or `$CLAUDE_CONFIG_DIR/skills`) and enabled user-scoped
+Claude Code plugins from `installed_plugins.json` (under `~/.claude/plugins`,
+`$CLAUDE_CONFIG_DIR/plugins`, or `$CLAUDE_CODE_PLUGIN_CACHE_DIR`, shown as
+`plugin <name>@<marketplace>/skills/...`), `~/.agents/skills` and
+`~/.codex/skills` for Codex, and `~/.cursor/skills` for Cursor, which reads the
+others too. A skill folder that is a symlink is read where it points, as the
+agents do, and a skill reached from two places is checked once. Dependency,
+test and `.git` directories are skipped. `--repo` fetches only the skill
+directories' files, as `scan --repo` fetches only CI files, and needs GitHub's
+file list to find them: a repository too large for one listing has to be cloned
+and checked with `--dir`.
 
 ## Contributors
 

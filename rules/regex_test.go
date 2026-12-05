@@ -2633,6 +2633,24 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "locust-rule",
+			shouldMatch: []string{
+				"locust --headless -u 50 -r 5 -t 2m -f locustfile.py",
+				"locust -f tests/load.py --headless --host https://example.com",
+				"python -m locust --headless -f locustfile.py -u 10 -t 30s",
+				"uv run locust --headless --run-time 1m",
+				"docker run -v $PWD:/mnt/locust locustio/locust -f /mnt/locust/locustfile.py --headless -u 10 -t 1m",
+			},
+			shouldNotMatch: []string{
+				"pip install locust",
+				"locust --version",
+				"locust -f locustfile.py",
+				"pip install locust-plugins",
+				"python locustfile.py --headless",
+				"chromium --headless --disable-gpu",
+			},
+		},
+		{
 			// "pester" alone is the module name, which Install-Module and
 			// Import-Module load without running anything; only the
 			// Invoke-Pester cmdlet runs the tests.
@@ -3071,6 +3089,13 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"unit-test-rule":   {"deploy-test", "publish-test-pypi", "report-test-failure", "tests-result", "set-test-package-matrix", "Snyk Test", "Test GitHub OIDC"},
 		"bundlewatch-rule": {"bundlewatch update-max-sizes", "npx bundlewatch update-max-sizes --write", "pnpm exec bundlewatch update-max-sizes --write --headroom 1KB", "bundlewatch update-max-sizes --config .bundlewatch.config.json"},
 		"taurus-rule":      {"pip install bzt", "pip3 install bzt", "bzt --help", "bzt -h"},
+		"locust-rule": {
+			"locust -f locustfile.py --headless --list",
+			"locust --headless -l",
+			"locust --headless --show-task-ratio",
+			"locust --headless --show-task-ratio-json",
+			"locust --headless --version",
+		},
 		"r-cmd-check-rule": {
 			"R CMD check --no-manual --no-tests --as-cran workflowr_*.tar.gz", "R CMD check --install=fake pkg_1.0.tar.gz",
 			`R CMD check c("--no-manual", "--no-tests")`, `R CMD check c('--no-tests', '--as-cran')`,

@@ -1133,6 +1133,7 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"python -X dev -m unittest", "python -bb -Wdefault -m unittest discover",
 
 				"bun test", "deno test -A", "swift test --parallel",
+				"mix test", "mix test --cover --warnings-as-errors", "flutter test --coverage", "dart test", "dart test test/unit",
 				"cargo nextest run --workspace", "cargo nextest run --profile ci --no-fail-fast", "cargo nextest r --workspace",
 				"bats test/", "./test/bats/bin/bats --tap test", "npx bats tests",
 				"time bats test", "(bats tests | tee out.txt)", "xargs bats", "make lint\nbats --tap test",
@@ -1180,6 +1181,7 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"xcrun xcodebuild -scheme App test", "/usr/bin/xcodebuild -scheme App test -only-testing:AppTests/LoginTests",
 			},
 			shouldNotMatch: []string{
+				"MIX_ENV=test mix compile", "flutter analyze", "dart analyze", "flutter build apk",
 				"if test -f go.mod; then echo yes; fi", `test -z "$VAR" && exit 1`,
 				"curl https://test.example.com", `echo "testing the build"`,
 				"go build ./...", "go vet ./...", "npm run build", "docker build -t app:test .",

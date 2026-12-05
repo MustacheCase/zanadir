@@ -3294,3 +3294,48 @@ jobs:
 `)
 	assert.NotContains(t, verdicts, "Linter")
 }
+
+func TestCodSpeedGradesCorrectly(t *testing.T) {
+	for name, tc := range map[string]struct {
+		step     string
+		expected Verdict
+	}{
+		"action is enforcing": {
+			step: `      - uses: CodSpeedHQ/action@v5
+        with:
+          mode: simulation
+          run: cargo codspeed run`,
+			expected: Enforcing,
+		},
+		"action with continue-on-error is advisory": {
+			step: `      - uses: CodSpeedHQ/action@v5
+        continue-on-error: true
+        with:
+          mode: simulation
+          run: cargo codspeed run`,
+			expected: Advisory,
+		},
+		"cli run is enforcing": {
+			step:     "      - run: codspeed run --mode simulation -- pytest tests/ --codspeed",
+			expected: Enforcing,
+		},
+		"cli run swallowed is advisory": {
+			step:     "      - run: codspeed run --mode simulation -- pytest tests/ --codspeed || true",
+			expected: Advisory,
+		},
+		"bare cargo codspeed run is not matched": {
+			step:     "      - run: cargo codspeed run",
+			expected: Verdict(""),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  bench:
+    steps:
+`+tc.step+"\n")
+			assert.Equal(t, tc.expected, verdicts["Performance Testing"])
+		})
+	}
+}

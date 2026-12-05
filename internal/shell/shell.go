@@ -242,15 +242,18 @@ func program(words []string, conditional bool) (i int, ok bool) {
 }
 
 // NormalizeCommand reduces the executable word, past the wrappers that run
-// it, to its unquoted basename and drops the rustup toolchain word after
-// cargo ("cargo +nightly fmt" is "cargo fmt"). Arguments, assignments and
-// wrappers retain their quoting; no shell expansion is done.
+// it, to its unquoted basename. For cargo, it removes a rustup toolchain
+// selector and recognizes sub-commands run through cargo-hack. Other words
+// retain their quoting; no shell expansion is done.
 func NormalizeCommand(command string) string {
 	words := split(strings.TrimSpace(command), false)
 	if i, ok := program(words, true); ok && i < len(words) {
 		words[i] = executable(words[i])
 		if words[i] == "cargo" {
 			words = slices.Delete(words, i+1, i+1+toolchainWords(words[i+1:]))
+			if i+1 < len(words) && words[i+1] == "hack" {
+				words = slices.Delete(words, i+1, i+1+cargoHackWords(words[i+1:]))
+			}
 		}
 	}
 	return strings.Join(words, " ")
@@ -279,11 +282,55 @@ func toolchainWords(words []string) int {
 	if len(words) == 0 || len(words[0]) < 2 || words[0][0] != '+' {
 		return 0
 	}
+	return expressionWords(words)
+}
+
+// expressionWords counts an argument that may contain a workflow expression
+// split over multiple words. An unclosed expression returns 0.
+func expressionWords(words []string) int {
 	open := 0
 	for n, word := range words {
 		open += strings.Count(word, "${{") - strings.Count(word, "}}")
 		if open <= 0 {
 			return n + 1
+		}
+	}
+	return 0
+}
+
+var cargoHackValueFlags = set("-p", "--package", "--exclude", "-m", "--manifest-path",
+	"-F", "--features", "--skip", "--exclude-features", "--include-features", "--group-features",
+	"--mutually-exclusive-features", "--at-least-one-of", "--depth", "--target", "--version-range",
+	"--version-step", "--partition", "--log-group", "--color")
+
+// cargoHackWords counts hack and its leading options up to the sub-command.
+// Returning 0 preserves invocations that run nothing or are ambiguous.
+func cargoHackWords(words []string) int {
+	if slices.Contains(words, "--print-command-list") {
+		return 0
+	}
+	for i := 1; i < len(words); {
+		word := words[i]
+		if word == "--" || selfDescribingFlags[word] || strings.HasPrefix(word, "${{") {
+			return 0
+		}
+		if !strings.HasPrefix(word, "-") {
+			return i
+		}
+		optionWords := expressionWords(words[i:])
+		if optionWords == 0 {
+			return 0
+		}
+		i += optionWords
+		if cargoHackValueFlags[word] || word == "--optional-deps" && i < len(words) && !strings.HasPrefix(words[i], "-") {
+			if i == len(words) || strings.HasPrefix(words[i], "-") {
+				return 0
+			}
+			valueWords := expressionWords(words[i:])
+			if valueWords == 0 {
+				return 0
+			}
+			i += valueWords
 		}
 	}
 	return 0

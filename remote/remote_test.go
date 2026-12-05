@@ -21,6 +21,7 @@ import (
 	"github.com/MustacheCase/zanadir/internal/testrepo"
 	"github.com/MustacheCase/zanadir/language"
 	"github.com/MustacheCase/zanadir/models"
+	"github.com/MustacheCase/zanadir/parser"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -176,7 +177,11 @@ func TestFetchKeepsWhatZanadirReads(t *testing.T) {
 		entry{name: "owner-repo-abc/tox.ini", body: "[tox]\n"},
 		entry{name: "owner-repo-abc/uv.lock", body: "version = 1\n"},
 		entry{name: "owner-repo-abc/libs/pkg/uv.lock", body: "version = 1\n"},
+		entry{name: "owner-repo-abc/package-lock.json", body: strings.Repeat(" ", headBytes) + `{"lockfileVersion": 3}`},
+		entry{name: "owner-repo-abc/web/package-lock.json", body: strings.Repeat(" ", headBytes) + `{"lockfileVersion": 3}`},
 		entry{name: "owner-repo-abc/scripts/lint.sh", body: "golangci-lint run\n"},
+		entry{name: "owner-repo-abc/make.bat", body: ":lint\r\ngolangci-lint run\r\n"},
+		entry{name: "owner-repo-abc/build.CMD", body: "go test ./...\r\n"},
 		entry{name: "owner-repo-abc/.make/main.go", body: "package main\n"},
 		entry{name: "owner-repo-abc/tools/.make/go.mod", body: "module make\n"},
 		entry{name: "owner-repo-abc/cmd/main.go", body: "package main\n"},
@@ -208,7 +213,11 @@ func TestFetchKeepsWhatZanadirReads(t *testing.T) {
 	assert.Equal(t, "[tox]\n", read("tox.ini"))
 	assert.Equal(t, "version = 1\n", read("uv.lock"), "dependency scanning reads its sources")
 	assert.Empty(t, read("libs/pkg/uv.lock"), "only the root lockfile is read")
+	assert.Equal(t, strings.Repeat(" ", headBytes)+`{"lockfileVersion": 3}`, read("package-lock.json"), "the root npm lockfile is read whole")
+	assert.NotContains(t, read("web/package-lock.json"), "lockfileVersion", "a nested npm lockfile keeps only its head")
 	assert.Equal(t, "golangci-lint run\n", read("scripts/lint.sh"), "shell scripts are followed")
+	assert.Equal(t, ":lint\r\ngolangci-lint run\r\n", read("make.bat"), "and batch files")
+	assert.Equal(t, "go test ./...\r\n", read("build.CMD"))
 	assert.Equal(t, "package main\n", read(".make/main.go"))
 	assert.Equal(t, "module make\n", read("tools/.make/go.mod"))
 	assert.Empty(t, read("cmd/main.go"), "Go source outside .make is not read")
@@ -466,8 +475,36 @@ func TestFetchRecordsDisabledWorkflows(t *testing.T) {
 	assert.Equal(t, ".github/workflows/old.yml\n.github/workflows/nightly.yml\n", string(listed))
 }
 
+// Default setup runs CodeQL in a dynamic workflow, named by its jobs' languages.
+func TestFetchRecordsCodeScanningDefaultSetup(t *testing.T) {
+	workflows := `200 {"total_count": 2, "workflows": [
+		{"id": 7, "path": ".github/workflows/ci.yml", "state": "active"},
+		{"id": 9, "path": "dynamic/github-code-scanning/codeql", "state": "active"}]}`
+	for name, tt := range map[string]struct {
+		routes map[string]string
+		want   string
+	}{
+		"languages": {map[string]string{
+			"/repos/o/r/actions/workflows/9/runs": `200 {"workflow_runs": [{"id": 42}]}`,
+			"/repos/o/r/actions/runs/42/jobs":     `200 {"jobs": [{"name": "Analyze (actions)"}, {"name": "Analyze (go)"}, {"name": "Upload"}]}`,
+		}, "actions\ngo\n"},
+		"no run yet":   {map[string]string{"/repos/o/r/actions/workflows/9/runs": `200 {"workflow_runs": []}`}, ""},
+		"jobs refused": {map[string]string{"/repos/o/r/actions/workflows/9/runs": `200 {"workflow_runs": [{"id": 42}]}`, "/repos/o/r/actions/runs/42/jobs": "403 "}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tt.routes["/repos/o/r/actions/workflows"] = workflows
+			routes(t, tt.routes)
+			dir := t.TempDir()
+			recordWorkflows(context.Background(), Repository{Owner: "o", Name: "r"}, "", dir)
+			languages, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(models.CodeScanningFile)))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(languages))
+		})
+	}
+}
+
 func TestFetchWritesNoDisabledWorkflowsWhenTheListFails(t *testing.T) {
-	routes(t, map[string]string{
+	asked := routes(t, map[string]string{
 		"/repos/o/r/actions/workflows": "403 ",
 		"/repos/o/r/tarball":           "200 " + string(tarball(t, entry{name: "o-r-1/go.mod", body: "module x"})),
 	})
@@ -475,6 +512,11 @@ func TestFetchWritesNoDisabledWorkflowsWhenTheListFails(t *testing.T) {
 	require.NoError(t, err)
 	defer cleanup()
 	assert.NoFileExists(t, filepath.Join(dir, filepath.FromSlash(models.DisabledWorkflowsFile)))
+	assert.NoFileExists(t, filepath.Join(dir, filepath.FromSlash(models.CodeScanningFile)))
+	assert.NoFileExists(t, filepath.Join(dir, filepath.FromSlash(models.DependabotSecurityUpdatesFile)))
+	for _, path := range asked() {
+		assert.NotContains(t, path, "/runs")
+	}
 }
 
 func TestRecordDisabledWorkflowsReadsEveryPage(t *testing.T) {
@@ -486,7 +528,7 @@ func TestRecordDisabledWorkflowsReadsEveryPage(t *testing.T) {
 		_, _ = fmt.Fprintf(w, `{"total_count": 2, "workflows": [{"path": ".github/workflows/%s.yml", "state": %q}]}`, page, state)
 	})
 	dir := t.TempDir()
-	recordDisabledWorkflows(context.Background(), Repository{Owner: "o", Name: "r"}, "", dir)
+	recordWorkflows(context.Background(), Repository{Owner: "o", Name: "r"}, "", dir)
 	listed, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(models.DisabledWorkflowsFile)))
 	require.NoError(t, err)
 	assert.Equal(t, ".github/workflows/2.yml\n", string(listed))
@@ -498,8 +540,198 @@ func TestRecordDisabledWorkflowsWritesNothingWhenAllAreActive(t *testing.T) {
 		"/repos/o/r/actions/workflows": `200 {"total_count": 1, "workflows": [{"path": ".github/workflows/ci.yml", "state": "active"}]}`,
 	})
 	dir := t.TempDir()
-	recordDisabledWorkflows(context.Background(), Repository{Owner: "o", Name: "r"}, "", dir)
+	recordWorkflows(context.Background(), Repository{Owner: "o", Name: "r"}, "", dir)
 	assert.NoFileExists(t, filepath.Join(dir, filepath.FromSlash(models.DisabledWorkflowsFile)))
+}
+
+func TestFetchRecordsDependabotSecurityUpdates(t *testing.T) {
+	asked := fileList(t, "HEAD", `{"tree":[]}`, nil, map[string]string{
+		"/repos/o/r/actions/workflows": `200 {"total_count":2,"workflows":[
+			{"id":7,"path":"dynamic/dependabot/dependabot-updates","state":"active"},
+			{"id":9,"path":"dynamic/github-code-scanning/codeql","state":"active"}]}`,
+		"/repos/o/r/actions/workflows/7/runs": `200 {"workflow_runs":[
+			{"display_title":"npm_and_yarn in /. for brace-expansion - Update #1625561024","name":"pip in /ignored for requests"},
+			{"display_title":"","name":"pip in / for requests - Update #1"},
+			{"display_title":"unrecognized","name":"npm_and_yarn in /other for compression - Update #2"},
+			{"display_title":"Update cargo in / for example"},
+			{"display_title":"go_modules in /web"},
+			{"display_title":"npm_and_yarn in /. for minimatch - Update #3"}]}`,
+		"/repos/o/r/actions/workflows/9/runs": `200 {"workflow_runs":[{"id":42}]}`,
+		"/repos/o/r/actions/runs/42/jobs":     `200 {"jobs":[{"name":"Analyze (go)"}]}`,
+	})
+	dir, cleanup, err := Fetch(Repository{Owner: "o", Name: "r"}, "token")
+	require.NoError(t, err)
+	defer cleanup()
+	for marker, want := range map[string]string{
+		models.DependabotSecurityUpdatesFile: "npm\npip\n",
+		models.CodeScanningFile:              "go\n",
+	} {
+		body, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(marker)))
+		require.NoError(t, err)
+		assert.Equal(t, want, string(body))
+	}
+	requests := 0
+	for _, path := range asked() {
+		if path == "/repos/o/r/actions/workflows/7/runs" {
+			requests++
+		}
+	}
+	assert.Equal(t, 1, requests)
+}
+
+func TestFetchNormalizesDependabotEcosystems(t *testing.T) {
+	for internal, ecosystem := range map[string]string{
+		"github_actions": "github-actions",
+		"npm_and_yarn":   "npm",
+		"go_modules":     "gomod",
+		"submodules":     "gitsubmodule",
+		"hex":            "mix",
+		"docker_compose": "docker-compose",
+		"dotnet_sdk":     "dotnet-sdk",
+		"pre_commit":     "pre-commit",
+		"rust_toolchain": "rust-toolchain",
+		"docker":         "docker",
+		"devcontainers":  "devcontainers",
+		"pip":            "pip",
+		"future_manager": "future_manager",
+	} {
+		t.Run(internal, func(t *testing.T) {
+			fileList(t, "HEAD", `{"tree":[]}`, nil, map[string]string{
+				"/repos/o/r/actions/workflows": `200 {"total_count":1,"workflows":[{"id":7,"path":"dynamic/dependabot/dependabot-updates","state":"active"}]}`,
+				"/repos/o/r/actions/workflows/7/runs": fmt.Sprintf(`200 {"workflow_runs":[{"display_title":%q}]}`,
+					internal+" in / for actions/checkout - Update #1"),
+			})
+			dir, cleanup, err := Fetch(Repository{Owner: "o", Name: "r"}, "")
+			require.NoError(t, err)
+			defer cleanup()
+			body, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(models.DependabotSecurityUpdatesFile)))
+			require.NoError(t, err)
+			assert.Equal(t, ecosystem+"\n", string(body))
+			artifacts, err := parser.NewDependencyBotParser().Parse(dir)
+			require.NoError(t, err)
+			if ecosystem == "github-actions" || ecosystem == "devcontainers" {
+				assert.Empty(t, artifacts, "tooling-only runs must not count as SCA")
+			} else {
+				require.Len(t, artifacts, 1)
+				assert.True(t, artifacts[0].OutsidePipeline)
+			}
+		})
+	}
+}
+
+func TestFetchSkipsDependabotSecurityUpdatesWithConfig(t *testing.T) {
+	for _, extension := range []string{"yml", "yaml"} {
+		for _, body := range []string{"", "malformed: ["} {
+			for _, restored := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%q/restored=%t", extension, body, restored), func(t *testing.T) {
+					config := ".github/dependabot." + extension
+					workflows := `200 {"total_count":1,"workflows":[{"id":7,"path":"dynamic/dependabot/dependabot-updates","state":"active"}]}`
+					var asked func() []string
+					if restored {
+						asked = routes(t, map[string]string{
+							"/repos/o/r/actions/workflows": workflows,
+							"/repos/o/r/tarball":           "200 " + string(tarball(t, entry{name: "o-r-1/.gitattributes", body: "/.github export-ignore"})),
+							"/repos/o/r/git/trees/HEAD":    tree(config + "#" + strconv.Itoa(len(body))),
+							"/raw/o/r/HEAD/" + config:      "200 " + body,
+						})
+					} else {
+						asked = fileList(t, "HEAD", fmt.Sprintf(`{"tree":[{"path":%q,"type":"blob","mode":"100644","size":%d}]}`, config, len(body)), map[string]string{config: body}, map[string]string{"/repos/o/r/actions/workflows": workflows})
+					}
+					dir, cleanup, err := Fetch(Repository{Owner: "o", Name: "r"}, "")
+					require.NoError(t, err)
+					defer cleanup()
+					assert.FileExists(t, filepath.Join(dir, config))
+					assert.NoFileExists(t, filepath.Join(dir, filepath.FromSlash(models.DependabotSecurityUpdatesFile)))
+					assert.NotContains(t, asked(), "/repos/o/r/actions/workflows/7/runs")
+				})
+			}
+		}
+	}
+}
+
+func TestFetchIgnoresOtherDependabotWorkflows(t *testing.T) {
+	for name, workflow := range map[string]string{
+		"absent":        `{"id":7,"path":".github/workflows/ci.yml","state":"active"}`,
+		"disabled":      `{"id":7,"path":"dynamic/dependabot/dependabot-updates","state":"disabled_manually"}`,
+		"unknown state": `{"id":7,"path":"dynamic/dependabot/dependabot-updates","state":"deleted"}`,
+		"update graph":  `{"id":7,"path":"dynamic/dependabot/update-graph","state":"active"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			asked := fileList(t, "HEAD", `{"tree":[]}`, nil, map[string]string{
+				"/repos/o/r/actions/workflows": `200 {"total_count":1,"workflows":[` + workflow + `]}`,
+			})
+			dir, cleanup, err := Fetch(Repository{Owner: "o", Name: "r"}, "")
+			require.NoError(t, err)
+			defer cleanup()
+			assert.NoFileExists(t, filepath.Join(dir, filepath.FromSlash(models.DependabotSecurityUpdatesFile)))
+			assert.NotContains(t, asked(), "/repos/o/r/actions/workflows/7/runs")
+		})
+	}
+}
+
+func TestDependabotSecurityUpdatesRunsRequest(t *testing.T) {
+	for name, answer := range map[string]string{
+		"success":        `200 {"workflow_runs":[{"display_title":"npm_and_yarn in /. for minimatch - Update #1"}]}`,
+		"refused":        "403 ",
+		"decode failure": `200 {"workflow_runs":[{"display_title":"npm_and_yarn in /. for minimatch - Update #1"}],`,
+		"no runs":        `200 {"workflow_runs":[]}`,
+		"no matches":     `200 {"workflow_runs":[{"name":"Update npm in / for example"},{"display_title":"npm in /"},{"name":"pip in / for"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			requests := 0
+			github(t, func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/repos/o/r/actions/workflows/7/runs", r.URL.Path)
+				assert.Equal(t, "per_page=100", r.URL.RawQuery)
+				assert.Equal(t, "Bearer secret", r.Header.Get("Authorization"))
+				status, body, _ := strings.Cut(answer, " ")
+				code, _ := strconv.Atoi(status)
+				w.WriteHeader(code)
+				_, _ = w.Write([]byte(body))
+			})
+			dir := t.TempDir()
+			recordDependabotSecurityUpdates(context.Background(), Repository{Owner: "o", Name: "r"}, "secret", dir, 7)
+			body, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(models.DependabotSecurityUpdatesFile)))
+			require.NoError(t, err)
+			want := ""
+			if name == "success" {
+				want = "npm\n"
+			}
+			assert.Equal(t, want, string(body))
+			assert.Equal(t, 1, requests)
+		})
+	}
+}
+
+func TestRecordDependabotWorkflowPagination(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(fmt.Sprintf("failure=%t", fail), func(t *testing.T) {
+			var pages []string
+			github(t, func(w http.ResponseWriter, r *http.Request) {
+				page := r.URL.Query().Get("page")
+				pages = append(pages, page)
+				assert.Equal(t, "100", r.URL.Query().Get("per_page"))
+				if page == "2" && fail {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				path := ".github/workflows/ci.yml"
+				if page == "2" || fail {
+					path = dependabotSecurityUpdatesWorkflow
+				}
+				_, _ = fmt.Fprintf(w, `{"total_count":2,"workflows":[{"id":%s,"path":%q,"state":"active"}]}`, page, path)
+			})
+			dir := t.TempDir()
+			id := recordWorkflows(context.Background(), Repository{Owner: "o", Name: "r"}, "", dir)
+			if fail {
+				assert.Zero(t, id)
+			} else {
+				assert.Equal(t, int64(2), id)
+			}
+			assert.Equal(t, []string{"1", "2"}, pages)
+		})
+	}
 }
 
 // A fetched repository gets origin/HEAD, as git clone writes it.

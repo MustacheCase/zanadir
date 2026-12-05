@@ -217,6 +217,62 @@ jobs:
 	assert.Empty(t, semgrep.If)
 }
 
+// A step that continues on error still fails the job when a later step runs
+// on its failed outcome and always fails (opencost, apache/dubbo).
+func TestParseReraisedFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, raise string
+		swallowed   bool
+	}{
+		{"exit 1", "if: steps.scan.outcome == 'failure'\n        run: |\n          # fail the job\n          echo found\n          exit 1 # explicitly", false},
+		{"expression with always", "if: ${{ always() && steps.scan.outcome != 'success' }}\n        run: echo found && exit 2", false},
+		{"one of several outcomes", "if: steps.lint.outcome == 'failure' || 'failure' == steps.scan.outcome\n        run: exit 1", false},
+		{"pwsh exit", "if: success() && steps.scan.outcome == 'failure'\n        shell: pwsh\n        run: exit 1", false},
+		{"github-script", "if: ${{ steps.scan.outcome == 'failure' }}\n        uses: actions/github-script@v7.0.1\n        with:\n          script: |\n            core.setFailed(\"found\")", false},
+		{"github-script that may not fail", "if: steps.scan.outcome == 'failure'\n        uses: actions/github-script@v7\n        with:\n          script: if (found) core.setFailed(\"found\")", true},
+		{"only reports", "if: steps.scan.outcome == 'failure'\n        run: gh issue create --title found", true},
+		{"exits zero first", "if: steps.scan.outcome == 'failure'\n        run: |\n          [ -s report ] || exit 0\n          exit 1", true},
+		{"ends in a block", "if: steps.scan.outcome == 'failure'\n        run: |\n          if [ -s report ]; then\n            exit 1\n          fi", true},
+		{"needs another condition", "if: steps.scan.outcome == 'failure' && github.event_name == 'push'\n        run: exit 1", true},
+		{"needs both outcomes", "if: steps.lint.outcome == 'failure' && steps.scan.outcome == 'failure'\n        run: exit 1", true},
+		{"after a failure", "if: failure() && steps.scan.outcome == 'failure'\n        run: exit 1", true},
+		{"negated", "if: \"!(steps.scan.outcome == 'success')\"\n        run: exit 1", true},
+		{"conclusion stays success", "if: steps.scan.conclusion == 'failure'\n        run: exit 1", true},
+		{"other step", "if: steps.lint.outcome == 'failure'\n        run: exit 1", true},
+		{"itself continues", "if: steps.scan.outcome == 'failure'\n        continue-on-error: true\n        run: exit 1", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			artifact := parseOne(t, `
+name: w
+on: pull_request
+jobs:
+  a:
+    steps:
+      - id: scan
+        run: trivy fs --exit-code 1 .
+        continue-on-error: true
+      - `+tc.raise+`
+`)
+			assert.Equal(t, tc.swallowed, artifact.Jobs[0].ContinueOnError)
+		})
+	}
+
+	jobLevel := parseOne(t, `
+name: w
+on: pull_request
+jobs:
+  a:
+    continue-on-error: true
+    steps:
+      - id: scan
+        run: trivy fs --exit-code 1 .
+        continue-on-error: true
+      - if: steps.scan.outcome == 'failure'
+        run: exit 1
+`)
+	assert.True(t, jobLevel.Jobs[0].ContinueOnError, "the job itself may still fail")
+}
+
 // Both conditions gate the step and they are separate expressions, so merging
 // them would lose which one is responsible.
 func TestParseConditionsStaySeparate(t *testing.T) {
@@ -524,6 +580,24 @@ jobs:
 	assert.Empty(t, runs["actions/github-script"])
 }
 
+func TestGithubParserWrapsJuliaShellSteps(t *testing.T) {
+	artifact := parseOne(t, `on: pull_request
+jobs:
+  julia:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: julia --color=yes {0}
+        run: |
+          using Pkg
+          Pkg.test(coverage=true)
+      - shell: bash
+        run: echo ok
+`)
+	require.Len(t, artifact.Jobs, 2)
+	assert.Equal(t, "julia -e 'using Pkg\nPkg.test(coverage=true)\n'", artifact.Jobs[0].Run)
+	assert.Equal(t, "echo ok", artifact.Jobs[1].Run)
+}
+
 func TestGithubParserReadsGoreleaserActionArgs(t *testing.T) {
 	artifact := parseOne(t, "on: {push: {tags: ['v*']}}\njobs:\n  release:\n    runs-on: x\n    steps:\n      - uses: goreleaser/goreleaser-action@v6\n        with:\n          args: release --clean\n      - uses: goreleaser/goreleaser-action@v6\n")
 	var runs []string
@@ -531,6 +605,36 @@ func TestGithubParserReadsGoreleaserActionArgs(t *testing.T) {
 		runs = append(runs, job.Run)
 	}
 	assert.ElementsMatch(t, []string{"goreleaser release --clean", "goreleaser"}, runs)
+}
+
+// r-lib/actions/check-r-package runs R CMD check with its args input, which
+// replaces the action's default when it is set, even to nothing.
+func TestGithubParserReadsCheckRPackageActionArgs(t *testing.T) {
+	artifact := parseOne(t, "on: pull_request\njobs:\n  rcmdcheck:\n    runs-on: x\n    steps:\n"+
+		"      - uses: r-lib/actions/check-r-package@v2\n"+
+		"      - uses: r-lib/actions/check-r-package@v2\n        with:\n          args: 'c(\"--no-manual\", \"--no-tests\")'\n"+
+		"      - uses: r-lib/actions/check-r-package@v2\n        with:\n          args: '\"--no-manual\"'\n"+
+		"      - uses: r-lib/actions/check-r-package@v2\n        with:\n          args: ''\n")
+	var runs []string
+	for _, job := range artifact.Jobs {
+		runs = append(runs, job.Run)
+	}
+	assert.Equal(t, []string{`R CMD check c("--no-manual", "--as-cran")`, `R CMD check c("--no-manual", "--no-tests")`, `R CMD check "--no-manual"`, "R CMD check "}, runs)
+}
+
+func TestGithubParserReadsBlackActionAsItsCommand(t *testing.T) {
+	artifact := parseOne(t, "on: pull_request\njobs:\n  format:\n    runs-on: x\n    steps:\n"+
+		"      - uses: psf/black@stable\n"+
+		"      - uses: psf/black@stable\n        with:\n          options: --check --verbose -l88\n          src: ./sgm ./scripts\n"+
+		"      - uses: psf/black@stable\n        with:\n          options: --line-length 101\n"+
+		"      - uses: psf/black@stable\n        with:\n          options: ''\n"+
+		"      - uses: psf/black@stable\n        with:\n          black_args: knowledge_storm --check\n          options: --line-length 101\n")
+	var runs []string
+	for _, job := range artifact.Jobs {
+		runs = append(runs, job.Run)
+	}
+	assert.Equal(t, []string{"black --check --diff .", "black --check --verbose -l88 ./sgm ./scripts", "black --line-length 101 .",
+		"black .", "black knowledge_storm --check"}, runs, "options replaces the default, and black_args replaces options and src")
 }
 
 func TestGithubParserReadsTrivyActionAsItsCommand(t *testing.T) {
@@ -551,6 +655,24 @@ func TestGithubParserReadsCodeQLInitAsTheDatabaseItCreates(t *testing.T) {
 	assert.Equal(t, []string{"codeql database create --language=actions", "codeql database create --language=go,actions",
 		"codeql database create --language=javascript-typescript,python", "codeql database create", "codeql database create", ""}, runs,
 		"an expression, or no languages, says nothing")
+}
+
+func TestGithubParserReadsPypiPublishAsItsUpload(t *testing.T) {
+	artifact := parseOne(t, "on: release\njobs:\n  publish:\n    runs-on: x\n    steps:\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n        with:\n          attestations: true\n          repository-url: https://test.pypi.org/legacy/\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n        with:\n          attestations: false\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n        with:\n          password: ${{ secrets.PYPI_TOKEN }}\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n        with:\n          user: alice\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n        with:\n          repository_url: https://pkgs.example.com/simple/\n"+
+		"      - uses: pypa/gh-action-pypi-publish@release/v1\n        with:\n          attestations: ${{ inputs.attest }}\n")
+	var runs []string
+	for _, job := range artifact.Jobs {
+		runs = append(runs, job.Run)
+	}
+	assert.Equal(t, []string{"twine upload --attestations", "twine upload --repository-url https://test.pypi.org/legacy/ --attestations",
+		"twine upload", "twine upload", "twine upload", "twine upload --repository-url https://pkgs.example.com/simple/", "twine upload"}, runs,
+		"only trusted publishing to pypi.org attests")
 }
 
 func TestGithubParserReadsPreCommitActionsAsTheirCommand(t *testing.T) {
@@ -663,6 +785,24 @@ runs:
 		}
 	}
 	assert.Equal(t, map[string]string{"aquasecurity/setup-trivy": "v0.3.1", "./.github/actions/nested": "", "./.github/actions/scan": ""}, packages)
+}
+
+func TestGithubCompositeReraisedFailure(t *testing.T) {
+	jobs := compositeRepo(t, map[string]string{
+		".github/workflows/ci.yml": "on: pull_request\njobs:\n  scan:\n    steps:\n      - uses: ./.github/actions/scan\n",
+		".github/actions/scan/action.yml": `runs:
+  using: composite
+  steps:
+    - id: trivy
+      run: trivy fs --exit-code 1 .
+      shell: bash
+      continue-on-error: true
+    - if: steps.trivy.outcome == 'failure'
+      run: exit 1
+      shell: bash
+`,
+	})
+	assert.False(t, jobs[0].ContinueOnError)
 }
 
 // A disabled workflow never runs on its own triggers, but still runs when an
@@ -809,4 +949,151 @@ func TestReusableWorkflowsGetTheirCallersInputs(t *testing.T) {
 	}
 	assert.Equal(t, []string{"export A=(1, 2)\npnpm lint\n", "echo ${{ export A=(1, 2)\npnpm lint\n && 'x' || 'y' }}", "${{ inputs.missing }}"}, runs,
 		"an expression that is only an input becomes the script itself")
+}
+
+func TestGithubEnvLayers(t *testing.T) {
+	jobs := compositeRepo(t, map[string]string{
+		".github/workflows/ci.yml": `on: pull_request
+env:
+  LEVEL: workflow
+  KEEP: 1
+jobs:
+  scan:
+    env:
+      LEVEL: job
+    steps:
+      - run: trivy fs .
+        env:
+          LEVEL: step
+          ON: true
+      - run: grype dir:.
+      - uses: ./.github/actions/scan
+        env:
+          LEVEL: caller
+`,
+		".github/actions/scan/action.yml": "runs:\n  using: composite\n  steps:\n    - run: semgrep ci\n      shell: bash\n      env:\n        INNER: x\n",
+	})
+	envs := map[string]map[string]string{}
+	for _, job := range jobs {
+		if job.Run != "" {
+			envs[job.Run] = job.Env
+		}
+	}
+	assert.Equal(t, map[string]string{"LEVEL": "step", "KEEP": "1", "ON": "true"}, envs["trivy fs ."])
+	assert.Equal(t, map[string]string{"LEVEL": "job", "KEEP": "1"}, envs["grype dir:."])
+	assert.Equal(t, map[string]string{"LEVEL": "caller", "KEEP": "1", "INNER": "x"}, envs["semgrep ci"])
+
+	unread := parseOne(t, `
+name: w
+on: pull_request
+jobs:
+  a:
+    env: ${{ fromJSON(inputs.env) }}
+    steps:
+      - run: trivy fs .
+        env:
+          TRIVY_EXIT_CODE: 1
+`)
+	assert.Equal(t, map[string]string{"TRIVY_EXIT_CODE": "1"}, unread.Jobs[0].Env)
+}
+
+// A run: step starts in its own working-directory, else its job's defaults,
+// else the workflow's. ${{ env.NAME }} is put in; any other expression is not
+// known, so the step is taken to start in the root.
+func TestParseRunStepWorkingDirectory(t *testing.T) {
+	tests := []struct {
+		name     string
+		workflow string
+		want     string
+	}{
+		{"none", `
+jobs:
+  a:
+    steps:
+      - run: make lint
+`, ""},
+		{"workflow defaults", `
+defaults:
+  run:
+    working-directory: web
+jobs:
+  a:
+    steps:
+      - run: make lint
+`, "web"},
+		{"job defaults win over the workflow's", `
+defaults:
+  run:
+    working-directory: web
+jobs:
+  a:
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - run: make lint
+`, "api"},
+		{"the step's own wins", `
+defaults:
+  run:
+    working-directory: web
+jobs:
+  a:
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - run: make lint
+        working-directory: cli
+`, "cli"},
+		{"env reference", `
+env:
+  APP: services/app
+jobs:
+  a:
+    steps:
+      - run: make lint
+        working-directory: ${{ env.APP }}/src
+`, "services/app/src"},
+		{"job env reference", `
+jobs:
+  a:
+    env:
+      APP: services/app
+    defaults:
+      run:
+        working-directory: ${{env.APP}}
+    steps:
+      - run: make lint
+`, "services/app"},
+		{"unknown env reference", `
+jobs:
+  a:
+    steps:
+      - run: make lint
+        working-directory: ${{ env.MISSING }}
+`, ""},
+		{"other expression", `
+jobs:
+  a:
+    steps:
+      - run: make lint
+        working-directory: ${{ matrix.dir }}
+`, ""},
+		{"unreadable defaults", `
+defaults: [run]
+jobs:
+  a:
+    steps:
+      - run: make lint
+`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			artifact := parseOne(t, "name: w\non: push\n"+strings.TrimPrefix(tt.workflow, "\n"))
+			require.Len(t, artifact.Jobs, 1)
+			assert.Equal(t, "make lint", artifact.Jobs[0].Run)
+			assert.Equal(t, tt.want, artifact.Jobs[0].WorkingDirectory)
+		})
+	}
 }

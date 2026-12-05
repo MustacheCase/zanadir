@@ -5,6 +5,18 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\beslint\\b"
 
+  # HTMLHint is a linter, but its name also appears in config and report paths.
+  # Match only commands that execute it, directly or through common package
+  # runners. --warn makes findings advisory because HTMLHint exits successfully.
+  - id: "htmlhint-rule"
+    name: "HTMLHint"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?im)^(?:(?:npx|bunx|pnpx|pnpm(?:\\s+(?:exec|dlx))?|yarn(?:\\s+(?:exec|dlx))?|npm\\s+exec|bun\\s+x)(?:\\s+(?:--(?:\\S*)|-\\S+))*\\s+)?(?:\\S*/)?htmlhint(?:@\\S+)?(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--warn(?:\\s|$)"
+        verdict: "advisory"
+
   - id: "pylint-rule"
     name: "Pylint"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
@@ -24,7 +36,11 @@ rules:
     # --bin=ty, target/profiling/ty), so only "ty check" counts, with an
     # optional version as in uvx ty@0.0.1 check. --exit-zero makes ty always
     # exit 0, but --exit-zero-on-warning still fails on errors.
-    regex: "(?i)\\b(?:mypy|pyright)\\b|(?:^|[\\s/])(?P<name>ty)(?:@[\\w.-]+)?\\s+check\\b"
+    # basedpyright and pyrefly are bounded the same way: file names hold both
+    # (.basedpyright/baseline.json, pyrefly_diff.txt, ./dev/pyrefly-check-local),
+    # and only "pyrefly check" checks code (init, lsp, infer, suppress and
+    # coverage report do not). The action's Job.Package is the whole text.
+    regex: "(?i)\\b(?:mypy|pyright)\\b|(?:^|[\\s/])(?P<name>ty)(?:@[\\w.-]+)?\\s+check\\b|(?:^|[\\s/])(?P<name>basedpyright)(?:@[\\w.-]+)?(?:\\s|$)|(?:^|[\\s/])(?P<name>pyrefly)(?:@[\\w.-]+)?\\s+check\\b|^(?:facebook|meta)/(?P<name>pyrefly)$"
     weakenedWhen:
       - runMatches: "--exit-zero(?:\\s|$)"
         verdict: "advisory"
@@ -49,6 +65,23 @@ rules:
       runMatches: "(?:^|\\s)--?set_exit_status\\b"
       unknownWhen: "(?:^|\\s)--?config(?:[= ]|$)"
 
+  # buildifier defaults to -mode=fix and -lint=off (exits 0 on findings); it
+  # only fails the build with -mode=check, -mode=diff (-d) or -lint=warn, and
+  # -format=... forces exit 0. A config file or -config can set mode and lint.
+  - id: "buildifier-rule"
+    name: "buildifier"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])buildifier(?:[\\s@]|$)"
+    unless: "(?i)^\\s*(?:pre-commit|prek|bazel(?:isk)?)\\b"
+    exitsZeroUnless:
+      runMatches: "(?:^|\\s)(?:--?mode[= ]+(?:check|diff)|--?lint[= ]+warn|-d)(?:\\s|$)"
+      unknownWhen: "(?:^|\\s)--?config(?:[= ]|$)|\\bBUILDIFIER_CONFIG="
+      configFiles: [".buildifier.json"]
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--?format(?:[= ]|$)"
+        verdict: "advisory"
+
   - id: "rubocop-rule"
     name: "RuboCop"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
@@ -61,10 +94,88 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\bflake8\\b"
 
+  # Vulture finds dead Python code and exits non-zero (3) on findings.
+  # Match it only as the program being run (not "vulture:" headings or files
+  # like vulture_whitelist.py) or via its GitHub Action.
+  - id: "vulture-rule"
+    name: "Vulture"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])vulture(?:[\\s@]|$)|(?i)(?:^|\\s)gtkacz/vulture-action(?:[\\s@]|$)"
+
+  # interrogate exits 1 when docstring coverage is below --fail-under (default
+  # 80). A threshold of zero can never fail. Match the word only as the program:
+  # "interrogate" also names scripts, badges and reports.
+  - id: "interrogate-rule"
+    name: "interrogate"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])interrogate(?:\\s|@|==|$)|(?i)(?:^|\\s)[\\w.-]+/python-interrogate-check(?:[\\s@]|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)(?:--fail-under[= ]+|-f[= ]?)0+(?:\\.0+)?(?:\\s|$)"
+        verdict: "advisory"
+      - input: "fail-under"
+        equals: "0"
+        verdict: "advisory"
+
+  # Scalafix runs the rules in .scalafix.conf, through sbt-scalafix's scalafix
+  # and scalafixAll tasks, a scalafixCheck(All) alias, mill-scalafix's fix
+  # command or the CLI. With --check (or --test) a pending rewrite fails the
+  # run; without it rewrites are applied and only a linter rule's finding
+  # fails, which the command doesn't show, so that run is unknown. sbt task
+  # names are case-sensitive. Each form is tied to the program the command
+  # runs (sbt, mill, scalafix, cs launch), so cd scalafix, a clone of its repo
+  # or ./mill __.compile fix is not a run; cs install/fetch only download it.
+  - id: "scalafix-rule"
+    name: "scalafix"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?m)(?:^|\\s)(?:\\S*/)?sbtn?\\s(?:[^\\n]*[\\s\"';+/:])?scalafix(?:All|Check|CheckAll)?(?:[\\s\"';]|$)|^(?:\\S*/)?scalafix(?:\\s|$)|^(?:\\S*/)?(?:cs|coursier)\\s+launch\\s+(?:-\\S+\\s+)*scalafix(?:[\\s:]|$)|^(?:\\S*/)?mill(?:w|\\.bat)?(?:\\s+-\\S+(?:\\s+\\d+)?)*\\s+(?:all\\s(?:[^\\n]*\\s)?|[^\\n]*\\s\\+\\s+)?[\"']?(?:[^\\s\"']*[.\\]])?fix[\"']?(?:[\\s+]|$)"
+    exitsZeroUnless:
+      runMatches: "(?:^|[\\s\"';+/:.\\]])(?:scalafix(?:All)?(?::\\S+)?|fix[\"']?)\\s(?:[^;\"'+\\n]*\\s)?--(?:check|test)(?:[\\s\"';+]|$)|scalafixCheck"
+      unknownWhen: "scalafix|fix"
+
+  # cargo-machete reports dependencies in Cargo.toml that the code never uses.
+  # It exits 1 on findings, so it always fails the step as it is. Match it as
+  # the cargo sub-command (with an optional toolchain) or as its own name with
+  # the boundaries of a program or image: ~/.cargo/bin/cargo-machete,
+  # bnjbvr/cargo-machete, ghcr.io/bnjbvr/cargo-machete:latest. Not the
+  # metadata tables, workflow files or release archive names.
+  # Case-sensitive: the tool, its sub-command and the hook id are lower case.
+  - id: "cargo-machete-rule"
+    name: "cargo-machete"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])cargo\\s+(?:\\+\\S+\\s+)?machete(?:\\s|$)|(?:^|[\\s/])cargo-machete(?:[\\s:@]|$)"
+
+  # cargo-udeps reports dependencies the build never uses. It exits 1 on
+  # findings, and on a stable toolchain it stops with an error, so it fails
+  # the step as it is. Match the cargo sub-command (with an optional
+  # toolchain), the binary as "cargo-udeps udeps", or its pre-commit hook id
+  # "udeps" as a whole command. "cargo-udeps" alone names release archives and
+  # Cargo.toml metadata, so it does not count.
+  - id: "cargo-udeps-rule"
+    name: "cargo-udeps"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?m)(?:^|[\\s/])cargo\\s+(?:\\+\\S+\\s+)?udeps(?:\\s|$)|^cargo-udeps\\s+udeps(?:\\s|$)|^udeps(?:\\s|$)"
+
+  # cargo-shear reports dependencies in Cargo.toml that the code never uses.
+  # It exits 1 on findings, even when --fix removes them, so it fails the step
+  # as it is. Match the cargo sub-command (with an optional toolchain) or the
+  # binary as a whole name, not the PyPI package, release archives or job ids.
+  # Case-sensitive: the tool and its sub-command are lower case.
+  - id: "cargo-shear-rule"
+    name: "cargo-shear"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])cargo\\s+(?:\\+\\S+\\s+)?shear(?:\\s|$)|(?:^|[\\s/])cargo-shear(?:\\s|$)"
+
   - id: "oxsecurity-super-linter-rule"
     applyOn: [ "Artifact.Name", "Job.Package", "Job.Run" ]
     categories: [ "Linter" ]
-    regex: "(?i)((?P<name>super-linter)/super-linter|oxsecurity/(?P<name>megalinter))"
+    # Bound the old Super-linter name to skip .github/super-linter.env.
+    regex: "(?i)((?P<name>super-linter)/super-linter|oxsecurity/(?P<name>megalinter)|(?:^|[\\s/])github/(?P<name>super-linter)(?:[\\s:@/]|$)|megalinter/(?P<name>megalinter)|nvuillam/(?P<name>mega-linter))"
 
   # GitLab's own templates and CI/CD components, recorded by name from include:.
   - id: "gitlab-code-quality-template-rule"
@@ -93,6 +204,20 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\bclang-tidy\\b"
 
+  # cppcheck exits 0 on findings unless --error-exitcode names a non-zero
+  # code; its config files (cppcheck.cfg, project files) cannot set one.
+  # --doc, --errorlist and --filesdir print and exit without checking, and
+  # cppcheck-htmlreport only converts a report.
+  - id: "cppcheck-rule"
+    name: "cppcheck"
+    applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])cppcheck(?:\\.exe)?(?:\\s|$)"
+    unless: "(?i)(?:^|\\s)--(?:doc|errorlist|filesdir)(?:\\s|$)"
+    exitsZeroUnless:
+      runMatches: "--error-exitcode=[\"']?-?0*[1-9]"
+      unknownWhen: "--error-exitcode=[\"']?\\$"
+
   - id: "shellcheck-rule"
     name: "ShellCheck"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
@@ -104,6 +229,12 @@ rules:
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
     categories: ["Linter"]
     regex: "(?i)\\byamllint\\b"
+
+  - id: "spectral-rule"
+    name: "Spectral"
+    applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])(?:spectral|@stoplight/spectral-cli)(?:@[\\w.-]+)?[ \\t]+lint(?:\\s|$)|^stoplightio/spectral-action(?:@\\S+)?$"
 
   - id: "clippy-rule"
     name: "Clippy"
@@ -136,6 +267,15 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\bdeno\\s+lint\\b"
 
+  # Taplo validates TOML with check/lint/validate. Its fmt/format sub-command
+  # rewrites files and exits 0 unless --check is given (--diff alone still
+  # rewrites), so that form counts only with --check later on the line.
+  - id: "taplo-rule"
+    name: "Taplo"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/\"'])(?:@taplo/cli|taplo)(?:@[0-9][\\w.-]*|==[0-9][\\w.-]*)?\\s+(?:(?:check|lint|validate)|(?:fmt|format)(?:\\s[^\\n]*)?\\s--check)(?:[\\s\"']|$)"
+
   - id: "stylelint-rule"
     name: "Stylelint"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
@@ -165,6 +305,16 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\bcheckstyle(?:main|test)?\\b"
 
+  # Only the SpotBugs goals and tasks that fail on findings count: the Maven
+  # check and verify goals, and the Gradle spotbugsMain / spotbugsTest tasks.
+  # The spotbugs and gui goals only write a report or open a UI, and
+  # "mvn verify" or "gradlew build" run analysis only when a plugin binds it.
+  - id: "spotbugs-rule"
+    name: "SpotBugs"
+    applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)\\bspotbugs:(?:check|verify)\\b|\\bspotbugs(?:main|test)\\b"
+
   - id: "swiftlint-rule"
     name: "SwiftLint"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
@@ -174,6 +324,20 @@ rules:
     weakenedWhen:
       - runMatches: "(?:^|\\s)--(?:fix|autocorrect|lenient)(?:\\s|$)"
         verdict: "advisory"
+
+  # Periphery finds unused Swift code. "periphery" also names scripts and
+  # cache directories, so only the program followed by its scan sub-command
+  # counts. It exits 0 on findings unless --strict is given; strict: true in
+  # .periphery.yml, or in a file named by --config, does the same.
+  - id: "periphery-rule"
+    name: "Periphery"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])periphery\\s+scan(?:\\s|$)"
+    exitsZeroUnless:
+      runMatches: "(?:^|\\s)--strict(?:\\s|$)"
+      unknownWhen: "(?:^|\\s)--config(?:[= ]|$)"
+      configFiles: [".periphery.yml", ".periphery.yaml"]
 
   - id: "dart-analyze-rule"
     name: "dart analyze"
@@ -190,6 +354,15 @@ rules:
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
     categories: ["Linter"]
     regex: "(?i)\\bhadolint\\b"
+
+  - id: "sqlfluff-rule"
+    name: "SQLFluff"
+    applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)\\bsqlfluff\\s+lint\\b"
+    weakenedWhen:
+      - runMatches: "--nofail(?:\\s|$)"
+        verdict: "advisory"
 
   - id: "ansible-lint-rule"
     name: "ansible-lint"
@@ -223,6 +396,22 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Linter"]
     regex: "(?i)\\bmix\\s+credo\\b"
+
+  # Dialyzer, the Erlang/OTP type checker, run as `mix dialyzer` (dialyxir) or
+  # `rebar3 dialyzer`. Both fail on warnings by default. The task name must be
+  # followed by whitespace, "," or "+" (or the end), so mix dialyzer.build,
+  # .clean and .explain (which analyse nothing) and dialyzer_test.exs do not
+  # match. `unless` drops `mix dialyzer --plt`, which only builds the PLT.
+  # --ignore-exit-status keeps dialyxir at exit 0; rebar3 has no such flag.
+  - id: "dialyzer-rule"
+    name: "Dialyzer"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])(?:mix\\s+(?:do\\s+(?:[^\\n]*[\\s,+])?)?|rebar3\\s+(?:as\\s+\\S+\\s+)?(?:do\\s+(?:[^\\n]*[\\s,])?)?)dialyzer(?:[\\s,+]|$)"
+    unless: "(?:^|\\s)--plt(?:[\\s,+]|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--ignore-exit-status(?:[\\s,+]|$)"
+        verdict: "advisory"
 
   - id: "standardrb-rule"
     name: "Standard Ruby"
@@ -264,6 +453,47 @@ rules:
         equals: "true"
         verdict: "advisory"
 
+  # buf breaking fails on a breaking schema change; the other buf subcommands
+  # do not. Only a real invocation counts, so the whitespace between buf and
+  # breaking is horizontal only (two commands on separate lines never combine)
+  # and the boundaries around both words keep my-buf, buf breaking-change,
+  # make buf-breaking and prose names out. A :tag or @version after buf covers
+  # Docker images and go run / npx runners. The two buf actions match as a
+  # whole line, which keeps buf-lint-action, buf-setup-action, forks and
+  # repository URLs in shell commands out.
+  - id: "buf-breaking-rule"
+    name: "buf breaking"
+    # Artifact.Name is omitted on purpose: prose names don't prove execution.
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?im)(?:(?:^|[\\s/\"'(])buf(?:[:@][^\\s/\"']+)?[ \\t]+breaking(?:$|[\\s\"'|;&)])|^bufbuild/buf(?:-breaking)?-action(?:@\\S+)?$)"
+    # breaking: false or setup_only: true leaves the step without a breaking
+    # check, or installing buf only.
+    weakenedWhen:
+      - input: "breaking"
+        equals: "false"
+        verdict: "advisory"
+      - input: "setup_only"
+        equals: "true"
+        verdict: "advisory"
+
+  # cargo-semver-checks fails when a Rust crate's public API breaks SemVer for
+  # the version being released (exit 100). The action matches after any owner,
+  # so forks count; the command is cargo semver-checks, or the binary's own
+  # name cargo-semver-checks semver-checks. A major release accepts any
+  # breaking change, so --release-type major or release-type: major can't fail.
+  - id: "cargo-semver-checks-rule"
+    name: "cargo-semver-checks"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "^[\\w.-]+/cargo-semver-checks-action$|(?:^|[\\s/])cargo(?:-semver-checks)?\\s+semver-checks(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--release-type[= ]major(?:\\s|$)"
+        verdict: "advisory"
+      - input: "release-type"
+        equals: "major"
+        verdict: "advisory"
+
   # lychee checks links and exits 2 when one is broken. Its name also turns up
   # in its config (lychee.toml), cache (.lycheecache), release tarballs and the
   # action's report (lychee/out.md), so it only matches as a whole word: after
@@ -282,6 +512,69 @@ rules:
       - input: "fail"
         equals: "false"
         verdict: "advisory"
+
+  # Match the command or either action, not config paths or workflow/job names.
+  # Token boundaries exclude filenames like markdown-link-check-config.json.
+  - id: "markdown-link-check-rule"
+    name: "markdown-link-check"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])markdown-link-check(?:[\\s:@]|$)|(?:^|\\s)(?:tcort|gaurav-nelson)/github-action-markdown-link-check(?:[\\s@]|$)"
+
+  # linkinator exits 1 when any link is broken, in every output format, and
+  # its action fails the step the same way; no flag, input or config key turns
+  # that off (--skip and --status-code only exempt what they name). The word
+  # must end at a space, a Docker tag or an npm version, so
+  # linkinator.config.json, linkinator_results.json and linkinator-mcp don't
+  # match. bootstrap names its workflow and job after the tool, and a name
+  # says nothing about the step, so no Artifact.Name.
+  - id: "linkinator-rule"
+    name: "linkinator"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])linkinator(?:[\\s:@]|$)|^justinbeckwith/linkinator-action$"
+
+  # awesome_bot checks links and exits 1 on a dead or duplicate one; no flag
+  # makes it exit 0. It only matches as a whole word, like lychee, so the
+  # awesomebot-gh-summary-action, its URL in a link and awesome_bottom_bar
+  # don't. A workflow named after it says nothing, so no Artifact.Name.
+  - id: "awesome-bot-rule"
+    name: "awesome_bot"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])awesome_bot(?:[\\s:@]|$)"
+
+  # publint checks package.json (exports, main, module, types, files) against
+  # the files npm pack would publish. It exits 1 on any error and no flag stops
+  # that; --strict makes warnings fail too, while --level only filters what is
+  # printed and --pack or a tarball path only changes what is read. Match it
+  # only as the program being run, optionally after a path and with a version:
+  # the path excludes ":" so package URLs, @publint/pack, script names such as
+  # publint:all and DSH_PUBLINT_CONCURRENCY don't match, and matching is
+  # case-sensitive because the program is lower case. A job or step named
+  # publint says nothing about how the step runs, so no Artifact.Name or
+  # Job.Package.
+  - id: "publint-rule"
+    name: "publint"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|\\s)(?:[^\\s:]*/)?publint(?:@\\S+)?(?:\\s|$)"
+    # npm run publint and the package managers that forward to it match the
+    # regex too. zanadir runs the script's own commands and keeps the
+    # strongest verdict, so the wrapper command is excepted; otherwise a
+    # script ending in "|| true" would still look enforcing.
+    unless: "(?:^|\\s)run(?:\\s+-\\S+)*\\s+publint(?:\\s|$)"
+
+  # Are the Types Wrong (attw / @arethetypeswrong/cli) checks TypeScript package
+  # module resolution and exits 1 on findings. Match only as the program being
+  # run (case-sensitive; ATTW_FULL is an env var) and except package-manager
+  # `run attw` scripts, whose own commands are traced separately.
+  - id: "attw-rule"
+    name: "Are the Types Wrong"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|\\s)(?:(?:[^\\s:]*/)?attw|@arethetypeswrong/cli)(?:@\\S+)?(?:\\s|$)"
+    unless: "(?:^|\\s)run\\s+attw(?:\\s|$)"
 
   # codespell exits non-zero on a misspelling. CSpell (cspell) is a different tool,
   # and .codespellrc / codespell_lib are not runs of it.
@@ -313,6 +606,57 @@ rules:
       - input: "strict"
         equals: "false"
         verdict: "advisory"
+
+  # check-spelling only runs as the action check-spelling/check-spelling, so
+  # only the package is matched; a job or step named check-spelling proves
+  # nothing. quit_without_error and use_sarif (v0.0.25 and later) make the step
+  # exit 0, and the comment tasks only post or collapse a comment.
+  - id: "check-spelling-rule"
+    name: "check-spelling"
+    applyOn: ["Job.Package"]
+    categories: ["Linter"]
+    regex: "(?i)^check-spelling/check-spelling$"
+    weakenedWhen:
+      - input: "quit_without_error"
+        equals: "1"
+        verdict: "advisory"
+      - input: "quit_without_error"
+        equals: "true"
+        verdict: "advisory"
+      - input: "use_sarif"
+        equals: "1"
+        verdict: "advisory"
+      - input: "use_sarif"
+        equals: "true"
+        verdict: "advisory"
+      - input: "task"
+        equals: "comment"
+        verdict: "advisory"
+      - input: "task"
+        equals: "collapse_previous_comment"
+        verdict: "advisory"
+
+  # Knip finds unused files, dependencies and exports in JS/TS projects and
+  # exits non-zero on a finding. "knip" is also a script name (knip:ci),
+  # config (knip.json) and cache (node_modules/.cache/knip), so only match it
+  # as the program being run: at the start of a command, by path, or right
+  # after a package runner, optionally with a version (knip@5). knip-bun is the
+  # same tool on Bun.
+  - id: "knip-rule"
+    name: "Knip"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?im)^(?:(?:npx|bunx|pnpx|pnpm(?:\\s+(?:exec|dlx|run))?|yarn(?:\\s+(?:exec|dlx|run))?|npm\\s+(?:exec|run)|bun\\s+(?:run|x))(?:\\s+(?:--(?:\\S*)|-\\S+))*\\s+)?(?:\\S*/)?knip(?:-bun)?(?:@\\S+)?(?:\\s|$)"
+    # --no-exit-code exits 0 on any issue, so it wins when flags are combined.
+    # --max-issues <n> with n of 1 or more fails only above a budget, and the
+    # fixing flags subtract what Knip repairs. -F is --format, not --fix.
+    weakenedWhen:
+      - runMatches: "--no-exit-code\\b"
+        verdict: "advisory"
+      - runMatches: "--max-issues[= ]+[1-9][0-9]*\\b"
+        verdict: "partial"
+      - runMatches: "(?:^|\\s)(?:--fix(?:-type)?|--allow-remove-files|-f)(?:[\\s=]|$)"
+        verdict: "partial"
 
   # Vale is a prose linter. It exits 1 on an error-level alert, so the command
   # gates by default. "vale" is a short word, so match it only as the program
@@ -359,7 +703,25 @@ rules:
   - id: "formatter-check-rule"
     applyOn: ["Job.Package", "Job.Run"]
     categories: ["Linter"]
-    regex: "(?i)\\b(?P<name>cargo\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>rustfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>prettier)(?:@\\S+)?\\s(?:[^\\n]*\\s)?(?:--check|-c|--list-different|-l)(?:\\s|$)|\\b(?P<name>black)\\s(?:[^\\n]*\\s)?--check(?:\\s|$)|\\b(?P<name>isort)\\s(?:[^\\n]*\\s)?(?:--check-only|--check|-c)(?:\\s|$)|\\b(?P<name>dotnet\\s+format)\\b[^\\n]*\\s--verify-no-changes\\b|\\b(?P<name>dart\\s+format)\\b[^\\n]*\\s--set-exit-if-changed\\b|\\b(?P<name>(?:terraform|tofu)\\s+fmt)\\b[^\\n]*\\s-check\\b|\\b(?P<name>shfmt)\\s(?:[^\\n]*\\s)?(?:-d|--diff)(?:\\s|$)|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*(?:--dry-run|-n)\\s[^\\n]*--Werror\\b|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*--Werror\\s[^\\n]*(?:--dry-run|-n)(?:\\s|$)|\\b(?P<name>spotless)(?::check|Check)\\b|\\b(?P<name>dprint)\\s+check\\b|\\b(?P<name>oxfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>mix\\s+format)\\b[^\\n]*\\s--check-formatted\\b|\\b(?P<name>deno\\s+fmt)\\b[^\\n]*\\s--check\\b|^(?P<name>dprint)/check$|^DoozyX/(?P<name>clang-format)-lint-action$"
+    regex: "(?i)\\b(?P<name>cargo\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>rustfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>prettier)(?:@\\S+)?\\s(?:[^\\n]*\\s)?(?:--check|-c|--list-different|-l)(?:\\s|$)|\\b(?P<name>black)\\s(?:[^\\n]*\\s)?--check(?:\\s|$)|\\b(?P<name>isort)\\s(?:[^\\n]*\\s)?(?:--check-only|--check|-c)(?:\\s|$)|\\b(?P<name>dotnet\\s+format)\\b[^\\n]*\\s--verify-no-changes\\b|\\b(?P<name>dart\\s+format)\\b[^\\n]*\\s--set-exit-if-changed\\b|\\b(?P<name>(?:terraform|tofu)\\s+fmt)\\b[^\\n]*\\s-check\\b|\\b(?P<name>shfmt)\\s(?:[^\\n]*\\s)?(?:-d|--diff)(?:\\s|$)|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*(?:--dry-run|-n)\\s[^\\n]*--Werror\\b|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*--Werror\\s[^\\n]*(?:--dry-run|-n)(?:\\s|$)|\\b(?P<name>spotless)(?::check|Check)\\b|\\b(?P<name>dprint)\\s+check\\b|\\b(?P<name>oxfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>mix\\s+format)\\b[^\\n]*\\s--check-formatted\\b|\\b(?P<name>deno\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>zig\\s+fmt)\\b[^\\n]*\\s--check\\b|^(?P<name>dprint)/check$|^DoozyX/(?P<name>clang-format)-lint-action$"
+
+  # StyLua formats Lua and Luau. Plain stylua rewrites the files and exits 0;
+  # only --check (-c) fails when a file needs formatting. The action runs
+  # stylua with its args input, which has no default, so it is a check only
+  # when args has the flag. Match the command only as the program being run
+  # (at the start, by path, or behind npx and the like) so download and
+  # chmod steps that name the binary stay out.
+  - id: "stylua-rule"
+    name: "StyLua"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?im)^(?:(?:npx|bunx|pnpx|pnpm\\s+(?:exec|dlx)|yarn(?:\\s+dlx)?|npm\\s+exec|xargs)(?:\\s+-\\S*)*\\s+)?(?:(?:\\S*/)?stylua|@johnnymorganz/stylua-bin)(?:@\\S+)?(?:\\s|$)|(?i)^JohnnyMorganz/stylua-action(?:@\\S*)?$"
+    exitsZeroUnless:
+      input: "args"
+      runMatches: "(?:^|\\s)(?:--check|-c)(?:\\s|$)"
+      # StyLua's own hooks run it without --check, and pre-commit fails a
+      # hook that changes a file.
+      hookRewrites: true
 
   # pre-commit and prek run whatever hooks the config lists, counted as linting
   # without reading the config. prek runs the hooks when given no subcommand.
@@ -368,9 +730,10 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\b(?P<name>pre-commit)\\s+run\\b|(?:^|\\n)(?:\\S*/)?(?P<name>prek)(?:\\s+(?:run\\b|-|[\\\"'$])|[ \\t]*(?:\\n|$))|^(?P<name>pre-commit)/action$|^j178/(?P<name>prek)-action$"
     # Without a file selection only staged files are checked, and a CI
-    # checkout has none, so every hook is skipped.
+    # checkout has none, so every hook is skipped. pre-commit takes any unique
+    # prefix of a long option (--all) and short flags together (-av).
     exitsZeroUnless:
-      runMatches: "(?:^|\\s)(?:--all-files|-a|--files|--glob|--directory|-d|--from-ref|--source|-s|--to-ref|--origin|-o|--last-commit)(?:[=\\s]|$)"
+      runMatches: "(?:^|\\s)(?:--a(?:l(?:l(?:-(?:f(?:i(?:l(?:es?)?)?)?)?)?)?)?|--fi(?:l(?:es?)?)?|--fr(?:o(?:m(?:-(?:r(?:ef?)?)?)?)?)?|--so(?:u(?:r(?:ce?)?)?)?|--t(?:o(?:-(?:r(?:ef?)?)?)?)?|--o(?:r(?:i(?:g(?:in?)?)?)?)?|--glob|--directory|--last-commit|-[vq]*[asod]\\S*)(?:[=\\s\\\"';&|)]|$)"
       unknownWhen: "\\$"
 
   # tsc is as often the build as a check, so only --noEmit says "check,
@@ -382,3 +745,254 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Linter"]
     regex: "(?i)(?:^|[\\s/])(?:tsc|vue-tsc|tsgo)[^\\S\\n](?:[^\\n]*[^\\S\\n])?--noemit\\b"
+
+  # typos (crate-ci) exits 2 on a spelling error. "typos" is an ordinary word,
+  # so the regex keeps it only where it is run: at the start of a command or
+  # after a space, or after a "/", which covers a path (./bin/typos) and the
+  # action (crate-ci/typos@v1.48.0), and before whitespace, "@" or the end.
+  # A workflow's name is prose (supabase has an "Automatically fix typos"
+  # workflow that runs misspell-fixer), so Artifact.Name stays out.
+  - id: "typos-rule"
+    name: "typos"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/\"'])(?P<name>typos)(?:@[\\w.-]+)?(?:\\s|$)"
+    # CSpell reports typos: --report typos / --report=typos is its output
+    # flag, not a run of the typos spell checker.
+    unless: "(?i)(?:^|\\s)--report(?:\\s|=)typos(?:\\s|$)"
+    # -w / --write-changes fixes every typo that has a single correction and
+    # only fails on the rest, so it is a fixer, not a check; the action's
+    # write_changes input does the same when set to true.
+    weakenedWhen:
+      - runMatches: "(?i)(?:^|\\s)(?:-w|--write-changes)(?:\\s|$)"
+        verdict: "advisory"
+      - input: "write_changes"
+        equals: "true"
+        verdict: "advisory"
+
+  # terraform-docs writes updated READMEs and exits 0 by default; only
+  # --output-check makes the CLI fail on a stale README.
+  - id: "terraform-docs-rule"
+    name: "terraform-docs"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?im)^(?:(?:if|elif|while|until|then|do|else)\\s+|!\\s+)*terraform-docs(?:\\s|$)|\\bterraform-docs/terraform-docs(?:[:@\\s]|$)"
+    exitsZeroUnless:
+      runMatches: "(?i)(?:^|\\s)--output-check(?:=true)?(?:\\s|$)"
+
+  - id: "terraform-docs-action-rule"
+    name: "terraform-docs"
+    applyOn: ["Job.Package"]
+    categories: ["Linter"]
+    regex: "(?i)^terraform-docs/gh-actions$"
+    exitsZeroUnless:
+      input: "fail-on-diff"
+      runMatches: "(?i)^true$"
+    weakenedWhen:
+      - input: "git-push"
+        equals: "true"
+        verdict: "advisory"
+
+  # check-jsonschema validates JSON, YAML and TOML against JSON Schemas.
+  # It exits 1 on errors and runs either directly, through runners (uvx, uv run,
+  # pipx run, python -m), or as official pre-commit hooks (check-github-workflows,
+  # check-dependabot, check-metaschema, etc.).
+  - id: "check-jsonschema-rule"
+    name: "check-jsonschema"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?im)^(?:(?:(?:uvx|pipx\\s+run|uv\\s+run|xargs)(?:\\s+-\\S*)*\\s+)?(?:\\S*/)?check-jsonschema(?:(?:==|@)\\S+)?|(?:python3?|py)(?:\\s+-\\S+)*\\s+-m\\s+check_jsonschema|check-(?:metaschema|azure-pipelines|bamboo-spec|bitbucket-pipelines|buildkite|changie|circle-ci|citation-file-format|cloudbuild|codecov|compose-spec|dependabot|drone-ci|github-(?:actions|discussion|issue-config|issue-forms|workflows(?:-require-timeout)?)|gitlab-ci|meltano|mergify|readthedocs|renovate|snapcraft|taskfile|travis|woodpecker-ci))(?:\\s|$)"
+
+  # appstreamcli validate checks an AppStream metainfo file against the
+  # specification. It fails on errors and warnings; --strict also fails on info
+  # issues. validate-tree checks an installed directory tree the same way.
+  - id: "appstream-validate-rule"
+    name: "AppStream"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])appstreamcli(?:\\s+-\\S+)*\\s+validate(?:-tree)?(?:\\s|$)"
+
+  # desktop-file-validate checks a .desktop file against the Desktop Entry
+  # specification and exits 1 on errors. Its flags only change what is printed.
+  - id: "desktop-file-validate-rule"
+    name: "desktop-file-validate"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])desktop-file-validate(?:\\s|$)"
+
+  # composer validate checks composer.json against Composer's schema and that
+  # composer.lock is up to date with it. It exits 2 on errors by default;
+  # --strict only adds warnings (exit 1). composer run validate and
+  # composer run-script validate run a project script, not this check.
+  - id: "composer-validate-rule"
+    name: "composer validate"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])composer(?:\\.phar)?(?:\\s+-\\S+)*\\s+validate(?:\\s|$)"
+
+  # terraform validate and tofu validate check a configuration and exit 1 on
+  # errors. No flag turns that off. Global options such as -chdir sit between
+  # the program and validate. The dflook actions run the same command.
+  - id: "terraform-validate-rule"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])(?P<name>(?:terraform|tofu)\\s+validate)(?:\\s|$)|(?:^|[\\s/])(?P<name>terraform|tofu)(?:\\s+-\\S+)+\\s+validate(?:\\s|$)|^dflook/(?P<name>(?:terraform|tofu)-validate)$"
+
+  # oasdiff compares two OpenAPI specs and reports breaking changes.
+  # oasdiff breaking exits 0 unless --fail-on or -o is given.
+  - id: "oasdiff-rule"
+    name: "oasdiff"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/-])oasdiff(?:[:@][\\w.-]+)?(?:\\s+(?:-[\\w-]+(?:[= ]\\S+)?))*\\s+breaking(?:-files)?(?:\\s|$)"
+    exitsZeroUnless:
+      runMatches: "(?i)(?:^|\\s)(?:--fail-on|-o)[= ]+\\w+(?:\\s|$)"
+      unknownWhen: "(?:^|\\s)--config(?:[= ]|$)|\\bOASDIFF_CONFIG="
+      configFiles: [".oasdiff.yaml", ".oasdiff.yml", ".oasdiff.json", ".oasdiff.toml", ".oasdiff.hcl", "oasdiff.yaml", "oasdiff.yml", "oasdiff.json", "oasdiff.toml", "oasdiff.hcl"]
+
+  # oasdiff/oasdiff-action/breaking passes fail-on to oasdiff breaking --fail-on.
+  # Without fail-on, the action only annotates and exits 0.
+  - id: "oasdiff-action-rule"
+    name: "oasdiff"
+    applyOn: ["Job.Package"]
+    categories: ["Linter"]
+    regex: "(?i)^oasdiff/oasdiff-action/breaking(?:@|$)"
+    exitsZeroUnless:
+      input: "fail-on"
+      runMatches: "(?i)^(?:ERR|WARN)$"
+      configFiles: [".oasdiff.yaml", ".oasdiff.yml", ".oasdiff.json", ".oasdiff.toml", ".oasdiff.hcl", "oasdiff.yaml", "oasdiff.yml", "oasdiff.json", "oasdiff.toml", "oasdiff.hcl"]
+
+  # ast-grep scan checks the code against the rules sgconfig.yml lists and
+  # exits 1 when a rule at the error level matches. Only scan is a check:
+  # run (the default with -p) exits 1 when nothing matches, and test checks
+  # the rules themselves. sg is also shadow-utils' group command
+  # (sg docker -c "..."), so sg only counts when scan follows it.
+  # ast-grep/action runs ast-grep scan --format github and fails the step on
+  # a non-zero exit; none of its inputs changes that.
+  - id: "ast-grep-rule"
+    name: "ast-grep"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "^(?i:ast-grep/action)(?:@[\\w.-]+)?$|(?:^|[\\s/\"'])(?:ast-grep|sg)(?:\\s+(?:-c|--config)(?:=|\\s+)\\S+)?\\s+scan(?:\\s|$)"
+    # --update-all / -U rewrites every match of a rule that has a fix, so it
+    # is a fixer; --warning, --info, --hint and --off with no =RULE_ID lower
+    # every rule below error, so nothing can fail.
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)(?:--update-all|-U|--warning|--info|--hint|--off)(?:\\s|$)"
+        verdict: "advisory"
+
+  # json-yaml-validate checks every JSON and YAML file for syntax errors, and
+  # optionally against a schema, and fails the build by default. It only runs
+  # as the action GrantBirki/json-yaml-validate; mode: warn logs the findings
+  # and passes, so it is advisory. A job name says nothing about the mode, so
+  # no Artifact.Name.
+  - id: "json-yaml-validate-rule"
+    name: "json-yaml-validate"
+    applyOn: ["Job.Package"]
+    categories: ["Linter"]
+    regex: "(?i)^grantbirki/json-yaml-validate$"
+    weakenedWhen:
+      - input: "mode"
+        equals: "warn"
+        verdict: "advisory"
+
+  # syncpack checks that the package.json files of a JavaScript monorepo agree
+  # on dependency versions and semver ranges. Only its checking sub-commands
+  # count: lint, list, list-mismatches, lint-semver-ranges, json, fix,
+  # fix-mismatches, and format with --check. format without --check, update,
+  # set-semver-ranges and prompt check nothing. v12 and v13 also install each
+  # sub-command as its own program (syncpack-lint). It has no action or image.
+  - id: "syncpack-rule"
+    name: "syncpack"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?im)(?:^|[\\s/\"'])(?:syncpack(?:@[\\w.-]+)?[ \\t]+(?:(?:lint|list|list-mismatches|lint-semver-ranges|json|fix|fix-mismatches)|format(?:[ \\t][^\\n]*)?[ \\t]--check)|syncpack-(?:lint|list|list-mismatches|lint-semver-ranges|fix-mismatches))(?:[\\s\"']|$)"
+    # fix and fix-mismatches repair what they can and fail only on the rest.
+    # The pattern is tied to syncpack, so a dependency called fix
+    # (syncpack lint --dependencies fix) does not weaken a lint.
+    weakenedWhen:
+      - runMatches: "(?i)(?:^|[\\s/\"'])(?:syncpack(?:@[\\w.-]+)?[ \\t]+fix(?:-mismatches)?|syncpack-fix-mismatches)(?:[\\s\"']|$)"
+        verdict: "partial"
+
+  # yarn dedupe and pnpm dedupe merge duplicate copies of a package in the
+  # lockfile. Only --check (yarn also takes -c) reports the duplicates and
+  # exits non-zero without editing anything; the plain commands rewrite the
+  # lockfile and pass. npm dedupe has no check mode.
+  - id: "dedupe-check-rule"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "\\b(?P<name>yarn\\s+dedupe)\\b[^\\n]*\\s(?:--check|-c)(?:\\s|$)|\\b(?P<name>pnpm\\s+dedupe)\\b[^\\n]*\\s--check(?:\\s|$)"
+
+  # Import Linter checks Python imports against configured contracts. Only
+  # lint-imports and the import-linter lint subcommand perform the check;
+  # explore, drawgraph and the bare import-linter command do not.
+  - id: "import-linter-rule"
+    name: "Import Linter"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?im)^(?:(?:if|elif|while|until|!)\\s+)*(?:(?:uvx|uv\\s+(?:run|tool\\s+run)|poetry\\s+run|pdm\\s+run|hatch\\s+run|pipx\\s+run|pipenv\\s+run|rye\\s+run)(?:\\s+(?:--(?:directory|from|spec|group|python|project|with|index-url|default-index)(?:=|\\s+)\\S+|--\\S+))*\\s+)?(?:\\S*/)?(?:lint-imports|import-linter\\s+lint)(?:\\s|$)"
+
+  # scalafmt only checks formatting when given --test, --check, --list, or
+  # --reportError (or via sbt/Mill/Scala CLI check tasks); bare invocations
+  # rewrite files in place and exit 0. Task names and --reportError are
+  # case-sensitive.
+  - id: "scalafmt-rule"
+    name: "scalafmt"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/:])scalafmt(?:-native|-cli_[^\\s:]*)?(?::[^\\s;\"'+]+)?\\s+(?:[^\\n;\"'+]*\\s)?--(?:test|check|list|reportError)(?:[\\s\"';+]|$)|(?:^|[\\s/])scala(?:-cli)?(?:\\s+--power)?\\s+(?:fmt|format)\\s+(?:[^\\n;\"'+]*\\s)?--check(?:[\\s\"';+]|$)|(?:^|[\\s\"';+/:])scalafmt(?:Check(?:All|Repo)?|SbtCheck)(?:[\\s\"';+]|$)|(?:^|[\\s/])millw?(?:\\.bat)?(?:\\s+[^\\n;]*)?(?:[\\s.\"'\\]]|scalafmt(?:\\.ScalafmtModule)?/)checkFormat(?:All)?(?:[\\s\"'+\\[]|$)"
+
+  # jrouly/scalafmt-native-action defaults its arguments input to --list,
+  # so an unset input still fails the step on unformatted files; non-empty
+  # arguments without a check flag rewrite in place and pass.
+  - id: "scalafmt-action-rule"
+    name: "scalafmt"
+    applyOn: ["Job.Package"]
+    categories: ["Linter"]
+    regex: "(?i)^jrouly/scalafmt-native-action$"
+    exitsZeroUnless:
+      input: "arguments"
+      runMatches: "^$|(?:^|\\s)--(?:test|check|list|reportError)(?:\\s|$)"
+
+  # editorconfig-checker exits 1 when a file breaks the .editorconfig. Its
+  # action only puts the binary on PATH, so the action and a workflow named
+  # after it don't count, only the command. The name has to be a whole word:
+  # editorconfig-checker/ (the organisation) and action-editorconfig-checker
+  # don't match. Up to v3 the binaries were ec-<os>-<arch>. They only count as
+  # the program being run, since anywhere else on the line they are a
+  # download, and bare "ec" is another tool. -fix repairs whitespace, line
+  # endings and final newlines before checking, so they can't fail the step.
+  - id: "editorconfig-checker-rule"
+    name: "editorconfig-checker"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?im)(?:^|[\\s/#])editorconfig-checker(?:[\\s:@]|$)|^(?:xargs(?:\\s+-\\S+)*\\s+)?(?:\\S*/)?ec-(?:linux|darwin|windows|freebsd|netbsd|openbsd|dragonfly|solaris|plan9)-[a-z0-9]+(?:\\.exe)?(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--?fix(?:=true)?(?:\\s|$)"
+        verdict: "advisory"
+
+  # Invoke-ScriptAnalyzer returns findings and exits 0 unless -EnableExit is
+  # set. -EnableExit:$false turns that off. A result stored in a variable, or
+  # passed straight into parentheses, is checked by later code this rule
+  # cannot see, so that form is unknown. The module name on its own is an
+  # install or a settings path, not a run.
+  - id: "psscriptanalyzer-rule"
+    name: "PSScriptAnalyzer"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)\\binvoke-scriptanalyzer\\b"
+    exitsZeroUnless:
+      runMatches: "(?i)(?:^|\\s)-EnableExit(?::\\$true)?(?:[\\s\"']|$)"
+      unknownWhen: "(?i)\\$\\w+\\s*\\+?=|\\(\\s*invoke-scriptanalyzer\\b"
+
+  # microsoft/psscriptanalyzer-action adds -EnableExit whenever enableExit is
+  # set, including enableExit: false. With the input missing it only writes a
+  # report and the step passes.
+  - id: "psscriptanalyzer-action-rule"
+    name: "PSScriptAnalyzer"
+    applyOn: ["Job.Package"]
+    categories: ["Linter"]
+    regex: "(?i)^microsoft/psscriptanalyzer-action$"
+    exitsZeroUnless:
+      input: "enableExit"
+      runMatches: ".+"

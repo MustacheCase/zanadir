@@ -28,13 +28,29 @@ type Expander struct {
 
 	workspaceDirs map[string][]string
 
-	seen  map[string]bool
-	lines []string
-	depth int
+	seen     map[string]bool
+	lines    []string
+	followed []FollowedCommand
+	depth    int
 	// ignoring counts the wrappers, around what is being followed, that
 	// discard a failure.
 	ignoring int
+	// hooked counts the pre-commit hooks around what is being followed.
+	hooked int
 }
+
+// FollowedCommand pairs a command replaced by expansion with the lines it
+// produced, so callers can keep wrapper text for rules the expansion misses.
+type FollowedCommand struct {
+	Command   string
+	Expansion []string
+}
+
+// HookMark starts a command a pre-commit hook runs. pre-commit fails a hook
+// that changes a file, so a formatter that rewrites files fails there as if it
+// checked them. A step that writes the assignment itself is graded as a hook
+// too. As an assignment it is left out wherever a command's program is matched.
+const HookMark = "ZANADIR_PRECOMMIT_HOOK=1 "
 
 // New returns an Expander for the repository at root.
 func New(root string) *Expander {
@@ -53,9 +69,30 @@ func New(root string) *Expander {
 // Expand returns the commands that a script's make, task and tox calls stand
 // for, one per line.
 func (e *Expander) Expand(script string) string {
-	e.seen, e.lines = map[string]bool{}, nil
-	e.script(e.root, script)
+	return e.ExpandIn("", script)
+}
+
+// ExpandIn is Expand for a script that starts in dir, relative to the
+// repository root. A dir outside the repository is read as the root.
+func (e *Expander) ExpandIn(dir, script string) string {
+	e.seen, e.lines, e.followed = map[string]bool{}, nil, nil
+	start, ok := e.within(e.root, dir)
+	if !ok {
+		start = e.root
+	}
+	e.script(start, script)
 	return strings.Join(e.lines, "\n")
+}
+
+// Followed returns the commands of the last Expand that it replaced with the
+// commands they stand for, as written in the script. Those commands are not
+// tool runs in their own right: the expansion is what runs.
+func (e *Expander) Followed() []FollowedCommand {
+	followed := slices.Clone(e.followed)
+	for i := range followed {
+		followed[i].Expansion = slices.Clone(followed[i].Expansion)
+	}
+	return followed
 }
 
 func (e *Expander) script(dir, script string) {
@@ -78,7 +115,11 @@ func (e *Expander) script(dir, script string) {
 			}
 			continue
 		}
+		before := len(e.lines)
 		e.ignored(swallowed(command), func() { e.follow(dir, words) })
+		if len(e.lines) > before {
+			e.followed = append(e.followed, FollowedCommand{Command: command, Expansion: slices.Clone(e.lines[before:])})
+		}
 	}
 }
 
@@ -107,6 +148,8 @@ func (e *Expander) follow(dir string, words []string) {
 		e.turbo(dir, words[1:])
 	case "lerna":
 		e.lerna(dir, words[1:])
+	case "changeset":
+		e.changeset(dir, words[1:])
 	case "nx":
 		e.nx(dir, words[1:])
 	case "npm-run-all", "npm-run-all2", "run-s", "run-p":
@@ -119,12 +162,25 @@ func (e *Expander) follow(dir string, words []string) {
 		if len(words) > 1 {
 			e.shellFile(dir, words[1], true)
 		}
+	case "call":
+		if len(words) > 1 {
+			e.follow(dir, words[1:])
+		}
+	case "cmd", "cmd.exe":
+		for i, word := range words {
+			if strings.EqualFold(word, "/c") || strings.EqualFold(word, "/k") {
+				e.script(dir, strings.Trim(strings.Join(words[i+1:], " "), `"`))
+				return
+			}
+		}
 	default:
 		switch {
 		case shells[filepath.Base(words[0])]:
 			e.shellRun(dir, words[1:])
 		case isScriptPath(words[0]):
 			e.shellFile(dir, words[0], false)
+		case isBatchPath(words[0]):
+			e.batchFile(dir, words[0], words[1:])
 		}
 	}
 }
@@ -135,6 +191,9 @@ func (e *Expander) emit(dir, command string) {
 		return
 	}
 	line := command
+	if e.hooked > 0 {
+		line = HookMark + line
+	}
 	if e.ignoring > 0 {
 		line += " || true"
 	}
@@ -163,7 +222,9 @@ func (e *Expander) once(key string) bool {
 
 // within resolves path against dir, refusing anything outside the repository.
 func (e *Expander) within(dir, path string) (string, bool) {
-	if !filepath.IsAbs(path) {
+	// A shell path starting with "/" is absolute; on Windows filepath.IsAbs
+	// also wants a drive letter, and joining would keep "/etc" in the root.
+	if !filepath.IsAbs(path) && !strings.HasPrefix(path, "/") {
 		path = filepath.Join(dir, path)
 	}
 	rel, err := filepath.Rel(e.root, path)
@@ -177,6 +238,7 @@ func unwrap(words []string) []string {
 	for len(words) > 0 && (words[0] == "if" || words[0] == "elif" || words[0] == "while" || words[0] == "until" || words[0] == "!") {
 		words = words[1:]
 	}
+	words = shell.Unwrap(words)
 	switch {
 	case len(words) > 2 && runPrefixes[words[0]] && words[1] == "run":
 		words = words[2:]

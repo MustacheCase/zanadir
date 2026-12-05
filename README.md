@@ -8,6 +8,7 @@
   <a href="https://codecov.io/gh/MustacheCase/zanadir"><img src="https://codecov.io/gh/MustacheCase/zanadir/branch/main/graph/badge.svg" alt="Test coverage"></a>
   <a href="https://github.com/MustacheCase/zanadir/releases/latest"><img src="https://img.shields.io/github/v/release/MustacheCase/zanadir" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MustacheCase/zanadir" alt="License: MIT"></a>
+  <a href="https://github.com/avelino/awesome-go#continuous-integration"><img src="https://awesome.re/mentioned-badge.svg" alt="Mentioned in Awesome Go"></a>
 </p>
 
 zanadir is an open-source CI/CD security tool. It reads a repository's
@@ -95,7 +96,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: mustachecase/zanadir-action@v1.41
+      - uses: mustachecase/zanadir-action@v1.42
         with:
           dir: .
 ```
@@ -259,8 +260,16 @@ zanadir fix --repo owner/name
 ones zanadir reads (CI and build files, plus the start of JSON files for
 infrastructure detection) into a temporary directory. Every other file is an
 empty placeholder, since only its name matters. It then scans the directory
-exactly as a checkout and removes it. That is three GitHub API requests per
-scan, however large the repository. A repository too large to list in one
+exactly as a checkout and removes it. That is a handful of GitHub API
+requests per scan, however large the repository. The API also shows what no
+file does: workflows GitHub has turned off, which then count for nothing;
+code scanning's default setup, which counts as the CodeQL workflow it runs,
+for the languages of its latest run; and Dependabot security updates enabled
+in settings without a configuration file, which count as advisory SCA.
+Dependabot's ecosystems are read from up to 100 recent runs in one additional
+request, only when no Dependabot configuration exists. If the runs cannot be
+read, Dependabot still counts with unknown ecosystems. A scan of a checkout
+can't see these settings. A repository too large to list in one
 request is downloaded as an archive instead. Public repositories need no
 token; set `GITHUB_TOKEN` (or `GH_TOKEN`) to reach private ones or raise
 GitHub's rate limit of 60 requests an hour without one. GitLab and Bitbucket
@@ -512,8 +521,8 @@ Three rules keep the number honest:
   zizmor, actionlint, Scorecard or poutine, and a CircleCI-only repository is
   not scored on it. **Agent Skill Security** needs a `SKILL.md` outside
   dependency and test directories; it is credited for Cisco Skill Scanner,
-  SkillSpector or Snyk Agent Scan run in CI. To check the skills themselves,
-  see [`zanadir skills`](#zanadir-skills).
+  SkillSpector, Snyk Agent Scan or Ironheights run in CI. To check the skills
+  themselves, see [`zanadir skills`](#zanadir-skills).
 
   The rest apply to any codebase, and the ones that arguably do not — load
   testing a library, an SBOM for something that ships nothing — cannot be told
@@ -660,7 +669,9 @@ SCA check, the category is `partial`, with the gap explained:
 
 This uses the same root and immediate-subdirectory manifests and directory
 skips as [language detection](#language-aware-suggestions), including a
-`package.json` used only for tooling. Manifest contents are not inspected.
+`package.json` used only for tooling. Manifest contents are not inspected,
+except that a `pyproject.toml` declaring no dependencies (one that only
+configures a linter, say) names no Python packages to scan.
 Enforcing tools combine their ecosystem coverage: a Go scanner and a Python
 scanner can cover both languages together. An enforcing multi-ecosystem scanner
 continues to cover them, while advisory dependency bots do not close a gap.
@@ -668,17 +679,33 @@ Only the category verdict changes; individual tool grades stay as reported.
 Existing reasons for weakened controls still apply.
 
 A dependency scanner also looks packages up
-by name and version, so one that `uv.lock` installs from a git repository or a
-direct URL is invisible to every scanner, and an enforcing SCA control in a
-repository with such a package is `partial`, with the packages named:
+by name and version, so one that `uv.lock` or `package-lock.json` installs from
+a git repository or a direct URL is invisible to every scanner, and an
+enforcing SCA control in a repository with such a package is `partial`, with
+the packages named:
 
 ```
   SCA is partial (.github/workflows/ci.yml): uv.lock installs en-core-web-sm from a git or URL source, which no dependency scanner can look up
 ```
 
-A registry other than PyPI does not count, since a mirror or proxy serves
-PyPI's packages under the same names, and `path`, `directory` and `editable`
-sources are the repository's own code.
+A registry other than PyPI or npm's does not count, since a mirror or proxy
+serves their packages under the same names, and `path`, `directory`,
+`editable`, `file:` and linked sources are the repository's own code. Only the
+lockfiles at the repository root are read.
+
+SAST is held to the detected languages too, more loosely. A CodeQL run whose
+`languages` (or `--language`) names none of them, among those CodeQL analyses,
+is `partial`:
+
+```
+  SAST is partial (.github/workflows/codeql.yml): CodeQL analyses only actions, python; the Java, Rust code detected from repository manifests is not scanned
+```
+
+One analysed language is enough, since a manifest can be there only for
+tooling. A language CodeQL can't analyse, such as PHP, doesn't count against
+it, and one zanadir doesn't detect (`c-cpp`, `swift`) or can't read (a matrix
+expression) counts as covering the code. Kotlin's Gradle build is detected as
+Java, which `java-kotlin` covers.
 
 A weakened control does not fail a scan unless you ask it to. `--enforce` and
 `--fail-on` act only on categories with no tooling; `--fail-on-weakened` is
@@ -816,6 +843,9 @@ settings are still outside what zanadir can see.
 Dependabot and Renovate are detected from their configuration -
 `.github/dependabot.yml`, `renovate.json` and the other names Renovate
 accepts - not from a CI job, because that is not where they live.
+Remote scans also detect Dependabot security updates enabled in GitHub's
+settings without a configuration file. When a Dependabot configuration exists,
+it remains the source of truth. Dependabot alerts alone do not count.
 
 They are graded `advisory`. Both run on the forge's own schedule and open pull
 requests; neither can fail a build. So a repository whose only dependency
@@ -927,8 +957,13 @@ immediate subdirectories, so common monorepo layouts work:
 | C#         | `*.csproj`, `*.sln`                                        |
 
 `node_modules`, `vendor` and other dependency directories are skipped, since
-their manifests describe code the project did not write. If no language is
-recognised, every tool is suggested, exactly as before.
+their manifests describe code the project did not write. With no manifest,
+source files at the same depth are used instead (`.py`, `.js`, `.ts`, `.go`,
+`.rb`, `.java`, `.rs`, `.php`, `.cs`) to pick suggestions; they never count
+for dependency scanning or for grading which languages CodeQL analyses. If
+no language is recognised, every tool is suggested, and `fix` skips tools
+for a single language, reporting the category as a gap when nothing else
+fits.
 
 ### Advanced Usage
 
@@ -1059,7 +1094,7 @@ same shape as the [built-in rules](rules/storage):
 rules:
   - id: acme-scan
     name: Acme Scan             # optional: the tool the report names; without it, the matched text
-    applyOn: [Job.Run]          # Artifact.Name, Job.Name, Job.Package, Job.Run
+    applyOn: [Job.Run]          # Artifact.Name, Job.Name, Job.Package, Job.Run, Job.Env
     categories: [SAST]
     regex: '\bacme-scan\b'
     unless: '--list-rules'      # optional: a match that does not count, e.g. a command that does not scan
@@ -1067,7 +1102,8 @@ rules:
       - runMatches: '--report-only'
         verdict: advisory       # advisory or partial
     exitsZeroUnless:            # optional, for a tool that only reports by default
-      runMatches: '--fail'      # the flag that makes it fail
+      runMatches: '--fail'      # the flag that makes it fail (or never: true when it can never fail)
+      hookRewrites: true        # optional: a formatter that rewrites files; run by a pre-commit hook, it fails
 ```
 
 A custom SCA rule can declare which ecosystems it checks:
@@ -1087,13 +1123,28 @@ rules:
 coverage unrestricted. It affects SCA coverage only; other categories keep
 their existing behavior.
 
+A rule for a tool that takes `--language=a,b` can map each name to the
+canonical languages it analyses, as the CodeQL rule does. A run that names
+none of the repository's languages that the map covers is `partial`; a name
+the map leaves out counts as covering the code, and an empty list
+(`actions: []`) as covering none of it:
+
+```yaml
+    languages:
+      actions: []
+      java-kotlin: [Java]
+      python: [Python]
+```
+
 A rule that also matches on `Artifact.Name` can take `unlessPackage`, a regex
 over the workflow's actions: when one matches, the workflow's steps decide and
 its name does not count (`unlessPackage: '^acme/scan-action'`).
 
 An `exitsZeroUnless` with `input` requires `Job.Package` in `applyOn`; it may
-also include `Job.Run` to grade direct commands. Without `input`, it requires
-`Job.Run`. The `runMatches` regex is required in either case.
+also include `Job.Run` to grade direct commands. Without `input` or `never`, it
+requires `Job.Run`. The `runMatches` regex is required unless `never: true` is
+set: `never: true` works on `Job.Run` and `Job.Package`, and takes no
+`runMatches`, `input`, `unknownWhen`, `configFiles` or `hookRewrites`.
 
 A command's executable is matched by its unquoted basename: `"$RUNNER_TEMP/grant" check`
 is recognised as `grant check`. Arguments keep their quoting, and the original
@@ -1142,7 +1193,9 @@ accordingly.
 
 Not every suggested tool has a template, and some templates need a file the
 repository may not have: the end-of-life check builds an image from a
-`Dockerfile`, and the load test runs a `load-test.js` written for the service.
+`Dockerfile`, the load test runs a `load-test.js` written for the service,
+ESLint needs a `package.json`, and go-test-coverage, GolangCI-Lint and gosec
+need a `go.mod`.
 `fix` emits nothing half-right. A category it cannot fill is listed at the end
 with the reason, and with the exclusion to use when the category does not
 apply:

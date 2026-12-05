@@ -5,6 +5,7 @@ package grading
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/MustacheCase/zanadir/matcher"
 	"github.com/MustacheCase/zanadir/models"
 	"github.com/MustacheCase/zanadir/rules"
+	"github.com/MustacheCase/zanadir/wrapper"
 )
 
 // Verdict says whether a control can fail a build.
@@ -99,7 +101,7 @@ func UncoveredEcosystems(a Assessment, languages []string) Assessment {
 	a.Verdict = Partial
 	a.Reason = fmt.Sprintf("%s %s only %s; %s dependencies detected from repository manifests have no enforcing SCA check",
 		strings.Join(names, ", "), verb, strings.Join(supported, ", "), strings.Join(sortedUnique(missing), ", "))
-	var coverage []string
+	coverers := map[string][]string{}
 	missing = sortedUnique(missing)
 	for _, tool := range a.Tools {
 		if tool.Verdict != Advisory && tool.Verdict != Partial {
@@ -118,7 +120,16 @@ func UncoveredEcosystems(a Assessment, languages []string) Assessment {
 		if len(covered) != len(missing) {
 			scope = strings.Join(covered, ", ") + " dependencies"
 		}
-		coverage = append(coverage, fmt.Sprintf("%s covers %s but cannot block a merge", tool.Name, scope))
+		coverers[scope] = append(coverers[scope], tool.Name)
+	}
+	var coverage []string
+	for scope, tools := range coverers {
+		tools = sortedUnique(tools)
+		verb := "cover"
+		if len(tools) == 1 {
+			verb = "covers"
+		}
+		coverage = append(coverage, fmt.Sprintf("%s %s %s but cannot block a merge", strings.Join(tools, ", "), verb, scope))
 	}
 	if len(coverage) > 0 {
 		a.Reason += " (" + strings.Join(sortedUnique(coverage), "; ") + ")"
@@ -170,9 +181,7 @@ func Grade(finding *matcher.Finding) Verdict {
 	shipping := finding.Category == string(models.SupplyChain)
 	if job := finding.Job; job != nil {
 		// The shell's way of saying continue-on-error: "|| true", "if ! …".
-		if job.ContinueOnError || finding.Rule != nil && finding.Rule.Regex != nil && shell.Swallowed(job.Run, func(command string) bool {
-			return len(matcher.Commands(command, finding.Rule)) > 0
-		}) {
+		if job.ContinueOnError || runIsSwallowed(finding.Rule, job) {
 			return Advisory
 		}
 		// A manual step may be the release itself; the file cannot say.
@@ -203,6 +212,37 @@ func Grade(finding *matcher.Finding) Verdict {
 	return gradeTriggers(finding.Artifact)
 }
 
+func runIsSwallowed(rule *rules.Rule, job *models.Job) bool {
+	if rule == nil || rule.Regex == nil {
+		return false
+	}
+	run := job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 })
+	return shell.Swallowed(run, func(command string) bool { return len(matcher.Commands(command, rule)) > 0 })
+}
+
+// weakenedRuns grades a step weakened only when every run of the tool in it
+// is: `if govulncheck ./...; then exit 0; fi; govulncheck -format json ./...`
+// gates on the first run and only prints with the second. The step gets the
+// strongest of the runs' weakened verdicts.
+func weakenedRuns(checks []rules.WeakenedWhen, run string, commands []string) (Verdict, bool) {
+	if run == "" {
+		return "", false
+	}
+	var verdict Verdict
+	for _, command := range commands {
+		i := slices.IndexFunc(checks, func(check rules.WeakenedWhen) bool {
+			return check.RunMatches != nil && check.RunMatches.MatchString(command)
+		})
+		if i < 0 {
+			return "", false
+		}
+		if v := Verdict(checks[i].Verdict); verdict == "" || stronger(v, verdict) {
+			verdict = v
+		}
+	}
+	return verdict, verdict != ""
+}
+
 // runtimeExpression is GitHub's ${{ }} or Azure's $( ) and $[ ].
 var runtimeExpression = regexp.MustCompile(`\$\{\{|\$\(|\$\[`)
 
@@ -214,21 +254,23 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool) (V
 
 	// A step matched by its name or action, with no command of the tool's
 	// own, is read whole.
-	commands := []string{job.Run}
+	run := job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 })
+	commands := []string{run}
 	var matched []string
 	if rule.Regex != nil {
-		if matched = matcher.Commands(job.Run, rule); len(matched) > 0 {
+		if matched = matcher.Commands(run, rule); len(matched) > 0 {
+			env := envAssignments(rule, job.Env)
 			for i, command := range matched {
-				matched[i] = shell.NormalizeCommand(command)
+				matched[i] = env + shell.NormalizeCommand(command)
 			}
 			commands = matched
 		}
 	}
+	if verdict, weakened := weakenedRuns(rule.Weakened, run, commands); weakened {
+		return verdict, true
+	}
 	for _, check := range rule.Weakened {
 		if check.RunMatches != nil {
-			if job.Run != "" && slices.ContainsFunc(commands, check.RunMatches.MatchString) {
-				return Verdict(check.Verdict), true
-			}
 			continue
 		}
 		value, ok := job.With[check.Input]
@@ -241,10 +283,13 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool) (V
 		}
 	}
 	check := rule.ExitsZero
-	if check != nil && check.Input != "" && len(matched) == 0 &&
+	if check != nil && len(matched) == 0 && (check.Input != "" || check.Never) &&
 		slices.Contains(rule.ApplyOn, rules.FieldJobPackage) && job.Package != "" &&
 		rule.Regex != nil && rule.Regex.MatchString(job.Package) &&
 		(rule.Unless == nil || !rule.Unless.MatchString(job.Package)) {
+		if check.Never {
+			return Advisory, true
+		}
 		value := job.With[check.Input]
 		// Even a flag written inside an expression may not reach the action.
 		if runtimeExpression.MatchString(value) {
@@ -255,8 +300,63 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool) (V
 	return exitsZero(check, matched, configs)
 }
 
+// envAssignments writes the env: variables a rule's checks name, and only those, as inline assignments.
+func envAssignments(rule *rules.Rule, env map[string]string) string {
+	var checks []string
+	for _, check := range rule.Weakened {
+		if check.RunMatches != nil {
+			checks = append(checks, check.RunMatches.String())
+		}
+	}
+	if e := rule.ExitsZero; e != nil {
+		if e.RunMatches != nil {
+			checks = append(checks, e.RunMatches.String())
+		}
+		if e.UnknownWhen != nil {
+			checks = append(checks, e.UnknownWhen.String())
+		}
+	}
+	var assignments []string
+	for name, value := range env {
+		if slices.ContainsFunc(checks, func(check string) bool { return namesVariable(check, name) }) {
+			assignments = append(assignments, name+"="+value+" ")
+		}
+	}
+	slices.Sort(assignments)
+	return strings.Join(assignments, "")
+}
+
+// namesVariable reports whether a check reads name=, so CONFIG is not TRIVY_CONFIG.
+func namesVariable(check, name string) bool {
+	for rest := check; ; {
+		i := strings.Index(rest, name+"=")
+		if i < 0 {
+			return false
+		}
+		if before := rest[:i]; before == "" || strings.HasSuffix(before, `\b`) || !isWordByte(before[len(before)-1]) {
+			return true
+		}
+		rest = rest[i+len(name):]
+	}
+}
+
+func isWordByte(b byte) bool {
+	return b == '_' || '0' <= b && b <= '9' || 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z'
+}
+
 func exitsZero(check *rules.ExitsZeroUnless, commands []string, configs map[string]bool) (Verdict, bool) {
-	if check == nil || len(commands) == 0 || slices.ContainsFunc(commands, check.RunMatches.MatchString) {
+	if check == nil || len(commands) == 0 {
+		return "", false
+	}
+	if check.Never {
+		return Advisory, true
+	}
+	fails := func(command string) bool {
+		// The mark follows any env: assignments written before it.
+		return check.RunMatches != nil && check.RunMatches.MatchString(command) || check.HookRewrites &&
+			shell.Assigns(command, strings.TrimSpace(wrapper.HookMark))
+	}
+	if slices.ContainsFunc(commands, fails) {
 		return "", false
 	}
 	unclear := func(command string) bool {
@@ -485,6 +585,9 @@ func ByCategory(findings []*matcher.Finding, merge *Merge) map[string]Assessment
 		} else {
 			candidate = gated(candidate, finding, merge)
 		}
+		if reason := missedCode(finding); reason != "" && candidate.Verdict == Enforcing {
+			candidate.Verdict, candidate.Reason = Partial, reason
+		}
 		addTool(tools, finding, candidate.Verdict)
 		if current, seen := best[finding.Category]; seen && !stronger(candidate.Verdict, current.Verdict) {
 			continue
@@ -496,6 +599,45 @@ func ByCategory(findings []*matcher.Finding, merge *Merge) map[string]Assessment
 		best[category] = assessment
 	}
 	return best
+}
+
+var languageFlag = regexp.MustCompile(`(?i)--language[= ](\S+)`)
+
+// missedCode explains a run whose --language flags analyse none of the
+// repository's languages that its rule could. A name the rule doesn't list
+// may be code zanadir can't detect, so it covers the repository.
+func missedCode(finding *matcher.Finding) string {
+	rule, job := finding.Rule, finding.Job
+	if rule == nil || len(rule.Languages) == 0 || job == nil || finding.Artifact == nil {
+		return ""
+	}
+	var named, covered []string
+	for _, command := range matcher.Commands(job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 }), rule) {
+		for _, flag := range languageFlag.FindAllStringSubmatch(command, -1) {
+			for _, name := range strings.Split(strings.ToLower(flag[1]), ",") {
+				analysed, known := rule.Languages[name]
+				if !known {
+					return ""
+				}
+				named, covered = append(named, name), append(covered, analysed...)
+			}
+		}
+	}
+	analysable := slices.Concat(slices.Collect(maps.Values(rule.Languages))...)
+	var missed []string
+	for _, language := range finding.Artifact.Languages {
+		if slices.Contains(covered, language) {
+			return ""
+		}
+		if slices.Contains(analysable, language) {
+			missed = append(missed, language)
+		}
+	}
+	if len(named) == 0 || len(missed) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s analyses only %s; the %s code detected from repository manifests is not scanned",
+		cmp.Or(finding.Tool, finding.RuleID), strings.Join(sortedUnique(named), ", "), strings.Join(sortedUnique(missed), ", "))
 }
 
 // Tool is one tool behind a category: its strongest verdict and the files it

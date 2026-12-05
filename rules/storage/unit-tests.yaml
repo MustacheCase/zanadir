@@ -20,12 +20,20 @@ rules:
   # names a dialect.
   # Playwright's install, show-report and merge-reports are its own
   # sub-commands, so only `playwright test` counts.
+  # Python interpreter flags can precede -m unittest; -W and -X also accept
+  # a separate value. Keep the named group so reports still show unittest.
   # helm-unittest runs as the `helm unittest` plugin command, or as the
   # helmunittest/helm-unittest image, whose entrypoint is that command.
+  # `zig test` runs one file's test blocks; `zig build test` runs the `test`
+  # step that `zig init` creates. Other build steps such as test-lib-vt are
+  # named per project, so only `test` as a whole word counts.
+  # xcodebuild takes its actions as bare words among its options; only test
+  # and test-without-building run tests. build-for-testing, -testPlan and
+  # -only-testing:... are not whole words, so they stay out.
   - id: "unit-test-command-rule"
     applyOn: ["Job.Run"]
     categories: ["Unit Tests"]
-    regex: "(?i)\\b(?:go|cargo|dotnet)\\s+test\\b|\\b(?:npm|yarn|pnpm)\\s+(?:run\\s+)?test\\b|\\bcomposer\\s+(?:(?:run|run-script)\\s+)?test\\b|\\bphp\\s+artisan\\s+test\\b|\\b(?:pytest|rspec|phpunit|pest|jest|mocha|vitest|ctest|tox)\\b|\\b(?P<name>mvnw?)\\s[^\\n]*\\b(?:test|verify)\\b|\\b(?P<name>gradlew?)\\s[^\\n]*\\b(?:test|check)\\b|\\b(?P<name>mvnw?)\\s(?:[^\\n]*\\s)?(?:package|install|deploy)(?:\\s|$)|\\b(?P<name>gradlew?)\\s(?:[^\\n]*\\s)?(?:\\S*:)?build(?:\\s|$)|\\bpython[\\d.]*\\s+-m\\s+(?P<name>unittest)\\b|\\b(?:bun|deno|swift)\\s+test\\b|\\bbundle\\s+exec\\s+rspec\\b|\\bmeson\\s+test\\b|\\brun[-_]tests?\\.sh\\b|\\bcargo\\s+nextest\\s+(?:run|r)\\b|(?:^|\\n)\\(?\\s*(?:(?:npx|time|xargs)\\s+)?(?:\\S*/)?(?P<name>bats)(?:\\s|$)|(?:^|\\n)\\(?\\s*(?:(?:npx|time|xargs)\\s+)?(?:\\S*/)?(?P<name>gotestsum)(?:\\s|$)|\\bgo\\s+run\\s+gotest\\.tools/(?P<name>gotestsum)\\b|(?:^|[\\s/])(?P<name>playwright\\s+test)\\b|\\bhelm\\s+unittest\\b|\\bdocker\\s+run\\b[^\\n]*\\s(?P<name>helmunittest/helm-unittest)(?:[:@\\s]|$)"
+    regex: "(?i)\\b(?:go|cargo|dotnet)\\s+test\\b|\\b(?:npm|yarn|pnpm)\\s+(?:run\\s+)?test\\b|\\bcomposer\\s+(?:(?:run|run-script)\\s+)?test\\b|\\bphp\\s+artisan\\s+test\\b|\\b(?:pytest|rspec|phpunit|pest|jest|mocha|vitest|ctest|tox)\\b|\\b(?P<name>mvnw?)\\s[^\\n]*\\b(?:test|verify)\\b|\\b(?P<name>gradlew?)\\s[^\\n]*\\b(?:test|check)\\b|\\b(?P<name>mvnw?)\\s(?:[^\\n]*\\s)?(?:package|install|deploy)(?:\\s|$)|\\b(?P<name>gradlew?)\\s(?:[^\\n]*\\s)?(?:\\S*:)?build(?:\\s|$)|\\b(?P<name>sbtn?)(?:\\.bat)?\\s(?:[^\\n]*?[\\s\"';+/:])?(?-i:test(?:Full|Only|Quick)?)(?:[\\s\"';]|$)|\\b(?P<name>mill)w?(?:\\.bat)?\\s(?:[^\\n]*?[\\s.\"'\\]])?(?-i:test(?:Forked|Local|Cached|Only)?)(?:[\\s\"'+\\[]|$)|\\b(?P<name>scala-cli(?:\\s+--power)?\\s+(?-i:test))(?:\\s|$)|\\bpython[\\d.]*(?:\\s+(?:-[WX]\\s+\\S+|-\\S+))*\\s+-m\\s+(?P<name>unittest)\\b|\\b(?:bun|deno|swift|mix|flutter|dart)\\s+test\\b|\\bbundle\\s+exec\\s+rspec\\b|\\bmeson\\s+test\\b|(?:^|[\\s/])(?P<name>xcodebuild)\\s(?:[^\\n]*\\s)?(?-i:test(?:-without-building)?)(?:\\s|$)|\\b(?P<name>zig)\\s+(?:build\\b[^\\n]*\\s)?test(?:\\s|$)|\\brun[-_]tests?\\.sh\\b|\\bcargo\\s+nextest\\s+(?:run|r)\\b|(?:^|\\n)\\(?\\s*(?:(?:npx|time|xargs)\\s+)?(?:\\S*/)?(?P<name>bats)(?:\\s|$)|(?:^|\\n)\\(?\\s*(?:(?:npx|time|xargs)\\s+)?(?:\\S*/)?(?P<name>gotestsum)(?:\\s|$)|\\bgo\\s+run\\s+gotest\\.tools/(?P<name>gotestsum)\\b|(?:^|[\\s/])(?P<name>playwright\\s+test)\\b|\\bhelm\\s+unittest\\b|\\bdocker\\s+run\\b[^\\n]*\\s(?P<name>helmunittest/helm-unittest)(?:[:@\\s]|$)"
     # Commands that build or check without running the tests: Maven's skip
     # properties, Gradle excluding the test task, cargo's and nextest's --no-run, and tox
     # environments that only lint, type-check, document or package. playwright
@@ -57,6 +65,29 @@ rules:
       - input: "runTests"
         equals: "0"
         verdict: "advisory"
+  # R CMD check runs an R package's tests among its other checks, and exits 1
+  # on an ERROR, which a failing test is. --no-tests skips them, and a faked or
+  # skipped installation cannot run them. r-lib/actions/check-r-package runs
+  # the command with its args input, and fails the step on a finding unless
+  # error-on is "never", written in YAML as '"never"' or "'never'".
+  - id: "r-cmd-check-rule"
+    name: "R CMD check"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?:^|[\\s/])R\\s+CMD\\s+check(?:\\s|$)"
+    unless: "(?:^|[\\s\"'(,])--(?:no-tests|install=(?:fake|no))(?:[\\s\"'),]|$)"
+    weakenedWhen:
+      - input: "error-on"
+        equals: "\"never\""
+        verdict: "advisory"
+      - input: "error-on"
+        equals: "'never'"
+        verdict: "advisory"
+  - id: "julia-test-rule"
+    name: "Pkg.test"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "Pkg\\.test\\(|(?:^|[\\s/])julia(?:\\.exe)?\\s[^\\n]*?[\\s/\"']runtests\\.jl\\b|\\binclude\\([^\\n]*runtests\\.jl\\b|^julia-actions/julia-runtest$"
   # Pester is PowerShell's test framework. Invoke-Pester reports failures and
   # sets $LASTEXITCODE without exiting, so whether a bare call fails the step
   # depends on what runs around it: GitHub's pwsh and powershell shells end

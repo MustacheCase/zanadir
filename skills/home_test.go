@@ -172,3 +172,25 @@ func TestRunHomePluginsFollowEnvOverridesAndIgnoreBadJSON(t *testing.T) {
 	write(t, cache, "installed_plugins.json", `{not-json`)
 	assert.Empty(t, RunHome(home).Skills)
 }
+
+func TestRunHomePluginsHandleMissingAndMalformedMetadata(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CLAUDE_CODE_PLUGIN_CACHE_DIR", "")
+	home := t.TempDir()
+
+	// Without settings.json and without .claude-plugin/plugin.json, an installed plugin defaults to enabled.
+	install := filepath.Join(home, ".claude/plugins/cache/mkt/bare/1.0.0")
+	write(t, install, "skills/lint/SKILL.md", strings.ReplaceAll(good, "deploy", "lint"))
+	write(t, home, ".claude/plugins/installed_plugins.json", `{
+  "version": 2,
+  "plugins": {
+    "bare@mkt": [{"scope": "user", "installPath": "`+filepath.ToSlash(install)+`", "version": "1.0.0"}]
+  }
+}`)
+	assert.Equal(t, []string{"plugin bare@mkt/skills/lint"}, RunHome(home).Skills)
+
+	// Malformed settings.json and malformed plugin.json also fall back to enabled.
+	write(t, home, ".claude/settings.json", `{not-json`)
+	write(t, install, ".claude-plugin/plugin.json", `{not-json`)
+	assert.Equal(t, []string{"plugin bare@mkt/skills/lint"}, RunHome(home).Skills)
+}

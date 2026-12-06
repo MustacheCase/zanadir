@@ -759,7 +759,7 @@ var namingFlags = set("--bin", "--package", "--chart", "--charts", "--tag", "-t"
 	"--message", "--author", "--label", "--target", "--repo")
 
 var (
-	shells     = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd", "julia")
+	shells     = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd", "julia", "R", "Rscript")
 	buildTools = set("sbt", "sbtn", "sbt.bat", "mill", "millw", "mill.bat")
 )
 

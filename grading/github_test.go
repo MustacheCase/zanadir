@@ -3435,6 +3435,116 @@ jobs:
 	}
 }
 
+func TestRLintrAndTestthatGradeCorrectly(t *testing.T) {
+	for name, tc := range map[string]struct {
+		step     string
+		category string
+		expected Verdict
+	}{
+		"lintr shell Rscript with env true": {
+			step:     "shell: Rscript {0}\n        env:\n          LINTR_ERROR_ON_LINT: true\n        run: lintr::lint_package()",
+			category: "Linter",
+			expected: Enforcing,
+		},
+		"lintr Rscript -e with env true": {
+			step:     "env:\n          LINTR_ERROR_ON_LINT: true\n        run: Rscript -e 'lintr::lint_package()'",
+			category: "Linter",
+			expected: Enforcing,
+		},
+		"lintr inline env true": {
+			step:     `run: LINTR_ERROR_ON_LINT=true Rscript -e 'lintr::lint_dir("R")'`,
+			category: "Linter",
+			expected: Enforcing,
+		},
+		"lintr shell Rscript without env": {
+			step:     "shell: Rscript {0}\n        run: lintr::lint_package()",
+			category: "Linter",
+			expected: Advisory,
+		},
+		"lintr shell Rscript with env false": {
+			step:     "shell: Rscript {0}\n        env:\n          LINTR_ERROR_ON_LINT: false\n        run: lintr::lint_package()",
+			category: "Linter",
+			expected: Advisory,
+		},
+		"lintr shell Rscript with env 1": {
+			step:     "shell: Rscript {0}\n        env:\n          LINTR_ERROR_ON_LINT: \"1\"\n        run: lintr::lint_package()",
+			category: "Linter",
+			expected: Advisory,
+		},
+		"lintr script with seq does not trigger q(": {
+			step:     "shell: Rscript {0}\n        run: |\n          lintr::lint_package()\n          seq(1, 3)",
+			category: "Linter",
+			expected: Advisory,
+		},
+		"lintr devtools script with stop": {
+			step:     "shell: Rscript {0}\n        run: |\n          out <- lintr::lint_package()\n          print(out)\n          if (length(out)) stop(\"lints found\")",
+			category: "Linter",
+			expected: Unknown,
+		},
+		"lintr with env true swallowed": {
+			step:     "env:\n          LINTR_ERROR_ON_LINT: true\n        run: Rscript -e 'lintr::lint_package()' || true",
+			category: "Linter",
+			expected: Advisory,
+		},
+		"install.packages lintr": {
+			step:     `run: Rscript -e 'install.packages("lintr")'`,
+			category: "Linter",
+			expected: "",
+		},
+		"testthat R -e": {
+			step:     `run: R -e 'testthat::test_local()'`,
+			category: "Unit Tests",
+			expected: Enforcing,
+		},
+		"testthat shell Rscript": {
+			step:     "shell: Rscript {0}\n        run: testthat::test_local()",
+			category: "Unit Tests",
+			expected: Enforcing,
+		},
+		"testthat stop_on_failure FALSE": {
+			step:     `run: Rscript -e 'testthat::test_local(stop_on_failure = FALSE)'`,
+			category: "Unit Tests",
+			expected: Advisory,
+		},
+		"devtools::test default": {
+			step:     `run: Rscript -e 'devtools::test()'`,
+			category: "Unit Tests",
+			expected: Advisory,
+		},
+		"devtools::test stop_on_failure TRUE": {
+			step:     `run: Rscript -e 'devtools::test(stop_on_failure = TRUE)'`,
+			category: "Unit Tests",
+			expected: Enforcing,
+		},
+		"devtools::test shell Rscript with quit": {
+			step:     "shell: Rscript {0}\n        run: |\n          res <- devtools::test()\n          if (any(as.data.frame(res)$failed > 0)) quit(status = 1)",
+			category: "Unit Tests",
+			expected: Unknown,
+		},
+		"devtools::install": {
+			step:     `run: Rscript -e 'devtools::install()'`,
+			category: "Unit Tests",
+			expected: "",
+		},
+		"R CMD check still enforcing": {
+			step:     `run: R CMD check --as-cran "$install_file.tar.gz"`,
+			category: "Unit Tests",
+			expected: Enforcing,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  rcheck:
+    steps:
+      - `+tc.step+`
+`)
+			assert.Equal(t, tc.expected, verdicts[tc.category])
+		})
+	}
+}
+
 // appstreamcli validate fails on errors and warnings; desktop-file-validate
 // exits 1 on errors.
 func TestDesktopMetadataValidatorsGradeEnforcing(t *testing.T) {

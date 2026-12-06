@@ -424,6 +424,19 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\b(?:hlint|luacheck)\\b"
 
+  # lintr returns its findings without failing unless LINTR_ERROR_ON_LINT is a
+  # truthy R logical (true, TRUE, True, T) when print.lints runs. Scripts that
+  # call stop(), quit() or q() handle failure themselves, so their verdict is
+  # unknown.
+  - id: "lintr-rule"
+    name: "lintr"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "\\blintr::lint(?:_package|_dir)?\\(|(?:^|[\\s;{(])lint_(?:package|dir)\\("
+    exitsZeroUnless:
+      runMatches: "\\bLINTR_ERROR_ON_LINT=[\\\"']?(?i:true|t)(?:[\\s\\\"']|$)"
+      unknownWhen: "\\b(?:stop|quit|q)\\("
+
   - id: "vite-plus-lint-rule"
     name: "Vite+ lint"
     applyOn: ["Job.Run"]

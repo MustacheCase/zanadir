@@ -294,6 +294,7 @@ func TestCheckSkills(t *testing.T) {
 	assert.Error(t, checkSkills(&config.Config{Dir: dir + "/absent"}))
 
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CLAUDE_CODE_PLUGIN_CACHE_DIR", "")
 	home := t.TempDir()
 	assert.NoError(t, os.MkdirAll(home+"/.claude/skills", 0o755))
 	assert.NoError(t, os.Symlink(dir+"/skills/a", home+"/.claude/skills/a"))

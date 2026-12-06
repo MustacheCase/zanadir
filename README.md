@@ -28,6 +28,10 @@ quality checks are missing, or wired so they cannot fail a build.
   `--exit-code 1`, is present but cannot stop a merge. zanadir grades each
   control *enforcing*, *partial*, *advisory* or *unknown* rather than just
   covered; see [Effectiveness](#effectiveness).
+- **How do I find `continue-on-error` on security steps in GitHub Actions?**
+  `zanadir scan --dir .` reports each scanner, test or linter step it
+  recognises that has `continue-on-error: true` as *advisory*, along with its workflow
+  file. `--fail-on-weakened` fails CI when one appears.
 - **Is that check required to merge?** With `--required-checks`, a control
   only counts as enforcing when branch protection or a ruleset requires it.
 - **What do I add?** `zanadir fix` prints ready-to-paste CI configuration for

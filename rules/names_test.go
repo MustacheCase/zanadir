@@ -98,6 +98,7 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"formatter-check-rule", "cargo fmt --all -- --check", "cargo fmt"},
 		{"formatter-check-rule", "prettier@3.9.0 --check .", "prettier"},
 		{"formatter-check-rule", "terraform fmt -check -recursive", "terraform fmt"},
+		{"formatter-check-rule", "packer fmt -check -recursive .", "packer fmt"},
 		{"formatter-check-rule", "./gradlew spotlessCheck", "spotless"},
 		{"formatter-check-rule", "dprint/check", "dprint"},
 		{"formatter-check-rule", "nix develop -c zig fmt --check .", "zig fmt"},

@@ -218,6 +218,26 @@ rules:
       runMatches: "--error-exitcode=[\"']?-?0*[1-9]"
       unknownWhen: "--error-exitcode=[\"']?\\$"
 
+  # cpplint exits 1 when it reports any error, whatever --output, --quiet or
+  # --filter say. The reviewdog action pipes it into reviewdog, which exits 0
+  # unless reviewdog_flags is -fail-level=any|info|warning|error or the older
+  # -fail-on-error; the action passes that input as one argument, so only a
+  # single flag counts.
+  - id: "cpplint-rule"
+    name: "cpplint"
+    applyOn: ["Artifact.Name", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])cpplint(?:\\.py)?(?:\\s|$)"
+
+  - id: "cpplint-action-rule"
+    name: "cpplint"
+    applyOn: ["Job.Package"]
+    categories: ["Linter"]
+    regex: "(?i)^reviewdog/action-cpplint$"
+    exitsZeroUnless:
+      input: "reviewdog_flags"
+      runMatches: "(?i)^--?fail-on-error(?:=(?:true|t|1))?$|^--?fail-level=(?:any|info|warning|error)$"
+
   - id: "shellcheck-rule"
     name: "ShellCheck"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]

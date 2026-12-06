@@ -3535,3 +3535,56 @@ jobs:
 		})
 	}
 }
+
+func TestCpplintGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"cpplint --recursive src":                  Enforcing,
+		"pipx run cpplint --quiet --recursive src": Enforcing,
+		"python3 scripts/cpplint/cpplint.py --recursive --output=junit . 2> cpplint_errors.xml": Enforcing,
+		"cpplint --recursive src || true": Advisory,
+		"pip install cpplint":             "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  cpp:
+    steps:
+      - run: `+run+`
+`)
+		if expected == "" {
+			assert.NotContains(t, verdicts, "Linter", run)
+			continue
+		}
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+func TestCpplintActionReviewdogFlagsGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		input    string
+		expected Verdict
+	}{
+		{name: "without reviewdog_flags is advisory", expected: Advisory},
+		{name: "fail-level error is enforcing", input: "reviewdog_flags: -fail-level=error", expected: Enforcing},
+		{name: "fail-on-error is enforcing", input: "reviewdog_flags: -fail-on-error", expected: Enforcing},
+		{name: "fail-level none is advisory", input: "reviewdog_flags: -fail-level=none", expected: Advisory},
+		{name: "dynamic reviewdog_flags is unknown", input: "reviewdog_flags: ${{ inputs.flags }}", expected: Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  cpp:
+    steps:
+      - uses: reviewdog/action-cpplint@v1.14.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+`
+			if tc.input != "" {
+				workflow += "          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Linter"])
+		})
+	}
+}

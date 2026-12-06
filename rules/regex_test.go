@@ -2585,6 +2585,36 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "cpplint-rule",
+			shouldMatch: []string{
+				"cpplint --recursive src", "cpplint --filter=-build/include src/*.cc", "python -m cpplint --recursive .",
+				"pipx run cpplint --recursive .", "pipx run cpplint --quiet --filter=-build/c++11,-legal --recursive src",
+				"uvx cpplint --recursive .",
+				"cpplint --repository=. --recursive --filter=-whitespace/line_length,-build/include ./src",
+				"cpplint --extensions=c,cc,cpp,ino --headers=h,hpp {src,test}/*.{h,c,cc,cpp,hpp,ino}",
+				"cpplint --quiet --repository=. $(git ls-files '*.*pp')",
+				"cpplint --root=./include --filter=-build/include_what_you_use,-legal/copyright $file",
+				"cpplint --output=junit --recursive src 2> cpplint.xml",
+				"python3 scripts/cpplint/cpplint.py --recursive --output=junit . 2> cpplint_errors.xml",
+				"python cpplint.py src/main.cc", "./tools/cpplint.py --linelength=120 src/*.cc",
+				"~/.local/bin/cpplint --recursive src", "make cpplint", "npm run cpplint",
+			},
+			shouldNotMatch: []string{
+				"ament_cpplint src/", "./scripts/check_style_cpplint.sh", "./scripts/git/cpplint_repo.py .",
+				"cmake -P cmake/cpplint.cmake", "cmake -DSQLITECPP_RUN_CPPLINT=OFF ..", "cp CPPLINT.cfg build/",
+				"python3 cpplint_unittest.py", "cpplint-wrapper src", "cppcheck --enable=all src",
+				"clang-tidy -p build src/a.cc", "reviewdog/action-cpplint",
+			},
+		},
+		{
+			ruleID:      "cpplint-action-rule",
+			shouldMatch: []string{"reviewdog/action-cpplint"},
+			shouldNotMatch: []string{
+				"reviewdog/action-cpplint-extra", "acme/action-cpplint", "reviewdog/action-shellcheck",
+				"cpplint/GitHub-Action-for-cpplint",
+			},
+		},
+		{
 			ruleID: "spectral-rule",
 			shouldMatch: []string{
 				"spectral lint openapi.yaml", "npx @stoplight/spectral-cli lint api/*.yaml --fail-severity=warn",

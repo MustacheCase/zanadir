@@ -158,6 +158,33 @@ jobs:
 	}
 }
 
+func TestCargoHackRulesGradeLikeThePlainCommand(t *testing.T) {
+	for _, tc := range []struct {
+		run, category string
+		expected      Verdict
+	}{
+		{"cargo hack test --each-feature --workspace", "Unit Tests", Enforcing},
+		{"cargo hack --feature-powerset --depth 2 test --tests", "Unit Tests", Enforcing},
+		{"cargo hack nextest run --feature-powerset --partition ${{ matrix.partition }}", "Unit Tests", Enforcing},
+		{"cargo hack clippy --feature-powerset -- -D warnings", "Linter", Enforcing},
+		{"cargo hack test --feature-powerset || true", "Unit Tests", Advisory},
+		{"cargo hack test --each-feature --no-run", "Unit Tests", ""},
+		{"cargo hack check --feature-powerset", "Unit Tests", ""},
+		{"cargo hack check --feature-powerset", "Linter", ""},
+		{"cargo hack --print-command-list test --feature-powerset", "Unit Tests", ""},
+		{"cargo hack --version", "Unit Tests", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  features:
+    steps:
+      - run: `+tc.run+`
+`)
+		assert.Equal(t, tc.expected, verdicts[tc.category], tc.run)
+	}
+}
+
 // buildifier defaults to -mode=fix and -lint=off (exits 0 on findings);
 // -mode=check, -mode=diff (-d) or -lint=warn fail the build unless -format=...
 // is passed, and -config may set mode/lint in a file.
@@ -540,6 +567,28 @@ jobs:
           `+run+`
 `)
 		assert.Equal(t, expected, verdicts["Secrets Detection"], run)
+	}
+}
+
+// c8 wraps the test command and exits with its code, so, like nyc, it is
+// graded by the workflow's triggers and the usual signals, not by a threshold.
+func TestC8GradesByTriggersLikeNyc(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"npx c8 mocha":  Enforcing,
+		"npx c8 report": Enforcing,
+		"npx c8 --check-coverage --lines 90 npm test": Enforcing,
+		"npx c8 mocha || true":                        Advisory,
+	} {
+		t.Run(run, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  coverage:
+    steps:
+      - run: `+run+`
+`)
+			assert.Equal(t, expected, verdicts["Coverage"])
+		})
 	}
 }
 
@@ -2249,6 +2298,24 @@ func TestToolFormsThatCannotFail(t *testing.T) {
 	assert.Equal(t, Enforcing, tools[0].Verdict)
 }
 
+// The psf/black action runs black --check --diff unless options replaces it.
+func TestBlackActionGradesAsTheCommandItRuns(t *testing.T) {
+	for _, tc := range []struct {
+		name, with string
+		want       Verdict
+	}{
+		{"default options", "", Enforcing},
+		{"options with check", "        with:\n          options: --check --verbose\n", Enforcing},
+		{"options without check", "        with:\n          options: --line-length 101\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml",
+				"on: pull_request\njobs:\n  format:\n    runs-on: x\n    steps:\n      - uses: psf/black@stable\n"+tc.with)
+			assert.Equal(t, tc.want, verdicts["Linter"])
+		})
+	}
+}
+
 // basedpyright and pyrefly check fail on errors with no flag to turn it off.
 func TestBasedpyrightAndPyreflyGradesEnforcing(t *testing.T) {
 	for run, expected := range map[string]Verdict{
@@ -2518,6 +2585,30 @@ func TestZigTestGradesCorrectly(t *testing.T) {
 		"zig test src/main.zig":                            Enforcing,
 		"zig build":                                        "",
 		"zig fmt --check .":                                "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
+// bazel test and bazel coverage exit non-zero when a test fails; --keep_going
+// doesn't change that. --nobuild stops before any test runs (#786).
+func TestBazelTestGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"bazel test //...":                            Enforcing,
+		"bazelisk test --config=ci ...":               Enforcing,
+		"bazel test --keep_going //...":               Enforcing,
+		"bazel coverage --combined_report=lcov //...": Enforcing,
+		"bazel test //... || true":                    Advisory,
+		"bazel build //...":                           "",
+		"bazel test --nobuild //...":                  "",
+		"bazel run //:buildifier.check":               "",
 	} {
 		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
 on: pull_request
@@ -2990,6 +3081,29 @@ jobs:
 	}
 }
 
+// renovate-config-validator exits 1 on any error or warning whatever its flags,
+// so the actions' strict input does not weaken it.
+func TestRenovateConfigValidatorGradesCorrectly(t *testing.T) {
+	for step, expected := range map[string]Verdict{
+		"uses: suzuki-shunsuke/github-action-renovate-config-validator@v2.4.1":                                             Enforcing,
+		"uses: suzuki-shunsuke/github-action-renovate-config-validator@v2.4.1\n        with:\n          strict: \"false\"": Enforcing,
+		"uses: rinchsan/renovate-config-validator@v0.2.1":                                                                  Enforcing,
+		"run: npx --yes --package renovate -- renovate-config-validator --strict":                                          Enforcing,
+		"run: npx --yes --package renovate renovate-config-validator --strict --no-global .github/renovate.json5":          Enforcing,
+		"run: npx --yes --package renovate -- renovate-config-validator || true":                                           Advisory,
+		"run: npx --yes --package renovate -- renovate-config-validator --version":                                         "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  renovate-config:
+    steps:
+      - `+step+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], step)
+	}
+}
+
 func TestGcovrGradesByTriggers(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"gcovr --root . --xml-pretty -o coverage.xml":         Enforcing,
@@ -3244,6 +3358,80 @@ jobs:
 			}
 			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
 			assert.Equal(t, tc.expected, verdicts["Unit Tests"])
+		})
+	}
+}
+
+// appstreamcli validate fails on errors and warnings; desktop-file-validate
+// exits 1 on errors.
+func TestDesktopMetadataValidatorsGradeEnforcing(t *testing.T) {
+	for _, run := range []string{
+		"appstreamcli validate --no-net assets/app.metainfo.xml",
+		"desktop-file-validate assets/app.desktop",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  metadata:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, Enforcing, verdicts["Linter"], run)
+	}
+}
+
+func TestAppstreamcliComposeIsNotALinter(t *testing.T) {
+	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  metadata:
+    steps:
+      - run: appstreamcli compose .
+`)
+	assert.NotContains(t, verdicts, "Linter")
+}
+
+func TestCodSpeedGradesCorrectly(t *testing.T) {
+	for name, tc := range map[string]struct {
+		step     string
+		expected Verdict
+	}{
+		"action is enforcing": {
+			step: `      - uses: CodSpeedHQ/action@v5
+        with:
+          mode: simulation
+          run: cargo codspeed run`,
+			expected: Enforcing,
+		},
+		"action with continue-on-error is advisory": {
+			step: `      - uses: CodSpeedHQ/action@v5
+        continue-on-error: true
+        with:
+          mode: simulation
+          run: cargo codspeed run`,
+			expected: Advisory,
+		},
+		"cli run is enforcing": {
+			step:     "      - run: codspeed run --mode simulation -- pytest tests/ --codspeed",
+			expected: Enforcing,
+		},
+		"cli run swallowed is advisory": {
+			step:     "      - run: codspeed run --mode simulation -- pytest tests/ --codspeed || true",
+			expected: Advisory,
+		},
+		"bare cargo codspeed run is not matched": {
+			step:     "      - run: cargo codspeed run",
+			expected: Verdict(""),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  bench:
+    steps:
+`+tc.step+"\n")
+			assert.Equal(t, tc.expected, verdicts["Performance Testing"])
 		})
 	}
 }

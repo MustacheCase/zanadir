@@ -622,6 +622,21 @@ func TestGithubParserReadsCheckRPackageActionArgs(t *testing.T) {
 	assert.Equal(t, []string{`R CMD check c("--no-manual", "--as-cran")`, `R CMD check c("--no-manual", "--no-tests")`, `R CMD check "--no-manual"`, "R CMD check "}, runs)
 }
 
+func TestGithubParserReadsBlackActionAsItsCommand(t *testing.T) {
+	artifact := parseOne(t, "on: pull_request\njobs:\n  format:\n    runs-on: x\n    steps:\n"+
+		"      - uses: psf/black@stable\n"+
+		"      - uses: psf/black@stable\n        with:\n          options: --check --verbose -l88\n          src: ./sgm ./scripts\n"+
+		"      - uses: psf/black@stable\n        with:\n          options: --line-length 101\n"+
+		"      - uses: psf/black@stable\n        with:\n          options: ''\n"+
+		"      - uses: psf/black@stable\n        with:\n          black_args: knowledge_storm --check\n          options: --line-length 101\n")
+	var runs []string
+	for _, job := range artifact.Jobs {
+		runs = append(runs, job.Run)
+	}
+	assert.Equal(t, []string{"black --check --diff .", "black --check --verbose -l88 ./sgm ./scripts", "black --line-length 101 .",
+		"black .", "black knowledge_storm --check"}, runs, "options replaces the default, and black_args replaces options and src")
+}
+
 func TestGithubParserReadsTrivyActionAsItsCommand(t *testing.T) {
 	artifact := parseOne(t, "on: pull_request\njobs:\n  scan:\n    runs-on: x\n    steps:\n      - uses: aquasecurity/trivy-action@v0.36.0\n      - uses: aquasecurity/trivy-action@v0.36.0\n        with:\n          scan-type: config\n          exit-code: '1'\n      - uses: aquasecurity/trivy-action@v0.36.0\n        with:\n          scan-type: fs\n          scanners: secret\n          format: sarif\n      - uses: aquasecurity/trivy-action@v0.36.0\n        with:\n          scan-type: ${{ matrix.scan-type }}\n      - uses: aquasecurity/trivy-action@v0.36.0\n        with:\n          scan-type: fs\n          trivy-config: ci/trivy.yaml\n")
 	var runs []string

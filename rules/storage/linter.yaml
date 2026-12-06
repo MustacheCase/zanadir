@@ -339,6 +339,32 @@ rules:
       unknownWhen: "(?:^|\\s)--config(?:[= ]|$)"
       configFiles: [".periphery.yml", ".periphery.yaml"]
 
+  # swift-format is Apple's, written with a hyphen or run as "swift format"
+  # from the toolchain. Like Periphery, the lint sub-command exits 0 on
+  # findings: every one is a warning and only errors fail it, so --strict (-s)
+  # is what makes it a check. The .swift-format file can't set the flag.
+  - id: "swift-format-rule"
+    name: "swift-format"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)\\bswift(?:-|\\s+)format\\s+lint(?:\\s|$)"
+    exitsZeroUnless:
+      runMatches: "(?:^|\\s)(?:--strict|-s)(?:\\s|$)"
+
+  # SwiftFormat is Nick Lockwood's, one word, and works the other way round:
+  # --lint already fails and --lenient stops it doing so. --strict makes an
+  # ordinary run, which rewrites the files, fail instead, so it is a check
+  # too. The Linux release binary is swiftformat_linux and the Docker image
+  # carries a tag, both with the same name.
+  - id: "swiftformat-rule"
+    name: "SwiftFormat"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])swiftformat(?:_linux)?(?::\\S+)?\\s(?:[^\\n]*\\s)?--(?:lint|strict)(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--lenient(?:\\s|$)"
+        verdict: "advisory"
+
   - id: "dart-analyze-rule"
     name: "dart analyze"
     applyOn: ["Job.Run"]

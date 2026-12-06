@@ -506,6 +506,28 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"poutine", "make poutine", "echo poutine recipe", "poutineries analyze", "boostsecurityio/poutines"},
 		},
 		{
+			// "plumber" is a common word and an R package; only the action by
+			// its full name or the analyze sub-command counts.
+			ruleID: "plumber-rule",
+			shouldMatch: []string{
+				"getplumber/plumber",
+				"plumber analyze",
+				"plumber analyze github.com/owner/repo",
+				"./bin/plumber analyze --min-points 90",
+				"plumber analyze --config .plumber.yaml --sarif plumber.sarif",
+			},
+			shouldNotMatch: []string{
+				"getplumber/plumber-agent",
+				"acme/plumber",
+				"plumber config validate",
+				"plumber explain ISSUE-411",
+				"plumber capabilities defaults",
+				`Rscript -e 'plumber::plumb(file="api.R")$run()'`,
+				`install.packages("plumber")`,
+				"echo plumber",
+			},
+		},
+		{
 			ruleID: "skillspector-rule",
 			shouldMatch: []string{
 				"skillspector scan .claude/skills --no-llm --format sarif --output skills.sarif",

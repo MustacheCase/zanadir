@@ -70,6 +70,21 @@ rules:
     exitsZeroUnless:
       runMatches: "(?:^|\\s)--(?:failOn|onlyAllow)(?:[= ]|$)"
 
+  # pip-licenses only lists licences unless --fail-on (-F) or --allow-only (-A)
+  # makes it fail. It takes any unique prefix of a long option (--fail,
+  # --allow) and short flags together (-sA); --warn-on (-W) only warns. Its
+  # image, ghcr.io/raimon49/pip-licenses, runs with a docker:// step's args.
+  # [tool.pip-licenses] in pyproject.toml can set the same options, but nearly
+  # every Python repository has a pyproject.toml, so it is not in configFiles.
+  - id: "pip-licenses-rule"
+    name: "pip-licenses"
+    applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
+    categories: ["License Compliance"]
+    regex: "(?i)(?:^|[\\s/])pip-licenses(?:[\\s@:]|$)|(?:^|[\\s/])(?:python[\\d.]*|py)(?:\\s+-\\S+)*\\s+-m\\s+piplicenses(?:\\s|$)"
+    exitsZeroUnless:
+      input: "args"
+      runMatches: "(?:^|\\s)(?:--fa(?:i(?:l(?:-(?:on?)?)?)?)?|--a(?:l(?:l(?:o(?:w(?:-(?:o(?:n(?:ly?)?)?)?)?)?)?)?)?|-[sluad]*[FA]\\S*)(?:[=\\s\\\"';&|)]|$)"
+
   # cargo deny check runs every check unless it is given some; licenses is
   # one of them. Its action runs check by default too.
   - id: "cargo-deny-licenses-rule"

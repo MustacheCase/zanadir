@@ -555,6 +555,49 @@ jobs:
 	}
 }
 
+// A { ... } group over several lines that re-raises is not a swallowed failure,
+// the same as the group written on one line (#814).
+func TestMultiLineGroupThatReraisesGradesEnforcing(t *testing.T) {
+	for name, run := range map[string]string{
+		"exit":     "black --check . || {\n            echo \"Run black to fix the formatting\"\n            exit 1\n          }",
+		"false":    "black --check . || {\n            echo \"Run black\"\n            false\n          }",
+		"return":   "black --check . || {\n            echo \"Run black\"\n            return 1\n          }",
+		"subshell": "black --check . || (\n            echo \"Run black\"\n            exit 1\n          )",
+		"one line": "black --check . || { echo \"Run black to fix the formatting\"; exit 1; }",
+	} {
+		t.Run(name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  fmt:
+    runs-on: x
+    steps:
+      - run: |
+          `+run+`
+`)
+			assert.Equal(t, Enforcing, verdicts["Linter"])
+		})
+	}
+	for name, run := range map[string]string{
+		"echo only":     "black --check . || {\n            echo \"Run black\"\n          }",
+		"exit outside":  "black --check . || {\n            echo \"Run black\"\n          }\n          exit 1",
+		"true in group": "black --check . || {\n            echo \"Run black\"\n            true\n          }",
+	} {
+		t.Run(name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  fmt:
+    runs-on: x
+    steps:
+      - run: |
+          `+run+`
+`)
+			assert.Equal(t, Advisory, verdicts["Linter"])
+		})
+	}
+}
+
 // A ; inside a quoted bash -c script does not end the outer command, so its
 // || true still weakens the tool the script runs (#679).
 func TestQuotedSemicolonKeepsTheOuterOr(t *testing.T) {

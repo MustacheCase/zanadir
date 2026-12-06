@@ -68,6 +68,8 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"unit-test-command-rule", "./mill __.test", "mill"},
 		{"unit-test-command-rule", "scala-cli test .", "scala-cli test"},
 		{"unit-test-command-rule", "zig build test", "zig"},
+		{"unit-test-command-rule", "uvx nox -s tests", "nox"},
+		{"unit-test-command-rule", "nox", "nox"},
 		{"unit-test-command-rule", "zig test src/main.zig", "zig"},
 		{"unit-test-command-rule", "xcodebuild -scheme App test", "xcodebuild"},
 		{"unit-test-command-rule", "bundle exec rake test", "rake"},

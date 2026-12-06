@@ -2647,6 +2647,35 @@ jobs:
 	}
 }
 
+// nox and hatch test run Python tests and exit non-zero when a test
+// fails; nox counts a named session only when its name says tests, and
+// its --list forms and hatch test --show run nothing (#816).
+func TestNoxHatchTestGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"nox":                             Enforcing,
+		"uvx nox -s tests -p 3.12":        Enforcing,
+		"pipx run nox -s lint tests":      Enforcing,
+		"hatch test --cover":              Enforcing,
+		"hatch test -v -- -s":             Enforcing,
+		"nox -s tests || true":            Advisory,
+		"hatch test || true":              Advisory,
+		"nox -s lint":                     "",
+		"uvx nox -s docs":                 "",
+		"nox -s tests --list":             "",
+		"hatch test --show --python 3.12": "",
+		"hatch run test:cov":              "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
 func TestRakeRailsTestGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"bundle exec rake test":                      Enforcing,

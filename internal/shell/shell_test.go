@@ -407,6 +407,8 @@ func TestInvoked(t *testing.T) {
 		"docker build -t ghcr.io/aquasecurity/trivy:dev .":        "docker build -t .",
 		`bash -c "gitleaks detect --no-git"`:                      `bash -c "gitleaks detect --no-git"`,
 		`julia --project -e 'using Pkg; Pkg.test()'`:              `julia --project -e 'using Pkg; Pkg.test()'`,
+		`Rscript -e 'lintr::lint_package()'`:                      `Rscript -e 'lintr::lint_package()'`,
+		`R -q -e "testthat::test_local()"`:                        `R -q -e "testthat::test_local()"`,
 		"docker run --rm -v \"$PWD:/src\" aquasec/trivy fs /src":  "docker run --rm -v aquasec/trivy fs /src",
 		"python -m pyright src/requests/":                         "python -m pyright src/requests/",
 		"npx eslint .":                                            "npx eslint .",

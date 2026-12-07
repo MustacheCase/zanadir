@@ -88,6 +88,28 @@ rules:
       - input: "error-on"
         equals: "'never'"
         verdict: "advisory"
+  # testthat's test_local(), test_dir(), test_package() and test_check() default
+  # to stop_on_failure = TRUE, raising an uncaught error (exit 1) when a test
+  # fails unless stop_on_failure = FALSE (or F) is passed.
+  - id: "testthat-rule"
+    name: "testthat"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "\\btestthat::test_(?:local|dir|package|check)\\("
+    weakenedWhen:
+      - runMatches: "\\bstop_on_failure\\s*=\\s*(?:FALSE|F)\\b"
+        verdict: "advisory"
+  # devtools::test() calls testthat::test_local() with stop_on_failure = FALSE,
+  # so it passes on test failures unless stop_on_failure = TRUE (or T) is set,
+  # or the script exits itself via stop(), quit() or q().
+  - id: "devtools-test-rule"
+    name: "devtools::test"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "\\bdevtools::test\\("
+    exitsZeroUnless:
+      runMatches: "\\bstop_on_failure\\s*=\\s*(?:TRUE|T)\\b"
+      unknownWhen: "\\b(?:stop|quit|q)\\("
   - id: "julia-test-rule"
     name: "Pkg.test"
     applyOn: ["Job.Package", "Job.Run"]

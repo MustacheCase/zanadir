@@ -91,17 +91,20 @@ type stepDef struct {
 }
 
 // stepRun returns step.Run as a shell command string. When shell: invokes Julia
-// directly (`shell: julia --color=yes {0}`), the body is wrapped in `julia -e '...'`
-// so multi-line Julia code stays one command rather than splitting as shell.
+// or Rscript directly (`shell: julia --color=yes {0}`, `shell: Rscript {0}`),
+// the body is wrapped in `<tool> -e '...'` so multi-line code stays one command
+// rather than splitting as shell.
 func stepRun(step stepDef) string {
 	if step.Run == "" {
 		return ""
 	}
 	fields := strings.Fields(step.Shell)
 	if len(fields) > 0 {
-		base := filepath.Base(fields[0])
-		if base == "julia" || base == "julia.exe" {
+		switch filepath.Base(fields[0]) {
+		case "julia", "julia.exe":
 			return "julia -e '" + strings.ReplaceAll(step.Run, "'", `'\''`) + "'"
+		case "Rscript", "Rscript.exe":
+			return "Rscript -e '" + strings.ReplaceAll(step.Run, "'", `'\''`) + "'"
 		}
 	}
 	return step.Run

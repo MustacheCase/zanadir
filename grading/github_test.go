@@ -2647,6 +2647,40 @@ jobs:
 	}
 }
 
+// cabal, stack, dune, gleam, busted and luarocks exit non-zero when a test
+// fails. The --dry-run, --no-run-tests, --list and --prepare forms only plan,
+// build or list (#815).
+func TestHaskellOcamlGleamLuaTestGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"cabal test all": Enforcing,
+		"$CABAL v2-test $ARG_COMPILER $ARG_TESTS $ARG_BENCH all --test-show-details=direct": Enforcing,
+		"stack test --system-ghc":           Enforcing,
+		"stack build --test":                Enforcing,
+		"opam exec -- dune runtest":         Enforcing,
+		"dune build @runtest":               Enforcing,
+		"gleam test --target erlang":        Enforcing,
+		"busted -o utfTerminal":             Enforcing,
+		"luarocks test --local":             Enforcing,
+		"cabal test all || true":            Advisory,
+		"stack build --test --no-run-tests": "",
+		"stack test --only-dependencies":    "",
+		"cabal build all":                   "",
+		"dune build @fmt":                   "",
+		"busted --list":                     "",
+		"luarocks test --prepare":           "",
+		"luarocks install busted":           "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
 func TestRakeRailsTestGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"bundle exec rake test":                      Enforcing,

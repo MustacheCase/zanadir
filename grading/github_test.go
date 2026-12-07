@@ -1626,6 +1626,53 @@ jobs:
 	}
 }
 
+// swift-format prints lint findings as warnings and exits 0, so only --strict
+// makes the step fail. It is also run as "swift format" from the toolchain.
+func TestSwiftFormatExitsZeroUnlessStrict(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"swift-format lint --strict -r Sources":   Enforcing,
+		"xcrun swift-format lint -s -p -r .":      Enforcing,
+		"swift format lint --strict -r .":         Enforcing,
+		"swift-format lint --recursive .":         Advisory,
+		"swift format lint -r .":                  Advisory,
+		"swift-format lint --strict -r . || true": Advisory,
+		"swift-format format --in-place -r .":     "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+// SwiftFormat is the other tool: --lint fails on its own and --lenient is what
+// stops it, while --strict makes an ordinary rewriting run fail as well.
+func TestSwiftFormatLintAndLenient(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"swiftformat --lint .":          Enforcing,
+		"mint run swiftformat --lint .": Enforcing,
+		"swiftformat . --strict":        Enforcing,
+		`swift run swiftformat --lint . || (echo "run swiftformat ."; exit 1)`: Enforcing,
+		"swiftformat --lint --lenient .":                                       Advisory,
+		"swiftformat --lint . || true":                                         Advisory,
+		"swiftformat .":                                                        "",
+		"swiftformat --dryrun .":                                               "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 func TestStyLuaActionArgs(t *testing.T) {
 	tests := []struct {
 		name     string

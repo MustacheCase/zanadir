@@ -3172,6 +3172,97 @@ jobs:
 	}
 }
 
+// nixfmt and alejandra fail only with --check (-c), treefmt only with --ci or
+// --fail-on-change, and statix only with its check sub-command.
+func TestNixLintersGradeEnforcing(t *testing.T) {
+	for _, run := range []string{
+		"nixfmt --check flake.nix",
+		"nix run nixpkgs#alejandra -- --check .",
+		"nix shell nixpkgs#alejandra -c alejandra -c .",
+		"nix run nixpkgs#nixfmt-tree -- --ci",
+		"treefmt --fail-on-change",
+		"statix check",
+		"nix run nixpkgs#statix -- check .",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, Enforcing, verdicts["Linter"], run)
+	}
+}
+
+// Without their check flags the Nix formatters rewrite the files and exit 0,
+// and nix flake check and nix fmt run whatever flake.nix defines.
+func TestNixFormattersWithoutCheckAreNotALinter(t *testing.T) {
+	for _, run := range []string{
+		"nixfmt flake.nix",
+		"nix shell nixpkgs#alejandra -c alejandra .",
+		"treefmt",
+		"statix fix",
+		"nix flake check",
+		"nix fmt -- --ci",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.NotContains(t, verdicts, "Linter", run)
+	}
+}
+
+// deadnix exits 0 on findings unless --fail (-f) is given.
+func TestDeadnixExitsZeroUnlessFail(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"deadnix --fail":                     Enforcing,
+		"nix run nixpkgs#deadnix -- -f":      Enforcing,
+		"nix develop .#ci --command deadnix": Advisory,
+		"deadnix --edit":                     Advisory,
+		"deadnix --fail || true":             Advisory,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+// astro/deadnix-action passes its flags input, which defaults to --edit.
+func TestDeadnixActionFlags(t *testing.T) {
+	tests := []struct {
+		name     string
+		options  string
+		expected Verdict
+	}{
+		{"no inputs", "", Advisory},
+		{"fail", "        with:\n          flags: --fail\n", Enforcing},
+		{"list only", "        with:\n          flags: \"-l\"\n", Advisory},
+		{"expression", "        with:\n          flags: ${{ inputs.flags }}\n", Unknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - uses: astro/deadnix-action@main
+`+tt.options)
+			assert.Equal(t, tt.expected, verdicts["Linter"])
+		})
+	}
+}
+
 func TestTerraformDocsActionFailOnDiff(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

@@ -1850,6 +1850,24 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "statix-rule",
+			shouldMatch: []string{
+				"statix check", "statix check .", "statix check --ignore ci/ios/test-router", "statix check -o json .", "nix run nixpkgs#statix -- check", "nix run nixpkgs#statix -- check .", "nix run nixpkgs#statix check", "nix run --no-update-lock-file --inputs-from . nixpkgs#statix -- check .", "nix shell nixpkgs#statix --command statix check --ignore ci/ios/test-router", "nix develop .#ci --command statix check",
+			},
+			shouldNotMatch: []string{
+				"statix fix", "statix fix --dry-run .", "statix single flake.nix", "statix explain W04", "statix list", "statix checks", "nix profile install nixpkgs#statix", "nix flake check",
+			},
+		},
+		{
+			ruleID: "deadnix-rule",
+			shouldMatch: []string{
+				"deadnix --fail", "deadnix -f .", "deadnix", "deadnix --edit", "nix run nixpkgs#deadnix -- --fail", "nix run nixpkgs#deadnix -- -f", "nix run nixpkgs#deadnix -- --fail --no-lambda-arg .", "nix shell nixpkgs#deadnix --command deadnix --fail --exclude ci/ios/test-router", "nix develop .#ci --command deadnix", "nix run github:astro/deadnix -- --edit --no-lambda-pattern-names --exclude materialized", "astro/deadnix-action",
+			},
+			shouldNotMatch: []string{
+				"astro/deadnix-action-fork", "acme/deadnix-action", "deadnix-hook", "./scripts/deadnix.sh", "nix flake check",
+			},
+		},
+		{
 			ruleID: "stylua-rule",
 			shouldMatch: []string{
 				"stylua --check .",
@@ -2790,6 +2808,7 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"zig fmt --check --ast-check src", "zig fmt --exclude zig-pkg --check .", "zig fmt src build.zig --check",
 				"/opt/zig/zig fmt --check src", "zig fmt --check --stdin", "zig fmt --ast-check --check src", "Zig Fmt --check .",
 				"dprint/check", "DoozyX/clang-format-lint-action",
+				"nixfmt --check flake.nix", "nixfmt -c flake.nix", `nixfmt --check "$file"`, "nixfmt --width=80 --check src", "xargs -0 -r nix run --no-update-lock-file --inputs-from . nixpkgs#nixfmt -- --width=80 --check", "nix run nixpkgs#nixfmt-rfc-style -- --check .", "nix develop -c nixfmt --check flake.nix", "find . -name '*.nix' -exec nixfmt --check {} +", "alejandra --check .", "alejandra --check **/*.nix", "alejandra -c .", "nix run nixpkgs#alejandra -- --check .", "nix run nixpkgs#alejandra -- --check . --exclude npins", "nix run nixpkgs#alejandra -- -c default.nix flake flake.nix", "nix develop .#ci --command alejandra --check .", "nix shell nixpkgs#alejandra -c alejandra -c .", "treefmt --ci", "treefmt --fail-on-change", "treefmt --fail-on-change=true --no-cache", "nix shell nixpkgs#nixfmt-tree --command treefmt --ci", "nix run nixpkgs#nixfmt-tree -- --ci", "nix run .#treefmt -- --fail-on-change", "nix develop -c treefmt --ci",
 			},
 			shouldNotMatch: []string{
 				"cargo fmt --all", "cargo fmt", "rustup component add rustfmt", "prettier --write .", "black .", "isort .",
@@ -2798,6 +2817,7 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"gofmt -l .", "ruff check --select black", "echo blacklist --check", "dprint/check-extra",
 				"zig fmt .", "zig fmt src build.zig", "zig fmt --ast-check src", "zig fmt --stdin", "zig build fmt", "zig build test",
 				"zig build -Dcheck=true test", "zig ast-check src/main.zig", "zig fmt --checked src", "zig build fmt --check",
+				"nixfmt flake.nix", "nixfmt .", "nixfmt --verify flake.nix", "nixfmt --strict flake.nix", "nixfmt --checked .", "nix shell nixpkgs#nixfmt -c nixfmt flake.nix", "nix shell nixpkgs#nixfmt-rfc-style -c nixfmt .", "nix profile install nixpkgs#nixfmt-rfc-style", "alejandra .", "alejandra --quiet .", "alejandra --exclude ./check .", "nix run nixpkgs#alejandra -- .", "nix shell nixpkgs#alejandra -c alejandra .", "nix shell nixpkgs#alejandra --command alejandra -q .", "treefmt", "treefmt --no-cache", "treefmt --fail-on-change=false", "treefmt --ci=false", "nix run nixpkgs#nixfmt-tree", "nix fmt", "nix fmt -- --ci", "nix fmt -- --check", "nix flake check", "nix build .#checks.x86_64-linux.treefmt", "nixpkgs-fmt --check .",
 			},
 		},
 		{

@@ -359,6 +359,30 @@ rules:
       unknownWhen: "(?:^|\\s)--config(?:[= ]|$)"
       configFiles: [".periphery.yml", ".periphery.yaml"]
 
+  # statix lints Nix code for anti-patterns. Its check sub-command exits 1 on
+  # any finding, whatever the output format; fix, single, explain, list and
+  # dump check nothing. It is often run through Nix (nix run nixpkgs#statix --
+  # check), and nix run passes words after the flake reference without --
+  # too, so the program may follow # and -- is optional.
+  - id: "statix-rule"
+    name: "statix"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/#])statix\\s+(?:--\\s+)?check(?:\\s|$)"
+
+  # deadnix finds unused Nix code. It prints what it found and exits 0 unless
+  # --fail (-f, which can be combined as -lf) is given; --edit removes the
+  # code. astro/deadnix-action passes its flags input, which defaults to
+  # --edit, so the action is a check only when flags has --fail.
+  - id: "deadnix-rule"
+    name: "deadnix"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/#])deadnix(?:\\s|$)|^astro/deadnix-action$"
+    exitsZeroUnless:
+      input: "flags"
+      runMatches: "(?:^|\\s)(?:--fail|-[A-Za-z_]*f[A-Za-z_]*)(?:\\s|$)"
+
   # swift-format is Apple's, written with a hyphen or run as "swift format"
   # from the toolchain. Like Periphery, the lint sub-command exits 0 on
   # findings: every one is a warning and only errors fail it, so --strict (-s)
@@ -729,7 +753,7 @@ rules:
   - id: "formatter-check-rule"
     applyOn: ["Job.Package", "Job.Run"]
     categories: ["Linter"]
-    regex: "(?i)\\b(?P<name>cargo\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>rustfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>prettier)(?:@\\S+)?\\s(?:[^\\n]*\\s)?(?:--check|-c|--list-different|-l)(?:\\s|$)|\\b(?P<name>black)\\s(?:[^\\n]*\\s)?--check(?:\\s|$)|\\b(?P<name>isort)\\s(?:[^\\n]*\\s)?(?:--check-only|--check|-c)(?:\\s|$)|\\b(?P<name>dotnet\\s+format)\\b[^\\n]*\\s--verify-no-changes\\b|\\b(?P<name>dart\\s+format)\\b[^\\n]*\\s--set-exit-if-changed\\b|\\b(?P<name>(?:terraform|tofu)\\s+fmt)\\b[^\\n]*\\s-check\\b|\\b(?P<name>shfmt)\\s(?:[^\\n]*\\s)?(?:-d|--diff)(?:\\s|$)|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*(?:--dry-run|-n)\\s[^\\n]*--Werror\\b|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*--Werror\\s[^\\n]*(?:--dry-run|-n)(?:\\s|$)|\\b(?P<name>spotless)(?::check|Check)\\b|\\b(?P<name>dprint)\\s+check\\b|\\b(?P<name>oxfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>mix\\s+format)\\b[^\\n]*\\s--check-formatted\\b|\\b(?P<name>deno\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>zig\\s+fmt)\\b[^\\n]*\\s--check\\b|^(?P<name>dprint)/check$|^DoozyX/(?P<name>clang-format)-lint-action$"
+    regex: "(?i)\\b(?P<name>cargo\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>rustfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>prettier)(?:@\\S+)?\\s(?:[^\\n]*\\s)?(?:--check|-c|--list-different|-l)(?:\\s|$)|\\b(?P<name>black)\\s(?:[^\\n]*\\s)?--check(?:\\s|$)|\\b(?P<name>isort)\\s(?:[^\\n]*\\s)?(?:--check-only|--check|-c)(?:\\s|$)|\\b(?P<name>dotnet\\s+format)\\b[^\\n]*\\s--verify-no-changes\\b|\\b(?P<name>dart\\s+format)\\b[^\\n]*\\s--set-exit-if-changed\\b|\\b(?P<name>(?:terraform|tofu)\\s+fmt)\\b[^\\n]*\\s-check\\b|\\b(?P<name>shfmt)\\s(?:[^\\n]*\\s)?(?:-d|--diff)(?:\\s|$)|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*(?:--dry-run|-n)\\s[^\\n]*--Werror\\b|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*--Werror\\s[^\\n]*(?:--dry-run|-n)(?:\\s|$)|\\b(?P<name>spotless)(?::check|Check)\\b|\\b(?P<name>dprint)\\s+check\\b|\\b(?P<name>oxfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>mix\\s+format)\\b[^\\n]*\\s--check-formatted\\b|\\b(?P<name>deno\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>zig\\s+fmt)\\b[^\\n]*\\s--check\\b|^(?P<name>dprint)/check$|^DoozyX/(?P<name>clang-format)-lint-action$|(?:(?:^|[\\s/])(?P<name>nixfmt)|#(?P<name>nixfmt)(?:-rfc-style)?\\s+--)\\s(?:[^\\n]*\\s)?(?:--check|-c)(?:\\s|$)|(?:(?:^|[\\s/])(?P<name>alejandra)|#(?P<name>alejandra)\\s+--)\\s(?:[^\\n]*\\s)?(?:--check|-c)(?:\\s|$)|(?:(?:^|[\\s/])(?P<name>treefmt)|#(?P<name>treefmt|nixfmt-tree)\\s+--)\\s(?:[^\\n]*\\s)?(?:--ci|--fail-on-change)(?:=true)?(?:\\s|$)"
 
   # StyLua formats Lua and Luau. Plain stylua rewrites the files and exits 0;
   # only --check (-c) fails when a file needs formatting. The action runs

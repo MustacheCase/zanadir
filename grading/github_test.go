@@ -2775,6 +2775,57 @@ jobs:
 	}
 }
 
+// PHP-CS-Fixer fails only in check mode: the check command or fix --dry-run.
+// Plain fix rewrites the files and exits 0, so it is not a linter step.
+func TestPhpCsFixerGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"vendor/bin/php-cs-fixer fix --dry-run --diff": Enforcing,
+		"vendor/bin/php-cs-fixer check --diff":         Enforcing,
+		"vendor/bin/php-cs-fixer check --diff || true": Advisory,
+		"vendor/bin/php-cs-fixer fix":                  "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+// The PHP-CS-Fixer Docker actions read the command from args.
+func TestPhpCsFixerActionArgsInputGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		image    string
+		input    string
+		expected Verdict
+	}{
+		{name: "community image with dry-run is enforcing", image: "docker://oskarstark/php-cs-fixer-ga", input: "args: --diff --dry-run", expected: Enforcing},
+		{name: "community image without args is advisory", image: "docker://oskarstark/php-cs-fixer-ga", expected: Advisory},
+		{name: "community image rewriting is advisory", image: "docker://oskarstark/php-cs-fixer-ga", input: "args: --config=.php-cs-fixer.dist.php", expected: Advisory},
+		{name: "community image with expression is unknown", image: "docker://oskarstark/php-cs-fixer-ga", input: "args: ${{ env.CS_ARGS }}", expected: Unknown},
+		{name: "official image check is enforcing", image: "docker://ghcr.io/php-cs-fixer/php-cs-fixer:3-php8.3", input: "args: check", expected: Enforcing},
+		{name: "official image fix is advisory", image: "docker://ghcr.io/php-cs-fixer/php-cs-fixer:3-php8.3", input: "args: fix", expected: Advisory},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  format:
+    steps:
+      - uses: ` + tc.image + `
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Linter"])
+		})
+	}
+}
+
 // typos exits 2 when it finds a typo; -w / --write-changes fixes every typo
 // that has a single correction and only fails on the rest, so it is a fixer,
 // not a check.

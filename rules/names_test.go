@@ -105,6 +105,8 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"formatter-check-rule", "terraform fmt -check -recursive", "terraform fmt"},
 		{"formatter-check-rule", "./gradlew spotlessCheck", "spotless"},
 		{"formatter-check-rule", "dprint/check", "dprint"},
+		{"php-cs-fixer-check-rule", "vendor/bin/php-cs-fixer fix --dry-run --diff", "PHP-CS-Fixer"},
+		{"php-cs-fixer-action-rule", "docker://oskarstark/php-cs-fixer-ga", "PHP-CS-Fixer"},
 		{"formatter-check-rule", "nix develop -c zig fmt --check .", "zig fmt"},
 		{"formatter-check-rule", "nix run nixpkgs#nixfmt-rfc-style -- --check .", "nixfmt"},
 		{"formatter-check-rule", "nix run nixpkgs#alejandra -- --check .", "alejandra"},

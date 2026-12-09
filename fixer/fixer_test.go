@@ -767,3 +767,10 @@ func TestSnippetForOneCatalogueCategory(t *testing.T) {
 	assert.Nil(t, service.Snippet("No Such Category", parser.GitHub, t.TempDir(), nil))
 	assert.Nil(t, service.Snippet("SCA", "no-such-platform", t.TempDir(), nil))
 }
+
+func TestRenderRepairsEscapesRepositoryText(t *testing.T) {
+	var buf bytes.Buffer
+	assert.NoError(t, RenderRepairs(&buf, []Repair{{Category: "SCA", Verdict: "partial", Location: "ci\x1b[2J.yml",
+		Reason: "x installs a\n::error::forged"}}))
+	assert.Equal(t, "Covered, but cannot fully fail the build:\n  SCA (partial, ci\\u001b[2J.yml): x installs a\\u000a::error::forged; no one-line repair.\n", buf.String())
+}

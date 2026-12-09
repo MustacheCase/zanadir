@@ -9,6 +9,7 @@ import (
 	"github.com/MustacheCase/zanadir/grading"
 	"github.com/MustacheCase/zanadir/internal/sarif"
 	"github.com/MustacheCase/zanadir/suggester"
+	"github.com/MustacheCase/zanadir/utils"
 )
 
 const (
@@ -136,7 +137,7 @@ func weakenedMessage(w Weakness) string {
 	case grading.NotRequired:
 		return fmt.Sprintf("%s tooling is present but %s: %s, so a failing run does not block a pull request.", w.Category, w.Verdict, w.Reason)
 	default:
-		return fmt.Sprintf("%s tooling is present but %s: %s.", w.Category, w.Verdict, w.Reason)
+		return fmt.Sprintf("%s tooling is present but %s: %s.", w.Category, w.Verdict, utils.Printable(w.Reason))
 	}
 }
 

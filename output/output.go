@@ -303,7 +303,7 @@ func renderWeakened(w io.Writer, weaknesses []Weakness, colour bool) error {
 		if weakness.Location != "" {
 			where = " (" + utils.Printable(weakness.Location) + ")"
 		}
-		if _, err := fmt.Fprintf(w, "  %s is %s%s%s\n", weakness.Category, weakness.Verdict, where, weakness.because()); err != nil {
+		if _, err := fmt.Fprintf(w, "  %s is %s%s%s\n", weakness.Category, weakness.Verdict, where, utils.Printable(weakness.because())); err != nil {
 			return err
 		}
 	}
@@ -315,11 +315,11 @@ func renderGate(w io.Writer, merge *Gate, colour bool) error {
 		return nil
 	}
 	title, lines := gateLines(merge)
-	if _, err := fmt.Fprintf(w, "\n%s\n", paint(colour, ansiBold, title)); err != nil {
+	if _, err := fmt.Fprintf(w, "\n%s\n", paint(colour, ansiBold, utils.Printable(title))); err != nil {
 		return err
 	}
 	for _, line := range lines {
-		if _, err := fmt.Fprintf(w, "  %s\n", line); err != nil {
+		if _, err := fmt.Fprintf(w, "  %s\n", utils.Printable(line)); err != nil {
 			return err
 		}
 	}

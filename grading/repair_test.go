@@ -252,3 +252,24 @@ func apply(t *testing.T, job *models.Job, repair string) *models.Job {
 	}
 	return &fixed
 }
+
+// A repair repeats an input's value or a check's name from the repository,
+// so only so much of it.
+func TestRepairsBoundWhatTheyRepeat(t *testing.T) {
+	action := &rules.Rule{
+		ID: "acme-action-rule", ApplyOn: []string{rules.FieldJobPackage}, Regex: regexp.MustCompile(`^acme/action$`),
+		ExitsZero: &rules.ExitsZeroUnless{Input: "args", RunMatches: regexp.MustCompile(`--fail\b`), FailWith: "--fail"},
+	}
+	f := finding([]models.Trigger{{Event: "pull_request"}}, &models.Job{Package: "acme/action", With: map[string]string{"args": strings.Repeat("-v ", 1000)}})
+	f.Rule = action
+	if _, repair := grade(f); len(repair) > 200 || !strings.Contains(repair, "…") {
+		t.Errorf("repair = %q", repair)
+	}
+
+	long := strings.Repeat("c", 1000)
+	job := finding([]models.Trigger{{Event: "pull_request"}}, &models.Job{Name: long, Check: long})
+	got := ByCategory([]*matcher.Finding{job}, &Merge{Required: func(*models.Job) bool { return false }})[job.Category]
+	if len(got.Repair) > 250 || !strings.Contains(got.Repair, "…") {
+		t.Errorf("repair = %q", got.Repair)
+	}
+}

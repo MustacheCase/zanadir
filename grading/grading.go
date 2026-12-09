@@ -15,6 +15,7 @@ import (
 	"github.com/MustacheCase/zanadir/matcher"
 	"github.com/MustacheCase/zanadir/models"
 	"github.com/MustacheCase/zanadir/rules"
+	"github.com/MustacheCase/zanadir/utils"
 	"github.com/MustacheCase/zanadir/wrapper"
 )
 
@@ -426,11 +427,13 @@ func flagRepair(job *models.Job, tool, failWith, weakening string) string {
 	return fmt.Sprintf("add `%s` to the %s command", failWith, tool)
 }
 
+const maxQuoted = 100
+
 // inputRepair sets an action input that turns failing on, or adds the flag to
 // an input that passes the tool its arguments.
 func inputRepair(input, value, failWith string) string {
 	if strings.HasPrefix(failWith, "-") && value != "" {
-		failWith = value + " " + failWith
+		failWith = utils.Truncate(value, maxQuoted) + " " + failWith
 	}
 	return fmt.Sprintf("set `%s: %s` on the step", input, failWith)
 }
@@ -652,7 +655,7 @@ func gated(a Assessment, finding *matcher.Finding, merge *Merge) Assessment {
 		if job.UnnamedCheck() {
 			unclear = true
 		} else {
-			checked = cmp.Or(checked, job.Check)
+			checked = cmp.Or(checked, utils.Truncate(job.Check, maxQuoted))
 		}
 	}
 	switch {

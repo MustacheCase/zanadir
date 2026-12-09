@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/MustacheCase/zanadir/config"
+	"github.com/MustacheCase/zanadir/gate"
 	"github.com/MustacheCase/zanadir/handler"
 	"github.com/MustacheCase/zanadir/mcpserver"
 	"github.com/MustacheCase/zanadir/models"
@@ -132,6 +133,16 @@ func run(build func(*cobra.Command) (*config.Config, error), do func(*config.Con
 				mu.Unlock()
 			}
 		}
+		if err == nil && cfg.Compare != "" {
+			var remove func()
+			cfg.CompareDir, remove, err = fetchBase(ctx, cfg)
+			if err == nil {
+				mu.Lock()
+				head := cleanup
+				cleanup = func() { head(); remove() }
+				mu.Unlock()
+			}
+		}
 		close(fetched)
 		if interrupted() {
 			return
@@ -161,6 +172,27 @@ func run(build func(*cobra.Command) (*config.Config, error), do func(*config.Con
 // unset optional input to the container as "".
 func noArgs(cmd *cobra.Command, args []string) error {
 	return cobra.NoArgs(cmd, slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "" }))
+}
+
+// fetchBase downloads the ref --compare names, of the repository --repo
+// names or the checkout's GitHub origin.
+func fetchBase(ctx context.Context, cfg *config.Config) (string, func(), error) {
+	var repo remote.Repository
+	if cfg.Repo != nil {
+		repo = *cfg.Repo
+	} else {
+		origin, err := gate.Origin(cfg.Dir)
+		if err != nil {
+			return "", nil, fmt.Errorf("--compare reads the base from GitHub, and %s has no GitHub origin (%w); check the base out and use --compare-dir", cfg.Dir, err)
+		}
+		repo = origin
+	}
+	repo.Ref = cfg.Compare
+	dir, remove, err := fetchRepository(ctx, repo, remote.Token(), remote.Options{})
+	if err != nil {
+		return "", nil, fmt.Errorf("fetching the base %s: %w", cfg.Compare, err)
+	}
+	return dir, remove, nil
 }
 
 func signalNumber(sig os.Signal) int {
@@ -196,6 +228,8 @@ func NewApp() *cobra.Command {
 	scanCmd.Flags().StringP("output", "o", "table", "Output format of the tool (table, json, sarif, markdown) (optional)")
 	scanCmd.Flags().String("output-file", "", "Write the report to this file instead of stdout (optional)")
 	scanCmd.Flags().String("badge", "", "Write a shields.io endpoint badge of the coverage score to this path (optional)")
+	scanCmd.Flags().String("compare", "", "Report only what got worse than this ref of the repository on GitHub, such as a pull request's base, and fail on that alone; uses GITHUB_TOKEN if set (optional)")
+	scanCmd.Flags().String("compare-dir", "", "As --compare, against a checkout of the base in this directory (optional)")
 
 	addSharedFlags(fixCmd)
 	fixCmd.Flags().Bool("write", false, "Generate .github/workflows/zanadir-suggested.yml instead of printing (optional)")

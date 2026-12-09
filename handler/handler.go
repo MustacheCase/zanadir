@@ -402,6 +402,9 @@ func (h *Handler) Execute(cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
+	if cfg.CompareDir != "" {
+		return h.compare(cfg, result, debugf)
+	}
 	suggestions := result.suggestions
 
 	coverage := score.Of(result.skipped, len(suggestions))
@@ -461,6 +464,78 @@ func (h *Handler) Execute(cfg *config.Config) error {
 
 	debugf("Scan completed successfully")
 	return nil
+}
+
+// compare reports what the scanned change made worse than its base, and
+// fails on that alone.
+func (h *Handler) compare(cfg *config.Config, head *scanResult, debugf debugFunc) error {
+	baseCfg := *cfg
+	baseCfg.Dir, baseCfg.Out = cfg.CompareDir, nil
+	if cfg.RequiredChecks && cfg.Repo == nil {
+		if repo, err := gate.Origin(cfg.Dir); err == nil {
+			baseCfg.Repo = &repo
+		}
+	}
+	debugf("Comparing with %s", cfg.CompareDir)
+	base, err := h.analyse(&baseCfg, debugf, nil)
+	if err != nil {
+		return fmt.Errorf("scanning the base: %w", err)
+	}
+	found := regressions(base, head)
+	err = h.OutputService.Response(output.Report{
+		Format:   cfg.Output,
+		DestPath: cfg.OutputFile,
+		Writer:   cfg.Out,
+		Compare:  &output.Comparison{Base: cmp.Or(cfg.Compare, cfg.CompareDir), Regressions: found},
+	})
+	if err != nil || len(found) == 0 {
+		return err
+	}
+	categories := make([]string, 0, len(found))
+	for _, r := range found {
+		categories = append(categories, r.Category)
+	}
+	return models.NewEnforceError(fmt.Sprintf("CI got worse than %s in %s", cmp.Or(cfg.Compare, cfg.CompareDir), strings.Join(categories, ", ")))
+}
+
+// regressions lists the categories head protects less than base: one that
+// lost every tool, or whose verdict fell. Unknown is no evidence either way,
+// and a category head excludes or has nothing for is not lost.
+func regressions(base, head *scanResult) []output.Regression {
+	headCoverage := make(map[string]output.Coverage, len(head.covered))
+	for _, c := range head.covered {
+		headCoverage[c.Category] = c
+	}
+	var found []output.Regression
+	for _, was := range base.covered {
+		if slices.Contains(head.skipped, was.Category) {
+			continue
+		}
+		now, covered := headCoverage[was.Category]
+		if !covered {
+			found = append(found, output.Regression{Category: was.Category, Was: was.Verdict, Now: output.NotCovered, Removed: toolNames(was.Tools)})
+			continue
+		}
+		before, after := grading.Verdict(was.Verdict), grading.Verdict(now.Verdict)
+		if before == grading.Unknown || after == grading.Unknown || !grading.Worse(after, before) {
+			continue
+		}
+		regression := output.Regression{Category: was.Category, Was: was.Verdict, Now: now.Verdict}
+		if i := slices.IndexFunc(head.weaknesses, func(w output.Weakness) bool { return w.Category == was.Category }); i >= 0 {
+			w := head.weaknesses[i]
+			regression.Location, regression.Reason, regression.Repair = w.Location, w.Reason, w.Repair
+		}
+		found = append(found, regression)
+	}
+	return found
+}
+
+func toolNames(tools []output.Tool) []string {
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		names = append(names, tool.Name)
+	}
+	return names
 }
 
 // enforcement is what should fail the scan. The two are kept apart because a

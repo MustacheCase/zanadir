@@ -2,10 +2,12 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"syscall"
 	"testing"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/MustacheCase/zanadir/rules"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewApp(t *testing.T) {
@@ -309,4 +312,46 @@ func TestSkillsCommandIsRegistered(t *testing.T) {
 	assert.Equal(t, "skills", cmd.Name())
 	assert.NotNil(t, cmd.Flags().Lookup("enforce"))
 	assert.NotNil(t, cmd.Flags().Lookup("repo"))
+}
+
+// --compare fetches the base too, at its ref, and removes both copies.
+func TestRunFetchesTheComparedBaseAndRemovesIt(t *testing.T) {
+	code := exitCode(t)
+	var asked []remote.Repository
+	removed := map[string]bool{}
+	fetchRepository = func(_ context.Context, repo remote.Repository, _ string, _ remote.Options) (string, func(), error) {
+		asked = append(asked, repo)
+		dir := "/tmp/" + cmp.Or(repo.Ref, "head")
+		return dir, func() { removed[dir] = true }, nil
+	}
+	t.Cleanup(func() { fetchRepository = remote.FetchWith })
+	compareConfig := func(*cobra.Command) (*config.Config, error) {
+		return &config.Config{Repo: &remote.Repository{Owner: "o", Name: "r"}, Compare: "main"}, nil
+	}
+	var base string
+	run(compareConfig, func(cfg *config.Config) error { base = cfg.CompareDir; return nil })(&cobra.Command{}, nil)
+
+	assert.Equal(t, []remote.Repository{{Owner: "o", Name: "r"}, {Owner: "o", Name: "r", Ref: "main"}}, asked)
+	assert.Equal(t, "/tmp/main", base)
+	assert.Equal(t, map[string]bool{"/tmp/head": true, "/tmp/main": true}, removed)
+	assert.Equal(t, -1, *code)
+}
+
+func TestFetchBaseOfALocalCheckout(t *testing.T) {
+	removed := fakeFetch(t, nil)
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+	_, _, err := fetchBase(context.Background(), &config.Config{Dir: dir, Compare: "main"})
+	assert.ErrorContains(t, err, "use --compare-dir")
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[remote \"origin\"]\n\turl = git@github.com:o/r.git\n"), 0o600))
+	got, remove, err := fetchBase(context.Background(), &config.Config{Dir: dir, Compare: "main"})
+	require.NoError(t, err)
+	assert.Equal(t, "/tmp/fetched", got)
+	remove()
+	assert.True(t, *removed)
+
+	fakeFetch(t, errors.New("not found"))
+	_, _, err = fetchBase(context.Background(), &config.Config{Dir: dir, Compare: "nope"})
+	assert.EqualError(t, err, "fetching the base nope: not found")
 }

@@ -2,6 +2,7 @@
 package fixer
 
 import (
+	"cmp"
 	"embed"
 	"errors"
 	"fmt"
@@ -48,6 +49,8 @@ type Snippet struct {
 	Tool       string
 	Repository string
 	Step       string
+	// Why says what the snippet adds; empty is an uncovered category.
+	Why string
 }
 
 // Gap is an uncovered category with no snippet that fits the repository.
@@ -56,20 +59,40 @@ type Gap struct {
 	Reason   string
 }
 
-// Plan is a snippet for each uncovered category fix can fill, and the reason
-// for each it cannot.
+// Repair is the change that makes a weakened control enforcing, empty when
+// there is no one-line repair, in which case Reason may say what is wrong.
+type Repair struct {
+	Category, Verdict, Location string
+	Change, Reason              string
+}
+
+// Plan is a snippet for each uncovered category fix can fill, the reason
+// for each it cannot, and a repair for each weakened category.
 type Plan struct {
 	Snippets []Snippet
 	Gaps     []Gap
+	Repairs  []Repair
 }
 
 // Fixer turns uncovered categories into CI configuration snippets for a platform.
 type Fixer interface {
 	Plan(suggestions []*suggester.CategorySuggestion, platform, dir string, languages []string) Plan
+	// Snippet is the snippet for one category of the catalogue, or nil.
+	Snippet(category, platform, dir string, languages []string) *Snippet
 }
 
 type service struct {
 	byToolPlatform map[string]Template
+	catalogue      []suggester.CategorySuggestion
+}
+
+func (s *service) Snippet(category, platform, dir string, languages []string) *Snippet {
+	i := slices.IndexFunc(s.catalogue, func(c suggester.CategorySuggestion) bool { return c.ID == category })
+	if i < 0 {
+		return nil
+	}
+	snippet, _ := s.pick(&s.catalogue[i], platform, dir, len(languages) > 0)
+	return snippet
 }
 
 func key(tool, platform string) string {
@@ -212,13 +235,13 @@ func NewFixService() (Fixer, error) {
 		}
 		byToolPlatform[key(t.Tool, t.Platform)] = t
 	}
-	return &service{byToolPlatform: byToolPlatform}, nil
+	return &service{byToolPlatform: byToolPlatform, catalogue: catalogue}, nil
 }
 
-// Render writes the snippets as copy-paste blocks, then the gaps.
+// Render writes the snippets as copy-paste blocks, then the repairs, then the gaps.
 func Render(w io.Writer, plan Plan, platform parser.Platform) error {
-	if len(plan.Snippets) == 0 && len(plan.Gaps) == 0 {
-		_, err := fmt.Fprintln(w, "Nothing to fix: every category is covered.")
+	if len(plan.Snippets) == 0 && len(plan.Gaps) == 0 && len(plan.Repairs) == 0 {
+		_, err := fmt.Fprintln(w, "Nothing to fix: every category is covered and can fail the build.")
 		return err
 	}
 
@@ -228,7 +251,7 @@ func Render(w io.Writer, plan Plan, platform parser.Platform) error {
 				return err
 			}
 		}
-		if _, err := fmt.Fprintf(w, "%s is not covered. Add to %s:\n\n", s.Category, platform.Target); err != nil {
+		if _, err := fmt.Fprintf(w, "%s %s. Add to %s:\n\n", s.Category, cmp.Or(s.Why, "is not covered"), platform.Target); err != nil {
 			return err
 		}
 		for _, line := range strings.Split(s.Step, "\n") {
@@ -240,12 +263,48 @@ func Render(w io.Writer, plan Plan, platform parser.Platform) error {
 			return err
 		}
 	}
-	if len(plan.Snippets) > 0 && len(plan.Gaps) > 0 {
+	if len(plan.Snippets) > 0 && len(plan.Repairs)+len(plan.Gaps) > 0 {
+		if _, err := fmt.Fprintln(w); err != nil {
+			return err
+		}
+	}
+	if err := RenderRepairs(w, plan.Repairs); err != nil {
+		return err
+	}
+	if len(plan.Repairs) > 0 && len(plan.Gaps) > 0 {
 		if _, err := fmt.Fprintln(w); err != nil {
 			return err
 		}
 	}
 	return RenderGaps(w, plan.Gaps)
+}
+
+// RenderRepairs writes each weakened category with the change that makes it
+// enforcing, or why it is weakened when there is no one-line change.
+func RenderRepairs(w io.Writer, repairs []Repair) error {
+	if len(repairs) == 0 {
+		return nil
+	}
+	if _, err := fmt.Fprintln(w, "Covered, but cannot fully fail the build:"); err != nil {
+		return err
+	}
+	for _, r := range repairs {
+		where := r.Verdict
+		if r.Location != "" {
+			where += ", " + r.Location
+		}
+		change := r.Change
+		if change == "" {
+			change = "no one-line repair"
+			if r.Reason != "" {
+				change = r.Reason + "; " + change
+			}
+		}
+		if _, err := fmt.Fprintf(w, "  %s (%s): %s.\n", r.Category, where, change); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RenderGaps writes the uncovered categories fix has no snippet for.

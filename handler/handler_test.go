@@ -11,6 +11,7 @@ import (
 
 	"github.com/MustacheCase/zanadir/baseline"
 	"github.com/MustacheCase/zanadir/config"
+	"github.com/MustacheCase/zanadir/fixer"
 	"github.com/MustacheCase/zanadir/gate"
 	"github.com/MustacheCase/zanadir/grading"
 	"github.com/MustacheCase/zanadir/internal/testrepo"
@@ -1175,7 +1176,8 @@ func TestExecuteGradesAgainstTheMergeSettings(t *testing.T) {
 		SuggestionService: mockSuggest, OutputService: mockOut}
 	assert.NoError(t, h.Execute(&config.Config{Dir: dir, Output: "json", RequiredChecks: true, Repo: &remote.Repository{Owner: "o", Name: "r"}}))
 	assert.Equal(t, &output.Gate{Branch: "main", Required: []string{}}, got.Gate)
-	assert.Contains(t, got.Weakened, output.Weakness{Category: "Linter", Verdict: "partial", Location: "ci.yml", Reason: grading.NotRequired})
+	assert.Contains(t, got.Weakened, output.Weakness{Category: "Linter", Verdict: "partial", Location: "ci.yml", Reason: grading.NotRequired,
+		Repair: "require the `lint` check in the default branch's ruleset or branch protection"})
 }
 
 type platformsSuggester struct{ got []string }
@@ -1215,7 +1217,8 @@ func TestAnalyseGradesAToolThatOnlyReports(t *testing.T) {
 
 	result, err := h.analyse(&config.Config{Dir: dir}, silent, nil)
 	require.NoError(t, err)
-	assert.Contains(t, result.weaknesses, output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/workflows/ci.yml"})
+	assert.Contains(t, result.weaknesses, output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/workflows/ci.yml",
+		Repair: "add `--exit-code 1` to the Trivy command"})
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "trivy.yaml"), []byte("exit-code: 1\n"), 0o600))
 	result, err = h.analyse(&config.Config{Dir: dir}, silent, nil)
@@ -1228,8 +1231,8 @@ func TestAnalyseGradesAToolThatOnlyReports(t *testing.T) {
 		[]byte("on: pull_request\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: trivy fs --exit-code 0 .\n"), 0o600))
 	result, err = h.analyse(&config.Config{Dir: dir}, silent, nil)
 	require.NoError(t, err)
-	assert.Contains(t, result.weaknesses, output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/workflows/ci.yml"},
-		"the flag outranks trivy.yaml")
+	assert.Contains(t, result.weaknesses, output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/workflows/ci.yml",
+		Repair: "replace `--exit-code 0` with `--exit-code 1` in the Trivy command"}, "the flag outranks trivy.yaml")
 }
 
 // lockfile-lint can get its validators from a config file or a package script.
@@ -1377,7 +1380,7 @@ func TestAnalyseCountsCodeScanningMergeProtection(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"),
 		[]byte("on: pull_request\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: aquasecurity/trivy-action@v0.36.0\n        with:\n          scan-type: fs\n          format: sarif\n"), 0o600))
 	repo := &remote.Repository{Owner: "o", Name: "r"}
-	sca := output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/workflows/ci.yml"}
+	sca := output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/workflows/ci.yml", Repair: "set `exit-code: 1` on the step"}
 
 	fakeGate(t, &gate.Gate{Branch: "main"}, nil)
 	result, err := h.analyse(&config.Config{Dir: dir, Repo: repo, RequiredChecks: true}, silent, nil)
@@ -1422,4 +1425,87 @@ func TestWeakenedGradesUnauditableNPMDependenciesPartial(t *testing.T) {
 
 	require.Len(t, weaknesses, 1)
 	assert.Equal(t, "package-lock.json installs forked from a git or URL source, which no dependency scanner can look up", weaknesses[0].Reason)
+}
+
+// fix prints the repair for a weakened control; --write never edits an
+// existing workflow, so it prints the repair after what it wrote.
+func TestFixPrintsTheRepairForAWeakenedControl(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"),
+		[]byte("on: pull_request\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: trivy fs .\n"), 0o600))
+	repair := "Covered, but cannot fully fail the build:\n  SCA (advisory, .github/workflows/ci.yml): add `--exit-code 1` to the Trivy command.\n"
+
+	var buf bytes.Buffer
+	require.NoError(t, h.Fix(&config.Config{Dir: dir}, &buf))
+	assert.Contains(t, buf.String(), repair)
+
+	buf.Reset()
+	require.NoError(t, h.Fix(&config.Config{Dir: dir, Write: true}, &buf))
+	assert.Contains(t, buf.String(), "repeats checkout and adds a check to pull requests.\n"+repair)
+
+	boom := errors.New("disk full")
+	assert.ErrorIs(t, h.Fix(&config.Config{Dir: dir, Write: true}, &writesThenFails{n: 1, err: boom}), boom)
+}
+
+func TestFixWithNothingToWriteStillPrintsTheRepairs(t *testing.T) {
+	h := fixHandlerSuggesting()
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"),
+		[]byte("on: push\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: trivy fs --exit-code 1 .\n"), 0o600))
+	real, err := Setup()
+	require.NoError(t, err)
+	h.RulesService, h.ScanService, h.MatchService = real.RulesService, real.ScanService, real.MatchService
+
+	var buf bytes.Buffer
+	require.NoError(t, h.Fix(&config.Config{Dir: dir, Write: true}, &buf))
+	assert.Equal(t, "Nothing to write: no uncovered category has a snippet that fits.\n"+
+		"Covered, but cannot fully fail the build:\n  SCA (partial, .github/workflows/ci.yml): run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it.\n", buf.String())
+}
+
+// writesThenFails lets n writes through, then fails.
+type writesThenFails struct {
+	n   int
+	err error
+}
+
+func (w *writesThenFails) Write(p []byte) (int, error) {
+	if w.n == 0 {
+		return 0, w.err
+	}
+	w.n--
+	return len(p), nil
+}
+
+// Dependabot proposes updates but cannot block a merge, so fix adds a
+// scanner that runs on pull requests, as for an uncovered category.
+func TestFixAddsAScannerBesideADependencyBot(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m\n\ngo 1.26\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".github", "dependabot.yml"),
+		[]byte("version: 2\nupdates:\n  - package-ecosystem: gomod\n    directory: /\n    schedule:\n      interval: weekly\n"), 0o600))
+
+	result, err := h.analyse(&config.Config{Dir: dir}, func(string, ...interface{}) {}, nil)
+	require.NoError(t, err)
+	assert.Contains(t, result.weaknesses, output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/dependabot.yml",
+		Repair: "add a scanner that runs on pull requests: Dependabot proposes updates but cannot block a merge", AddTool: true})
+
+	var buf bytes.Buffer
+	require.NoError(t, h.Fix(&config.Config{Dir: dir}, &buf))
+	assert.Contains(t, buf.String(), "is covered only by Dependabot, which cannot block a merge. Add to .github/workflows/security.yml:")
+	assert.NotContains(t, buf.String(), "Covered, but cannot fully fail the build:\n  SCA")
+
+	fixService, err := fixer.NewFixService()
+	require.NoError(t, err)
+	assert.Nil(t, botOnlySnippet(fixService, "No Such Category", result, parser.GitHub, dir))
+	assert.Nil(t, botOnlySnippet(fixService, string(models.SCA), result, "no-such-platform", dir), "no template fits")
 }

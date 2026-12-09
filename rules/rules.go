@@ -52,6 +52,9 @@ type FileRule struct {
 	UnlessPackage   string               `yaml:"unlessPackage"`
 	Weakened        []FileWeakenedWhen   `yaml:"weakenedWhen"`
 	ExitsZeroUnless *FileExitsZeroUnless `yaml:"exitsZeroUnless"`
+	// NoPullRequests marks a tool that does not support pull request runs,
+	// so fix never suggests one.
+	NoPullRequests bool `yaml:"noPullRequests"`
 }
 
 // FileExitsZeroUnless marks a tool that exits 0 on findings: its commands,
@@ -68,6 +71,9 @@ type FileExitsZeroUnless struct {
 	// HookRewrites marks a formatter that rewrites files unless told to
 	// check: run by a pre-commit hook it fails the hook, as if it checked.
 	HookRewrites bool `yaml:"hookRewrites"`
+	// FailWith is the flag, or the Input value, that fix tells a user to add;
+	// RunMatches must match it.
+	FailWith string `yaml:"failWith"`
 }
 
 // FileWeakenedWhen is one way a tool can be configured so that it cannot
@@ -110,12 +116,13 @@ type Rule struct {
 	Languages  map[string][]string
 	Regex      *regexp.Regexp
 	// Literals are strings one of which a match contains, lowercased.
-	Literals      []string
-	Unless        *regexp.Regexp
-	UnlessPackage *regexp.Regexp
-	IsChecked     bool
-	Weakened      []WeakenedWhen
-	ExitsZero     *ExitsZeroUnless
+	Literals       []string
+	Unless         *regexp.Regexp
+	UnlessPackage  *regexp.Regexp
+	IsChecked      bool
+	Weakened       []WeakenedWhen
+	ExitsZero      *ExitsZeroUnless
+	NoPullRequests bool
 }
 
 // ExitsZeroUnless is a compiled FileExitsZeroUnless.
@@ -126,6 +133,7 @@ type ExitsZeroUnless struct {
 	UnknownWhen  *regexp.Regexp
 	ConfigFiles  []string
 	HookRewrites bool
+	FailWith     string
 }
 
 // WeakenedWhen is a compiled FileWeakenedWhen.
@@ -192,7 +200,7 @@ func (s *service) convertRules(rules []FileRule) []*Rule {
 
 		var exitsZero *ExitsZeroUnless
 		if e := r.ExitsZeroUnless; e != nil {
-			exitsZero = &ExitsZeroUnless{Never: e.Never, Input: e.Input, ConfigFiles: e.ConfigFiles, HookRewrites: e.HookRewrites}
+			exitsZero = &ExitsZeroUnless{Never: e.Never, Input: e.Input, ConfigFiles: e.ConfigFiles, HookRewrites: e.HookRewrites, FailWith: e.FailWith}
 			if e.RunMatches != "" {
 				exitsZero.RunMatches = regexp.MustCompile(e.RunMatches)
 			}
@@ -209,19 +217,20 @@ func (s *service) convertRules(rules []FileRule) []*Rule {
 			unlessPackage = regexp.MustCompile(r.UnlessPackage)
 		}
 		convertedRules = append(convertedRules, &Rule{
-			ID:            r.ID,
-			Name:          r.Name,
-			ApplyOn:       r.ApplyOn,
-			Categories:    r.Categories,
-			Ecosystems:    slices.Clone(r.Ecosystems),
-			Languages:     analysedLanguages(r.Languages),
-			Regex:         regexp.MustCompile(r.Regex),
-			Literals:      requiredLiterals(r.Regex),
-			Unless:        unless,
-			UnlessPackage: unlessPackage,
-			IsChecked:     false,
-			Weakened:      weakened,
-			ExitsZero:     exitsZero,
+			ID:             r.ID,
+			Name:           r.Name,
+			ApplyOn:        r.ApplyOn,
+			Categories:     r.Categories,
+			Ecosystems:     slices.Clone(r.Ecosystems),
+			Languages:      analysedLanguages(r.Languages),
+			Regex:          regexp.MustCompile(r.Regex),
+			Literals:       requiredLiterals(r.Regex),
+			Unless:         unless,
+			UnlessPackage:  unlessPackage,
+			IsChecked:      false,
+			Weakened:       weakened,
+			ExitsZero:      exitsZero,
+			NoPullRequests: r.NoPullRequests,
 		})
 	}
 	return convertedRules
@@ -299,8 +308,8 @@ func validateExitsZero(r FileRule) error {
 		if !slices.Contains(r.ApplyOn, FieldJobRun) && !slices.Contains(r.ApplyOn, FieldJobPackage) {
 			return fmt.Errorf("rule %q: exitsZeroUnless never needs %s or %s in applyOn", r.ID, FieldJobRun, FieldJobPackage)
 		}
-		if e.RunMatches != "" || e.Input != "" || e.UnknownWhen != "" || len(e.ConfigFiles) > 0 || e.HookRewrites {
-			return fmt.Errorf("rule %q: exitsZeroUnless never cannot be set with runMatches, input, unknownWhen, configFiles or hookRewrites", r.ID)
+		if e.RunMatches != "" || e.Input != "" || e.UnknownWhen != "" || len(e.ConfigFiles) > 0 || e.HookRewrites || e.FailWith != "" {
+			return fmt.Errorf("rule %q: exitsZeroUnless never cannot be set with runMatches, input, unknownWhen, configFiles, hookRewrites or failWith", r.ID)
 		}
 	} else {
 		if e.Input != "" && !slices.Contains(r.ApplyOn, FieldJobPackage) {
@@ -320,6 +329,9 @@ func validateExitsZero(r FileRule) error {
 		if _, err := regexp.Compile(pattern); err != nil {
 			return fmt.Errorf("rule %q: exitsZeroUnless %q: %w", r.ID, pattern, err)
 		}
+	}
+	if e.FailWith != "" && !regexp.MustCompile(e.RunMatches).MatchString(e.FailWith) {
+		return fmt.Errorf("rule %q: exitsZeroUnless failWith %q does not match runMatches, so adding it would not make the tool fail", r.ID, e.FailWith)
 	}
 	for _, name := range e.ConfigFiles {
 		if !filepath.IsLocal(name) {

@@ -128,5 +128,6 @@ rules:
     categories: ["Unit Tests"]
     regex: "(?i)\\binvoke-pester\\b"
     exitsZeroUnless:
+      failWith: "-CI"
       runMatches: "(?i)(?:(?:^|\\s)-CI(?::\\$true)?|-EnableExit)(?:[\\s\"']|$)"
       unknownWhen: "(?i)invoke-pester\\b"

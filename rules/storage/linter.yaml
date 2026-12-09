@@ -62,6 +62,7 @@ rules:
     # issues" is not a Go linter. The revive CLI is always lower case.
     regex: "(?:^|[\\s/])revive(?:[\\s:@/]|$)"
     exitsZeroUnless:
+      failWith: "-set_exit_status"
       runMatches: "(?:^|\\s)--?set_exit_status\\b"
       unknownWhen: "(?:^|\\s)--?config(?:[= ]|$)"
 
@@ -75,6 +76,7 @@ rules:
     regex: "(?:^|[\\s/])buildifier(?:[\\s@]|$)"
     unless: "(?i)^\\s*(?:pre-commit|prek|bazel(?:isk)?)\\b"
     exitsZeroUnless:
+      failWith: "--mode=check"
       runMatches: "(?:^|\\s)(?:--?mode[= ]+(?:check|diff)|--?lint[= ]+warn|-d)(?:\\s|$)"
       unknownWhen: "(?:^|\\s)--?config(?:[= ]|$)|\\bBUILDIFIER_CONFIG="
       configFiles: [".buildifier.json"]
@@ -215,6 +217,7 @@ rules:
     regex: "(?i)(?:^|[\\s/])cppcheck(?:\\.exe)?(?:\\s|$)"
     unless: "(?i)(?:^|\\s)--(?:doc|errorlist|filesdir)(?:\\s|$)"
     exitsZeroUnless:
+      failWith: "--error-exitcode=1"
       runMatches: "--error-exitcode=[\"']?-?0*[1-9]"
       unknownWhen: "--error-exitcode=[\"']?\\$"
 
@@ -235,6 +238,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)^reviewdog/action-cpplint$"
     exitsZeroUnless:
+      failWith: "-fail-level=error"
       input: "reviewdog_flags"
       runMatches: "(?i)^--?fail-on-error(?:=(?:true|t|1))?$|^--?fail-level=(?:any|info|warning|error)$"
 
@@ -355,6 +359,7 @@ rules:
     categories: ["Linter"]
     regex: "(?:^|[\\s/])periphery\\s+scan(?:\\s|$)"
     exitsZeroUnless:
+      failWith: "--strict"
       runMatches: "(?:^|\\s)--strict(?:\\s|$)"
       unknownWhen: "(?:^|\\s)--config(?:[= ]|$)"
       configFiles: [".periphery.yml", ".periphery.yaml"]
@@ -380,6 +385,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)(?:^|[\\s/#])deadnix(?:\\s|$)|^astro/deadnix-action$"
     exitsZeroUnless:
+      failWith: "--fail"
       input: "flags"
       runMatches: "(?:^|\\s)(?:--fail|-[A-Za-z_]*f[A-Za-z_]*)(?:\\s|$)"
 
@@ -393,6 +399,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\bswift(?:-|\\s+)format\\s+lint(?:\\s|$)"
     exitsZeroUnless:
+      failWith: "--strict"
       runMatches: "(?:^|\\s)(?:--strict|-s)(?:\\s|$)"
 
   # SwiftFormat is Nick Lockwood's, one word, and works the other way round:
@@ -767,6 +774,7 @@ rules:
     categories: ["Linter"]
     regex: "(?im)^(?:(?:npx|bunx|pnpx|pnpm\\s+(?:exec|dlx)|yarn(?:\\s+dlx)?|npm\\s+exec|xargs)(?:\\s+-\\S*)*\\s+)?(?:(?:\\S*/)?stylua|@johnnymorganz/stylua-bin)(?:@\\S+)?(?:\\s|$)|(?i)^JohnnyMorganz/stylua-action(?:@\\S*)?$"
     exitsZeroUnless:
+      failWith: "--check"
       input: "args"
       runMatches: "(?:^|\\s)(?:--check|-c)(?:\\s|$)"
       # StyLua's own hooks run it without --check, and pre-commit fails a
@@ -783,6 +791,7 @@ rules:
     # checkout has none, so every hook is skipped. pre-commit takes any unique
     # prefix of a long option (--all) and short flags together (-av).
     exitsZeroUnless:
+      failWith: "--all-files"
       runMatches: "(?:^|\\s)(?:--a(?:l(?:l(?:-(?:f(?:i(?:l(?:es?)?)?)?)?)?)?)?|--fi(?:l(?:es?)?)?|--fr(?:o(?:m(?:-(?:r(?:ef?)?)?)?)?)?|--so(?:u(?:r(?:ce?)?)?)?|--t(?:o(?:-(?:r(?:ef?)?)?)?)?|--o(?:r(?:i(?:g(?:in?)?)?)?)?|--glob|--directory|--last-commit|-[vq]*[asod]\\S*)(?:[=\\s\\\"';&|)]|$)"
       unknownWhen: "\\$"
 
@@ -828,6 +837,7 @@ rules:
     categories: ["Linter"]
     regex: "(?im)^(?:(?:if|elif|while|until|then|do|else)\\s+|!\\s+)*terraform-docs(?:\\s|$)|\\bterraform-docs/terraform-docs(?:[:@\\s]|$)"
     exitsZeroUnless:
+      failWith: "--output-check"
       runMatches: "(?i)(?:^|\\s)--output-check(?:=true)?(?:\\s|$)"
 
   - id: "terraform-docs-action-rule"
@@ -836,6 +846,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)^terraform-docs/gh-actions$"
     exitsZeroUnless:
+      failWith: "true"
       input: "fail-on-diff"
       runMatches: "(?i)^true$"
     weakenedWhen:
@@ -917,6 +928,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)(?:^|[\\s/-])oasdiff(?:[:@][\\w.-]+)?(?:\\s+(?:-[\\w-]+(?:[= ]\\S+)?))*\\s+breaking(?:-files)?(?:\\s|$)"
     exitsZeroUnless:
+      failWith: "--fail-on ERR"
       runMatches: "(?i)(?:^|\\s)(?:--fail-on|-o)[= ]+\\w+(?:\\s|$)"
       unknownWhen: "(?:^|\\s)--config(?:[= ]|$)|\\bOASDIFF_CONFIG="
       configFiles: [".oasdiff.yaml", ".oasdiff.yml", ".oasdiff.json", ".oasdiff.toml", ".oasdiff.hcl", "oasdiff.yaml", "oasdiff.yml", "oasdiff.json", "oasdiff.toml", "oasdiff.hcl"]
@@ -929,6 +941,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)^oasdiff/oasdiff-action/breaking(?:@|$)"
     exitsZeroUnless:
+      failWith: "ERR"
       input: "fail-on"
       runMatches: "(?i)^(?:ERR|WARN)$"
       configFiles: [".oasdiff.yaml", ".oasdiff.yml", ".oasdiff.json", ".oasdiff.toml", ".oasdiff.hcl", "oasdiff.yaml", "oasdiff.yml", "oasdiff.json", "oasdiff.toml", "oasdiff.hcl"]
@@ -1022,6 +1035,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)^jrouly/scalafmt-native-action$"
     exitsZeroUnless:
+      failWith: "--test"
       input: "arguments"
       runMatches: "^$|(?:^|\\s)--(?:test|check|list|reportError)(?:\\s|$)"
 
@@ -1053,6 +1067,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\binvoke-scriptanalyzer\\b"
     exitsZeroUnless:
+      failWith: "-EnableExit"
       runMatches: "(?i)(?:^|\\s)-EnableExit(?::\\$true)?(?:[\\s\"']|$)"
       unknownWhen: "(?i)\\$\\w+\\s*\\+?=|\\(\\s*invoke-scriptanalyzer\\b"
 
@@ -1065,5 +1080,6 @@ rules:
     categories: ["Linter"]
     regex: "(?i)^microsoft/psscriptanalyzer-action$"
     exitsZeroUnless:
+      failWith: "true"
       input: "enableExit"
       runMatches: ".+"

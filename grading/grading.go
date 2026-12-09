@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -34,7 +35,12 @@ type Assessment struct {
 	Location string
 	// Reason explains a verdict the workflow alone does not show.
 	Reason string
-	Tools  []Tool
+	// Repair is the smallest change that makes a weakened control enforcing.
+	Repair string
+	// AddTool says the only control is a bot outside the pipeline, so the
+	// repair is a tool that runs in it.
+	AddTool bool
+	Tools   []Tool
 }
 
 // Required reports something about a job's place in a merge.
@@ -171,32 +177,48 @@ var strength = map[Verdict]int{
 
 // Grade judges one matched control.
 func Grade(finding *matcher.Finding) Verdict {
+	verdict, _ := grade(finding)
+	return verdict
+}
+
+// grade judges one matched control and, when it is weakened, says how to repair it.
+func grade(finding *matcher.Finding) (Verdict, string) {
 	if finding == nil || finding.Artifact == nil {
-		return Unknown
+		return Unknown, ""
 	}
-	if finding.Artifact.OutsidePipeline || finding.Artifact.Disabled {
-		return Advisory
+	if finding.Artifact.Disabled {
+		return Advisory, "enable the workflow in the repository's Actions settings"
+	}
+	if finding.Artifact.OutsidePipeline {
+		return Advisory, "add a scanner that runs on pull requests: " + cmp.Or(finding.Tool, finding.RuleID) + " proposes updates but cannot block a merge"
 	}
 
 	shipping := finding.Category == string(models.SupplyChain)
+	tool := cmp.Or(finding.Tool, finding.RuleID)
 	if job := finding.Job; job != nil {
+		if job.ContinueOnError {
+			return Advisory, continueRepair(finding.Artifact.Location, "the step")
+		}
 		// The shell's way of saying continue-on-error: "|| true", "if ! …".
-		if job.ContinueOnError || runIsSwallowed(finding.Rule, job) {
-			return Advisory
+		if runIsSwallowed(finding.Rule, job) {
+			return Advisory, fmt.Sprintf("let %s's exit status fail the step: drop the `|| …` or the `if` that discards it", tool)
 		}
 		// A manual step may be the release itself; the file cannot say.
 		if job.Manual && shipping {
-			return Unknown
+			return Unknown, ""
 		}
 		if job.Manual {
-			return Advisory
+			return Advisory, manualRepair(finding.Artifact.Location)
 		}
-		if verdict, found := toolSpecific(finding.Rule, job, finding.Artifact.ToolConfigs); found {
-			return verdict
+		if verdict, repair, found := toolSpecific(finding.Rule, job, finding.Artifact.ToolConfigs, tool); found {
+			if !Weakened(verdict) {
+				repair = ""
+			}
+			return verdict, repair
 		}
 		// An if: can reference arbitrary context, so it is never interpreted.
 		if job.If != "" || job.JobIf != "" {
-			return Unknown
+			return Unknown, ""
 		}
 	}
 
@@ -204,12 +226,69 @@ func Grade(finding *matcher.Finding) Verdict {
 	// a workflow whose every step may fail cannot fail at all.
 	if finding.Job == nil && len(finding.Artifact.Jobs) > 0 &&
 		!slices.ContainsFunc(finding.Artifact.Jobs, func(job *models.Job) bool { return !job.ContinueOnError }) {
-		return Advisory
+		return Advisory, continueRepair(finding.Artifact.Location, "its jobs")
 	}
 	if shipping {
-		return gradeShipping(finding.Artifact)
+		verdict := gradeShipping(finding.Artifact)
+		if verdict == Advisory {
+			return verdict, "run it on releases or pushes to the default branch, not only on a schedule"
+		}
+		return verdict, ""
 	}
-	return gradeTriggers(finding.Artifact)
+	verdict := gradeTriggers(finding.Artifact)
+	if Weakened(verdict) && (finding.Rule == nil || !finding.Rule.NoPullRequests) {
+		return verdict, pullRequestRepair(finding.Artifact.Location)
+	}
+	return verdict, ""
+}
+
+// platformOf names the CI system a configuration file belongs to, from its path.
+func platformOf(location string) string {
+	path := strings.ToLower(filepath.ToSlash(location))
+	for _, platform := range []string{".github/", "gitlab", "azure", "bitbucket", "jenkinsfile", ".circleci/"} {
+		if strings.Contains(path, platform) {
+			return platform
+		}
+	}
+	return ""
+}
+
+func continueRepair(location, where string) string {
+	switch platformOf(location) {
+	case ".github/":
+		return "remove `continue-on-error: true` from " + where
+	case "gitlab":
+		return "remove `allow_failure: true` from the job"
+	case "azure":
+		return "remove `continueOnError: true` from " + where
+	case "bitbucket":
+		return "move the command from `after-script` into `script`: an after-script failure never fails the step"
+	case "jenkinsfile":
+		return "remove the `catchError` that sets the build result to SUCCESS"
+	}
+	return "stop " + where + " from passing when the tool fails"
+}
+
+func manualRepair(location string) string {
+	switch platformOf(location) {
+	case "gitlab":
+		return "remove `when: manual` so it runs in every merge request pipeline"
+	case "bitbucket":
+		return "remove `trigger: manual` so it runs on every pull request"
+	}
+	return "run it automatically on every pull request, not only when somebody starts it"
+}
+
+func pullRequestRepair(location string) string {
+	switch platformOf(location) {
+	case ".github/":
+		return "run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it"
+	case "azure":
+		return "run it on pull requests: add a `pr:` trigger to the pipeline"
+	case "bitbucket":
+		return "run it under `pull-requests:` so it checks changes before they merge"
+	}
+	return "run it on pull requests so it checks changes before they merge"
 }
 
 func runIsSwallowed(rule *rules.Rule, job *models.Job) bool {
@@ -224,32 +303,33 @@ func runIsSwallowed(rule *rules.Rule, job *models.Job) bool {
 // is: `if govulncheck ./...; then exit 0; fi; govulncheck -format json ./...`
 // gates on the first run and only prints with the second. The step gets the
 // strongest of the runs' weakened verdicts.
-func weakenedRuns(checks []rules.WeakenedWhen, run string, commands []string) (Verdict, bool) {
+func weakenedRuns(checks []rules.WeakenedWhen, run string, commands []string) (Verdict, string, bool) {
 	if run == "" {
-		return "", false
+		return "", "", false
 	}
 	var verdict Verdict
+	var weakening string
 	for _, command := range commands {
 		i := slices.IndexFunc(checks, func(check rules.WeakenedWhen) bool {
 			return check.RunMatches != nil && check.RunMatches.MatchString(command)
 		})
 		if i < 0 {
-			return "", false
+			return "", "", false
 		}
 		if v := Verdict(checks[i].Verdict); verdict == "" || stronger(v, verdict) {
-			verdict = v
+			verdict, weakening = v, strings.TrimSpace(checks[i].RunMatches.FindString(command))
 		}
 	}
-	return verdict, verdict != ""
+	return verdict, weakening, verdict != ""
 }
 
 // runtimeExpression is GitHub's ${{ }} or Azure's $( ) and $[ ].
 var runtimeExpression = regexp.MustCompile(`\$\{\{|\$\(|\$\[`)
 
 // toolSpecific applies a rule's weakenedWhen and exitsZeroUnless checks.
-func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool) (Verdict, bool) {
+func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool, tool string) (Verdict, string, bool) {
 	if rule == nil {
-		return "", false
+		return "", "", false
 	}
 
 	// A step matched by its name or action, with no command of the tool's
@@ -266,8 +346,12 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool) (V
 			commands = matched
 		}
 	}
-	if verdict, weakened := weakenedRuns(rule.Weakened, run, commands); weakened {
-		return verdict, true
+	failWith := ""
+	if rule.ExitsZero != nil {
+		failWith = rule.ExitsZero.FailWith
+	}
+	if verdict, weakening, weakened := weakenedRuns(rule.Weakened, run, commands); weakened {
+		return verdict, flagRepair(job, tool, failWith, weakening), true
 	}
 	for _, check := range rule.Weakened {
 		if check.RunMatches != nil {
@@ -276,28 +360,79 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool) (V
 		value, ok := job.With[check.Input]
 		switch {
 		case ok && strings.EqualFold(value, check.Equals):
-			return Verdict(check.Verdict), true
+			return Verdict(check.Verdict), fmt.Sprintf("remove `%s: %s` from the step", check.Input, value), true
 		// An input set by an expression may be the weakening value or not.
 		case ok && runtimeExpression.MatchString(value):
-			return Unknown, true
+			return Unknown, "", true
 		}
 	}
 	check := rule.ExitsZero
+	repair := ""
+	if failWith != "" {
+		repair = flagRepair(job, tool, failWith, "")
+	}
 	if check != nil && len(matched) == 0 && (check.Input != "" || check.Never) &&
 		slices.Contains(rule.ApplyOn, rules.FieldJobPackage) && job.Package != "" &&
 		rule.Regex != nil && rule.Regex.MatchString(job.Package) &&
 		(rule.Unless == nil || !rule.Unless.MatchString(job.Package)) {
 		if check.Never {
-			return Advisory, true
+			return Advisory, "", true
 		}
 		value := job.With[check.Input]
 		// Even a flag written inside an expression may not reach the action.
 		if runtimeExpression.MatchString(value) {
-			return Unknown, true
+			return Unknown, "", true
 		}
 		matched = []string{value}
+		if repair != "" {
+			repair = inputRepair(check.Input, value, failWith)
+		}
 	}
-	return exitsZero(check, matched, configs)
+	verdict, found := exitsZero(check, matched, configs)
+	return verdict, repair, found
+}
+
+// actionFlags are the inputs through which an action passes a flag to the
+// command it runs; "" is an input that takes extra arguments.
+var actionFlags = map[string]map[string]string{
+	"aquasecurity/trivy-action":    {"--exit-code": "exit-code"},
+	"pre-commit/action":            {"": "extra_args"},
+	"j178/prek-action":             {"": "extra-args"},
+	"goreleaser/goreleaser-action": {"": "args"},
+}
+
+// flagRepair adds failWith to a command, or swaps it for the weakening flag.
+// A step that runs an action sets the flag through the action's inputs.
+func flagRepair(job *models.Job, tool, failWith, weakening string) string {
+	if job.Package != "" && (failWith != "" || weakening != "") {
+		inputs := actionFlags[job.Package]
+		name, value, _ := strings.Cut(failWith, " ")
+		switch {
+		case failWith != "" && inputs[name] != "" && value != "":
+			return fmt.Sprintf("set `%s: %s` on the step", inputs[name], value)
+		case failWith != "" && inputs[""] != "":
+			return fmt.Sprintf("add `%s` to the step's `%s`", failWith, inputs[""])
+		case failWith != "":
+			return fmt.Sprintf("make the step pass `%s` to %s", failWith, tool)
+		}
+		return fmt.Sprintf("stop the step passing `%s` to %s", weakening, tool)
+	}
+	switch {
+	case weakening != "" && failWith != "":
+		return fmt.Sprintf("replace `%s` with `%s` in the %s command", weakening, failWith, tool)
+	case weakening != "":
+		return fmt.Sprintf("remove `%s` from the %s command", weakening, tool)
+	}
+	return fmt.Sprintf("add `%s` to the %s command", failWith, tool)
+}
+
+// inputRepair sets an action input that turns failing on, or adds the flag to
+// an input that passes the tool its arguments.
+func inputRepair(input, value, failWith string) string {
+	if strings.HasPrefix(failWith, "-") && value != "" {
+		failWith = value + " " + failWith
+	}
+	return fmt.Sprintf("set `%s: %s` on the step", input, failWith)
 }
 
 // envAssignments writes the env: variables a rule's checks name, and only those, as inline assignments.
@@ -494,7 +629,7 @@ func gated(a Assessment, finding *matcher.Finding, merge *Merge) Assessment {
 		return a
 	}
 	if a.Verdict == Advisory && scannedOnPullRequests(finding, merge.Scanned) {
-		a.Verdict = Enforcing
+		a.Verdict, a.Repair = Enforcing, ""
 		return a
 	}
 	required := merge.Required
@@ -505,7 +640,8 @@ func gated(a Assessment, finding *matcher.Finding, merge *Merge) Assessment {
 	if finding.Job != nil {
 		jobs = []*models.Job{finding.Job}
 	}
-	checked, unclear := false, false
+	var checked string
+	unclear := false
 	for _, job := range jobs {
 		if job.Check == "" {
 			continue
@@ -516,14 +652,15 @@ func gated(a Assessment, finding *matcher.Finding, merge *Merge) Assessment {
 		if job.UnnamedCheck() {
 			unclear = true
 		} else {
-			checked = true
+			checked = cmp.Or(checked, job.Check)
 		}
 	}
 	switch {
 	case unclear:
 		a.Verdict = Unknown
-	case checked:
+	case checked != "":
 		a.Verdict, a.Reason = Partial, NotRequired
+		a.Repair = fmt.Sprintf("require the `%s` check in the default branch's ruleset or branch protection", checked)
 	}
 	return a
 }
@@ -579,17 +716,21 @@ func ByCategory(findings []*matcher.Finding, merge *Merge) map[string]Assessment
 		if finding == nil {
 			continue
 		}
-		candidate := Assessment{Verdict: Grade(finding), Location: finding.Location}
+		verdict, repair := grade(finding)
+		candidate := Assessment{Verdict: verdict, Location: finding.Location, Repair: repair,
+			AddTool: verdict == Advisory && finding.Artifact != nil && finding.Artifact.OutsidePipeline}
 		if finding.Artifact != nil && finding.Artifact.Disabled {
 			candidate.Reason = TurnedOff
 		} else {
 			candidate = gated(candidate, finding, merge)
 		}
 		if reason := missedCode(finding); reason != "" && candidate.Verdict == Enforcing {
-			candidate.Verdict, candidate.Reason = Partial, reason
+			candidate.Verdict, candidate.Reason, candidate.Repair = Partial, reason, ""
 		}
 		addTool(tools, finding, candidate.Verdict)
-		if current, seen := best[finding.Category]; seen && !stronger(candidate.Verdict, current.Verdict) {
+		// Of two equal verdicts, one in the pipeline has the smaller repair.
+		if current, seen := best[finding.Category]; seen && !stronger(candidate.Verdict, current.Verdict) &&
+			(candidate.Verdict != current.Verdict || candidate.AddTool || !current.AddTool) {
 			continue
 		}
 		best[finding.Category] = candidate

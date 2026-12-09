@@ -7,6 +7,7 @@ rules:
     regex: "(?i)(?:^|[\\s/])guarddog(?:[:@][\\w.:-]+)?\\s+(?:--log-level[= ]\\w+\\s+)?\\w+\\s+(?:scan|verify)(?:\\s|$)"
     # Findings do not fail the command unless explicitly requested.
     exitsZeroUnless:
+      failWith: "--exit-non-zero-on-finding"
       runMatches: "(?:^|\\s)--exit-non-zero-on-finding(?:\\s|$)"
 
   # blastradius (jondot/blastradius) fails when a listed bad package, hash or
@@ -40,6 +41,7 @@ rules:
     # The CLI exits 0 on findings unless asked to fail; anchore/scan-action
     # asks by default.
     exitsZeroUnless:
+      failWith: "--fail-on high"
       runMatches: "--fail-on\\b|(?:^|\\s)-f[= ]+\\w|\\bGRYPE_FAIL_ON_SEVERITY=\\S"
       unknownWhen: "(?:^|\\s)(?:-c|--config)(?:[= ]|$)|\\bGRYPE_CONFIG="
       configFiles: [".grype.yaml", ".grype.yml", ".grype/config.yaml", ".grype/config.yml"]
@@ -60,6 +62,7 @@ rules:
       - runMatches: "--exit-code[= ]+0+\\b|\\bTRIVY_EXIT_CODE=0+\\b"
         verdict: "advisory"
     exitsZeroUnless:
+      failWith: "--exit-code 1"
       runMatches: "--exit-code[= ]+0*[1-9]|\\bTRIVY_EXIT_CODE=0*[1-9]"
       unknownWhen: "(?:^|\\s)(?:-c|--config)(?:[= ]|$)|\\bTRIVY_CONFIG="
       configFiles: ["trivy.yaml"]

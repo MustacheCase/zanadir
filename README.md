@@ -35,7 +35,8 @@ quality checks are missing, or wired so they cannot fail a build.
 - **Is that check required to merge?** With `--required-checks`, a control
   only counts as enforcing when branch protection or a ruleset requires it.
 - **What do I add?** `zanadir fix` prints ready-to-paste CI configuration for
-  the gaps, or writes a workflow with `--write`.
+  the gaps, or writes a workflow with `--write`, and the one-line change that
+  lets each weakened control fail the build.
 
 It reads GitHub Actions, GitLab CI, CircleCI, Bitbucket Pipelines, Azure
 Pipelines and Jenkins, from a checkout (`--dir`) or straight from GitHub
@@ -380,7 +381,8 @@ has its own with the files it runs in. Tools are listed strongest first.
 
 `language` appears on a suggested tool only when it is specific to one
 language, and `location` on a weakened category only when it points inside
-the repository. Before 0.10.0, `--output json` printed only the bare array that
+the repository. `repair` appears on a weakened category when one change makes
+it enforcing; see [Repairing weakened controls](#repairing-weakened-controls). Before 0.10.0, `--output json` printed only the bare array that
 is now `uncovered`, with capitalised keys.
 
 #### SARIF Output
@@ -1107,6 +1109,8 @@ rules:
         verdict: advisory       # advisory or partial
     exitsZeroUnless:            # optional, for a tool that only reports by default
       runMatches: '--fail'      # the flag that makes it fail (or never: true when it can never fail)
+      failWith: '--fail'        # optional: what fix tells users to add; runMatches must match it
+    noPullRequests: true        # optional: the tool does not support pull request runs, so fix suggests none
       hookRewrites: true        # optional: a formatter that rewrites files; run by a pre-commit hook, it fails
 ```
 
@@ -1148,7 +1152,8 @@ An `exitsZeroUnless` with `input` requires `Job.Package` in `applyOn`; it may
 also include `Job.Run` to grade direct commands. Without `input` or `never`, it
 requires `Job.Run`. The `runMatches` regex is required unless `never: true` is
 set: `never: true` works on `Job.Run` and `Job.Package`, and takes no
-`runMatches`, `input`, `unknownWhen`, `configFiles` or `hookRewrites`.
+`runMatches`, `input`, `unknownWhen`, `configFiles`, `hookRewrites` or
+`failWith`.
 
 A command's executable is matched by its unquoted basename: `"$RUNNER_TEMP/grant" check`
 is recognised as `grant check`. Arguments keep their quoting, and the original
@@ -1208,6 +1213,27 @@ apply:
 Not covered, with no snippet that fits:
   End-of-Life Package Checkers: Trivy checks a container image, and there is no Dockerfile at the repository root to build one. If it does not apply here, exclude it with -e "End Of Life".
 ```
+
+### Repairing weakened controls
+
+A covered category whose tool cannot fail the build (see
+[Effectiveness](#effectiveness)) gets the smallest change that would let it:
+
+```
+Covered, but cannot fully fail the build:
+  SCA (advisory, .github/workflows/ci.yml): add `--exit-code 1` to the Trivy command.
+  Secrets Detection (advisory, .github/workflows/ci.yml): remove `continue-on-error: true` from the step.
+  Linter (partial, .github/workflows/lint.yml): run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it.
+```
+
+The repair follows what weakened the control: a missing fail flag (taken from
+the rule's `failWith`), a flag or input that turns failing off, a
+`continue-on-error` or its equivalent on each platform, an `|| true`, a manual
+job, a workflow that never runs on pull requests, or, with
+`--required-checks`, a check that is not required to merge. When no single
+change would do, such as a scanner that cannot fail at all, the reason is
+printed instead. Repairs are printed only, with `--write` as well: zanadir
+never edits an existing workflow.
 
 Coverage snippets set a floor the test run enforces itself
 (`pytest --cov-fail-under`, `go-test-coverage`), with no account or token;

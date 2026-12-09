@@ -62,6 +62,7 @@ rules:
     categories: ["Performance Testing"]
     regex: "(?i)^(?:benchmark-action|rhysd)/github-action-benchmark(?:@|$)"
     exitsZeroUnless:
+      failWith: "true"
       input: "fail-on-alert"
       runMatches: "(?i)^true$"
 
@@ -139,6 +140,7 @@ rules:
     categories: ["Performance Testing"]
     regex: "(?i)^treosh/lighthouse-ci-action(?:@|$)"
     exitsZeroUnless:
+      failWith: "./budget.json"
       input: "budgetPath"
       runMatches: "\\S"
       configFiles: [".lighthouserc.cjs", "lighthouserc.cjs", ".lighthouserc.mjs", "lighthouserc.mjs", ".lighthouserc.js", "lighthouserc.js", ".lighthouserc.json", "lighthouserc.json", ".lighthouserc.yml", "lighthouserc.yml", ".lighthouserc.yaml", "lighthouserc.yaml"]

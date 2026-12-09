@@ -17,6 +17,7 @@ import (
 	"github.com/MustacheCase/zanadir/models"
 	"github.com/MustacheCase/zanadir/parser"
 	"github.com/MustacheCase/zanadir/suggester"
+	"github.com/MustacheCase/zanadir/utils"
 	"gopkg.in/yaml.v3"
 )
 
@@ -300,7 +301,7 @@ func RenderRepairs(w io.Writer, repairs []Repair) error {
 				change = r.Reason + "; " + change
 			}
 		}
-		if _, err := fmt.Fprintf(w, "  %s (%s): %s.\n", r.Category, where, change); err != nil {
+		if _, err := fmt.Fprintf(w, "  %s (%s): %s.\n", r.Category, utils.Printable(where), utils.Printable(change)); err != nil {
 			return err
 		}
 	}

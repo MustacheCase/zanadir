@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/MustacheCase/zanadir/internal/repofs"
+	"github.com/MustacheCase/zanadir/utils"
 )
 
 // Categories of finding.
@@ -27,6 +28,8 @@ const (
 	Error   = "error"
 	Warning = "warning"
 )
+
+const maxEchoedLink = 200
 
 // Limits from the Agent Skills specification, and the size past which a
 // SKILL.md should move detail into reference files.
@@ -129,9 +132,9 @@ func checkFrontmatter(s *Skill) []Finding {
 	case s.Name == "":
 		findings = append(findings, quality(s, "name-missing", Warning, 1, "frontmatter has no name"))
 	case len(s.Name) > maxNameLength || !namePattern.MatchString(s.Name):
-		findings = append(findings, quality(s, "name-format", Warning, s.line("name"), "name %q must be lowercase letters, digits and single hyphens, at most %d characters", s.Name, maxNameLength))
+		findings = append(findings, quality(s, "name-format", Warning, s.line("name"), "name %q must be lowercase letters, digits and single hyphens, at most %d characters", utils.Truncate(s.Name, maxNameLength), maxNameLength))
 	case s.Dir != "." && s.Name != s.DirName():
-		findings = append(findings, quality(s, "name-mismatch", Warning, s.line("name"), "name %q does not match its directory %q", s.Name, s.DirName()))
+		findings = append(findings, quality(s, "name-mismatch", Warning, s.line("name"), "name %q does not match its directory %q", s.Name, utils.Truncate(s.DirName(), maxNameLength)))
 	}
 
 	switch {
@@ -170,7 +173,7 @@ func checkBody(root string, s *Skill) []Finding {
 		}
 		for _, match := range linkPattern.FindAllStringSubmatch(inlineCode.ReplaceAllString(line, ""), -1) {
 			if target, ok := localTarget(src, match[1]); ok && !exists(root, target) {
-				findings = append(findings, quality(s, "missing-reference", Error, i+1, "links %s, which does not exist", match[1]))
+				findings = append(findings, quality(s, "missing-reference", Error, i+1, "links %s, which does not exist", utils.Printable(utils.Truncate(match[1], maxEchoedLink))))
 			}
 		}
 	}

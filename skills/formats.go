@@ -92,7 +92,7 @@ func (r Report) WriteMarkdown(w io.Writer) error {
 					continue
 				}
 				shown++
-				fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", severity, markdown.Cell(markdown.Text(f.Message)),
+				fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", severity, markdown.Cell(f.Message),
 					markdown.Cell(markdown.Code(fmt.Sprintf("%s:%d", f.File, f.Line))), markdown.Code(f.Rule))
 			}
 		}

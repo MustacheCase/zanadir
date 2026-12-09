@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/MustacheCase/zanadir/handler"
 	"github.com/MustacheCase/zanadir/internal/testrepo"
@@ -122,6 +124,23 @@ func TestScanReturnsTheJSONReport(t *testing.T) {
 	assert.Equal(t, []string{"github"}, report.Platforms)
 	assert.Equal(t, []struct{ Category, Verdict string }{{"Secrets Detection", "advisory"}}, report.Weakened)
 	assert.NotContains(t, report.Uncovered, struct{ ID string }{"Performance Testing"}, "excluded")
+}
+
+// A report quotes the repository, so it goes to the model with a note that
+// those values are data, and bounded in size.
+func TestToolResultsAreMarkedAndBounded(t *testing.T) {
+	dir := repo(t)
+	serveFrom(t, dir)
+	replies := session(t, callMessage(1, "scan", map[string]any{"dir": dir}))
+	require.Len(t, replies[0].Result.Content, 2)
+	assert.Equal(t, untrustedNote, replies[0].Result.Content[1].Text)
+
+	assert.Equal(t, "short", bounded("short"))
+	long := "a" + strings.Repeat("é", maxText)
+	cut := bounded(long)
+	assert.True(t, utf8.ValidString(cut), "cut on a rune boundary")
+	assert.Less(t, len(cut), maxText+100)
+	assert.Contains(t, cut, fmt.Sprintf("[truncated: the result was %d bytes", len(long)))
 }
 
 func TestToolsReadTheDefaultDirectory(t *testing.T) {

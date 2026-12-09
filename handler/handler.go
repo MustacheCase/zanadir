@@ -150,9 +150,9 @@ func graded(excluded []string, dir string, languages []string, findings []*match
 		list = append(list, output.Weakness{
 			Category: category,
 			Verdict:  string(assessment.Verdict),
-			Location: repoRelative(dir, assessment.Location),
-			Reason:   assessment.Reason,
-			Repair:   assessment.Repair,
+			Location: utils.Printable(repoRelative(dir, assessment.Location)),
+			Reason:   utils.Printable(assessment.Reason),
+			Repair:   utils.Printable(assessment.Repair),
 			AddTool:  assessment.AddTool,
 		})
 	}
@@ -167,11 +167,11 @@ func coverage(category string, assessment grading.Assessment, dir string) output
 	for _, tool := range assessment.Tools {
 		var locations []string
 		for _, location := range tool.Locations {
-			if rel := repoRelative(dir, location); rel != "" && !slices.Contains(locations, rel) {
+			if rel := utils.Printable(repoRelative(dir, location)); rel != "" && !slices.Contains(locations, rel) {
 				locations = append(locations, rel)
 			}
 		}
-		tools = append(tools, output.Tool{Name: tool.Name, Verdict: string(tool.Verdict), Locations: locations})
+		tools = append(tools, output.Tool{Name: utils.Printable(tool.Name), Verdict: string(tool.Verdict), Locations: locations})
 	}
 	return output.Coverage{Category: category, Verdict: string(assessment.Verdict), Tools: tools}
 }
@@ -584,9 +584,17 @@ func reportGate(merge *gate.Gate) *output.Gate {
 	}
 	required := make([]string, 0, len(merge.Checks))
 	for _, check := range merge.Checks {
-		if !slices.Contains(required, check.Context) {
-			required = append(required, check.Context)
+		if context := utils.Printable(check.Context); !slices.Contains(required, context) {
+			required = append(required, context)
 		}
 	}
-	return &output.Gate{Branch: merge.Branch, Required: required, Scanning: merge.Scanning, Problems: merge.Problems}
+	return &output.Gate{Branch: utils.Printable(merge.Branch), Required: required, Scanning: printable(merge.Scanning), Problems: printable(merge.Problems)}
+}
+
+func printable(values []string) []string {
+	var escaped []string
+	for _, value := range values {
+		escaped = append(escaped, utils.Printable(value))
+	}
+	return escaped
 }

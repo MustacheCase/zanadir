@@ -29,3 +29,20 @@ func TestMarkdownTextAndCode(t *testing.T) {
 		}
 	}
 }
+
+// Text from a repository cannot become a link, an image, a mention or a
+// terminal escape when a PR comment or job summary renders it.
+func TestMarkdownNeutralisesLinksMentionsAndControls(t *testing.T) {
+	for got, want := range map[string]string{
+		Text("see [x](https://e.example) ![i](https://e.example/i.png)"): `see \[x\](https://e.example) !\[i\](https://e.example/i.png)`,
+		Text("@octocat and @org/team"):                                   "@&#8203;octocat and @&#8203;org/team",
+		Text(`a\[b`):                                                     `a\\\[b`,
+		Text("x\x1b[2Jy\u009b"):                                          `x\\u001b\[2Jy\\u009b`,
+		Cell("[a](b) | @c"):                                              `\[a\](b) \| @&#8203;c`,
+		Code("a\x1bb"):                                                   "`a\\u001bb`",
+	} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}

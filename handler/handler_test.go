@@ -2,12 +2,16 @@ package handler
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/MustacheCase/zanadir/baseline"
 	"github.com/MustacheCase/zanadir/config"
@@ -1508,4 +1512,48 @@ func TestFixAddsAScannerBesideADependencyBot(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, botOnlySnippet(fixService, "No Such Category", result, parser.GitHub, dir))
 	assert.Nil(t, botOnlySnippet(fixService, string(models.SCA), result, "no-such-platform", dir), "no template fits")
+}
+
+// A scanned repository chooses its package names and its required checks.
+// Whatever it puts there, no report format carries a control character, a
+// line GitHub would read as a workflow command, a live link or mention, or
+// megabytes of its text.
+func TestReportsDoNotCarryRepositoryControlledMarkup(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"),
+		[]byte("on: pull_request\njobs:\n  audit:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm audit --audit-level=high\n"), 0o600))
+	names := []string{"esc\x1b]8;;https://e.example\x07link\x1b[2J", "nl\n::error::forged\n::add-mask::secret", "[x](https://e.example) ![i](https://e.example/i.png) @octocat", strings.Repeat("a", 5<<20)}
+	packages := map[string]map[string]string{}
+	for _, name := range names {
+		packages["node_modules/"+name] = map[string]string{"resolved": "github:a/b"}
+	}
+	lock, err := json.Marshal(map[string]any{"lockfileVersion": 3, "packages": packages})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "package-lock.json"), lock, 0o600))
+	fakeGate(t, &gate.Gate{Branch: "main\u009b2J", Checks: []gate.Check{{Context: "audit"}, {Context: "audit\n::error::forged"}},
+		Scanning: []string{"x\x1b[2J"}, Problems: []string{"[x](https://e.example) @octocat"}}, nil)
+	repo := &remote.Repository{Owner: "o", Name: "r"}
+
+	link := regexp.MustCompile(`[^\\]\]\(https://e\.example`)
+	for _, format := range config.OutputFormats {
+		var buf bytes.Buffer
+		require.NoError(t, h.Execute(&config.Config{Dir: dir, Output: format, Out: &buf, RequiredChecks: true, Repo: repo}), format)
+		out := buf.String()
+		assert.Contains(t, out, "installs", format)
+		assert.Less(t, len(out), 64<<10, format)
+		if i := strings.IndexFunc(out, func(r rune) bool { return r != '\n' && !unicode.IsPrint(r) }); i >= 0 {
+			t.Errorf("%s: control character at %q", format, out[max(0, i-60):min(len(out), i+20)])
+		}
+		for _, line := range strings.Split(out, "\n") {
+			assert.False(t, strings.HasPrefix(strings.TrimSpace(line), "::"), "%s: %q", format, line[:min(len(line), 120)])
+		}
+		if format == config.OutputMarkdown {
+			assert.False(t, link.MatchString(out), out)
+			assert.NotContains(t, out, "@octocat")
+		}
+	}
 }

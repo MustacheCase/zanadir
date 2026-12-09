@@ -9,6 +9,7 @@ rules:
     unless: "(?i)(?:^|\\s)--(?:validate|test)(?:[\\s=]|$)|\\bsemgrep\\s+(?:test|login|logout|lsp|publish|show|install-semgrep-pro)(?:\\s|$)"
     # semgrep ci fails on blocking findings; scan only with --error.
     exitsZeroUnless:
+      failWith: "--error"
       runMatches: "\\bsemgrep\\s+ci\\b|--error\\b"
 
   - id: "opengrep-rule"
@@ -19,6 +20,7 @@ rules:
     unless: "(?i)\\bopengrep(?:\\s+--[\\w-]+)*\\s+(?:test|validate|show|lsp)\\b"
     # opengrep ci fails on blocking findings; scan only with --error.
     exitsZeroUnless:
+      failWith: "--error"
       runMatches: "\\bopengrep(?:\\s+--[\\w-]+)*\\s+ci\\b|--error\\b"
 
   - id: "flawfinder-rule"
@@ -29,6 +31,7 @@ rules:
     unlessPackage: "(?i)^david-a-wheeler/flawfinder"
     # flawfinder exits 0 on findings; it fails only with --error-level.
     exitsZeroUnless:
+      failWith: "--error-level=1"
       input: "arguments"
       runMatches: "--error-level\\b"
 
@@ -111,6 +114,7 @@ rules:
     # Installing or compiling it, or asking its version, scans nothing.
     unless: "(?i)\\bmix\\s+(?:escript\\.install|archive\\.install|deps\\.\\w+|hex\\.\\w+)\\s|\\bsobelow\\s+--version\\b"
     exitsZeroUnless:
+      failWith: "--exit"
       input: "flags"
       runMatches: "--exit\\b"
       unknownWhen: "(?:^|\\s)--config(?:[= ]|$)"

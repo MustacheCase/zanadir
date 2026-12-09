@@ -722,3 +722,48 @@ func TestGitlabTemplatesNameAStage(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderListsTheRepairs(t *testing.T) {
+	repairs := []Repair{
+		{Category: "SCA", Verdict: "advisory", Location: ".github/workflows/ci.yml", Change: "add `--exit-code 1` to the Trivy command"},
+		{Category: "SAST", Verdict: "partial", Reason: "CodeQL analyses only go"},
+		{Category: "Linter", Verdict: "advisory"},
+	}
+	gaps := []Gap{{Category: "Unit Tests", Reason: "no ready-made snippet."}}
+	listed := "Covered, but cannot fully fail the build:\n" +
+		"  SCA (advisory, .github/workflows/ci.yml): add `--exit-code 1` to the Trivy command.\n" +
+		"  SAST (partial): CodeQL analyses only go; no one-line repair.\n" +
+		"  Linter (advisory): no one-line repair.\n"
+
+	var buf bytes.Buffer
+	assert.NoError(t, Render(&buf, Plan{Repairs: repairs}, github))
+	assert.Equal(t, listed, buf.String())
+
+	buf.Reset()
+	plan := Plan{Snippets: samplePlan().Snippets[:1], Repairs: repairs, Gaps: gaps}
+	assert.NoError(t, Render(&buf, plan, github))
+	assert.Contains(t, buf.String(), "gitleaks\n\n"+listed+"\nNot covered, with no snippet that fits:\n")
+
+	boom := errors.New("disk full")
+	for n := 0; ; n++ {
+		w := &failAfter{n: n, err: boom}
+		if err := Render(w, plan, github); err == nil {
+			assert.Greater(t, n, 8, "every write is checked")
+			break
+		} else {
+			assert.ErrorIs(t, err, boom)
+		}
+	}
+}
+
+func TestSnippetForOneCatalogueCategory(t *testing.T) {
+	service, err := NewFixService()
+	assert.NoError(t, err)
+	snippet := service.Snippet("SCA", parser.GitHub, t.TempDir(), []string{"Go"})
+	if assert.NotNil(t, snippet) {
+		assert.NotEmpty(t, snippet.Step)
+		assert.Empty(t, snippet.Why, "the caller says why it is added")
+	}
+	assert.Nil(t, service.Snippet("No Such Category", parser.GitHub, t.TempDir(), nil))
+	assert.Nil(t, service.Snippet("SCA", "no-such-platform", t.TempDir(), nil))
+}

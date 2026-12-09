@@ -90,6 +90,10 @@ type Weakness struct {
 	Location string
 	// Reason explains a verdict the workflow alone does not show.
 	Reason string
+	// Repair is the smallest change that makes the control enforcing.
+	Repair string
+	// AddTool says the repair is a tool that runs in the pipeline.
+	AddTool bool
 }
 
 // because is a weakness's reason as a clause, or nothing.

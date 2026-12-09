@@ -152,6 +152,8 @@ func graded(excluded []string, dir string, languages []string, findings []*match
 			Verdict:  string(assessment.Verdict),
 			Location: repoRelative(dir, assessment.Location),
 			Reason:   assessment.Reason,
+			Repair:   assessment.Repair,
+			AddTool:  assessment.AddTool,
 		})
 	}
 
@@ -321,6 +323,18 @@ func (h *Handler) Fix(cfg *config.Config, w io.Writer) error {
 	debugf("Detected platform: %s", platform.ID)
 
 	plan := fixService.Plan(suggestions, platform.ID, cfg.Dir, result.languages)
+	for _, weakness := range result.weaknesses {
+		if weakness.AddTool {
+			if snippet := botOnlySnippet(fixService, weakness.Category, result, platform.ID, cfg.Dir); snippet != nil {
+				plan.Snippets = append(plan.Snippets, *snippet)
+				continue
+			}
+		}
+		plan.Repairs = append(plan.Repairs, fixer.Repair{
+			Category: weakness.Category, Verdict: weakness.Verdict, Location: weakness.Location,
+			Change: weakness.Repair, Reason: weakness.Reason,
+		})
+	}
 
 	if !cfg.Write {
 		return fixer.Render(w, plan, platform)
@@ -333,7 +347,7 @@ func (h *Handler) Fix(cfg *config.Config, w io.Writer) error {
 		if _, err := fmt.Fprintln(w, "Nothing to write: no uncovered category has a snippet that fits."); err != nil {
 			return err
 		}
-		return fixer.RenderGaps(w, plan.Gaps)
+		return renderUnwritten(w, plan)
 	}
 
 	path, err := fixer.WriteWorkflow(cfg.Dir, plan)
@@ -341,6 +355,34 @@ func (h *Handler) Fix(cfg *config.Config, w io.Writer) error {
 		return err
 	}
 	if _, err := fmt.Fprintf(w, "Wrote %s (%d categories).\nIt runs as its own job, so it repeats checkout and adds a check to pull requests.\n", path, len(plan.Snippets)); err != nil {
+		return err
+	}
+	return renderUnwritten(w, plan)
+}
+
+// botOnlySnippet is a snippet for a category only a dependency bot covers: a
+// scanner that runs on pull requests, which the bot is not.
+func botOnlySnippet(fixService fixer.Fixer, category string, result *scanResult, platform, dir string) *fixer.Snippet {
+	snippet := fixService.Snippet(category, platform, dir, result.languages)
+	if snippet == nil {
+		return nil
+	}
+	var bots []string
+	for _, c := range result.covered {
+		if c.Category == category {
+			for _, tool := range c.Tools {
+				bots = append(bots, tool.Name)
+			}
+		}
+	}
+	snippet.Why = fmt.Sprintf("is covered only by %s, which cannot block a merge", strings.Join(bots, " and "))
+	return snippet
+}
+
+// renderUnwritten prints what --write leaves to the user: repairs to existing
+// workflows, which it never edits, and the gaps.
+func renderUnwritten(w io.Writer, plan fixer.Plan) error {
+	if err := fixer.RenderRepairs(w, plan.Repairs); err != nil {
 		return err
 	}
 	return fixer.RenderGaps(w, plan.Gaps)

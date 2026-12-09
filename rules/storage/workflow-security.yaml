@@ -13,6 +13,7 @@ rules:
     categories: ["Workflow Security"]
     regex: "(?i)(?:^|[^\\w-])pinact\\s+run(?:\\s|$)"
     exitsZeroUnless:
+      failWith: "--check"
       runMatches: "(?i)(?:^|\\s)--(?:check|diff|fix=false)(?:\\s|$)"
 
   - id: "zizmor-rule"
@@ -35,6 +36,7 @@ rules:
     categories: ["Workflow Security"]
     regex: "(?i)^zizmorcore/zizmor-action$"
     exitsZeroUnless:
+      failWith: "false"
       input: "advanced-security"
       runMatches: "(?i)^false$"
 
@@ -65,6 +67,8 @@ rules:
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
     categories: ["Workflow Security"]
     regex: "(?i)ossf/scorecard-action|\\bscorecard\\b"
+    # Its action supports push and schedule; pull_request is experimental.
+    noPullRequests: true
 
   # CodeQL's actions language finds injection and other workflow flaws.
   - id: "codeql-actions-rule"

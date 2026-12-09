@@ -6,6 +6,7 @@ rules:
     regex: "(?i)\\bfossa\\b"
     # Analysis only uploads; fossa test (run-tests: true in the action) fails on policy issues.
     exitsZeroUnless:
+      failWith: "true"
       input: "run-tests"
       runMatches: "(?i)\\bfossa\\s+(?:container\\s+)?test\\b|^true$"
 
@@ -68,6 +69,7 @@ rules:
     categories: ["License Compliance"]
     regex: "(?i)(?:^|[\\s/])license-checker(?:-rseidelsohn)?(?:[\\s@]|$)"
     exitsZeroUnless:
+      failWith: "--failOn <licenses>"
       runMatches: "(?:^|\\s)--(?:failOn|onlyAllow)(?:[= ]|$)"
 
   # pip-licenses only lists licences unless --fail-on (-F) or --allow-only (-A)
@@ -82,6 +84,7 @@ rules:
     categories: ["License Compliance"]
     regex: "(?i)(?:^|[\\s/])pip-licenses(?:[\\s@:]|$)|(?:^|[\\s/])(?:python[\\d.]*|py)(?:\\s+-\\S+)*\\s+-m\\s+piplicenses(?:\\s|$)"
     exitsZeroUnless:
+      failWith: "--fail-on <licenses>"
       input: "args"
       runMatches: "(?:^|\\s)(?:--fa(?:i(?:l(?:-(?:on?)?)?)?)?|--a(?:l(?:l(?:o(?:w(?:-(?:o(?:n(?:ly?)?)?)?)?)?)?)?)?|-[sluad]*[FA]\\S*)(?:[=\\s\\\"';&|)]|$)"
 

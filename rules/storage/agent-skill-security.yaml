@@ -76,5 +76,6 @@ rules:
     categories: ["Agent Skill Security"]
     regex: "(?i)^frank-masciopinto/ironheights$"
     exitsZeroUnless:
+      failWith: "scan"
       input: "mode"
       runMatches: "(?i)^\\s*(?:scan|both)?\\s*$"

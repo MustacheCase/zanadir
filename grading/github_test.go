@@ -2920,6 +2920,33 @@ jobs:
 	}
 }
 
+func TestPackerGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"packer validate .":                          Enforcing,
+		"packer validate -syntax-only image.pkr.hcl": Enforcing,
+		"packer fmt -check -recursive .":             Enforcing,
+		"packer fmt --check image.pkr.hcl":           Enforcing,
+		"packer validate . || true":                  Advisory,
+		"packer fmt -check . || true":                Advisory,
+		"packer init .":                              "",
+		"packer build image.pkr.hcl":                 "",
+		"packer fmt -diff -recursive .":              "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  packer:
+    steps:
+      - run: `+run+`
+`)
+		if expected == "" {
+			assert.NotContains(t, verdicts, "Linter", run)
+			continue
+		}
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 func TestScalafmtGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"sbt scalafmtCheckAll":                   Enforcing,

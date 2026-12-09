@@ -580,6 +580,47 @@ jobs:
 	assert.Empty(t, runs["actions/github-script"])
 }
 
+func TestGithubParserWrapsJuliaShellSteps(t *testing.T) {
+	artifact := parseOne(t, `on: pull_request
+jobs:
+  julia:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: julia --color=yes {0}
+        run: |
+          using Pkg
+          Pkg.test(coverage=true)
+      - shell: bash
+        run: echo ok
+`)
+	require.Len(t, artifact.Jobs, 2)
+	assert.Equal(t, "julia -e 'using Pkg\nPkg.test(coverage=true)\n'", artifact.Jobs[0].Run)
+	assert.Equal(t, "echo ok", artifact.Jobs[1].Run)
+}
+
+func TestGithubParserWrapsRscriptShellSteps(t *testing.T) {
+	artifact := parseOne(t, `on: pull_request
+jobs:
+  rcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: Rscript {0}
+        run: lintr::lint_package()
+      - shell: Rscript {0}
+        run: |
+          tests <- testthat::test_local(reporter = 'summary')
+      - shell: Rscript.exe {0}
+        run: lintr::lint_dir()
+      - shell: bash
+        run: echo ok
+`)
+	require.Len(t, artifact.Jobs, 4)
+	assert.Equal(t, "Rscript -e 'lintr::lint_package()'", artifact.Jobs[0].Run)
+	assert.Equal(t, "Rscript -e 'tests <- testthat::test_local(reporter = '\\''summary'\\'')\n'", artifact.Jobs[1].Run)
+	assert.Equal(t, "Rscript -e 'lintr::lint_dir()'", artifact.Jobs[2].Run)
+	assert.Equal(t, "echo ok", artifact.Jobs[3].Run)
+}
+
 func TestGithubParserReadsGoreleaserActionArgs(t *testing.T) {
 	artifact := parseOne(t, "on: {push: {tags: ['v*']}}\njobs:\n  release:\n    runs-on: x\n    steps:\n      - uses: goreleaser/goreleaser-action@v6\n        with:\n          args: release --clean\n      - uses: goreleaser/goreleaser-action@v6\n")
 	var runs []string
@@ -587,6 +628,36 @@ func TestGithubParserReadsGoreleaserActionArgs(t *testing.T) {
 		runs = append(runs, job.Run)
 	}
 	assert.ElementsMatch(t, []string{"goreleaser release --clean", "goreleaser"}, runs)
+}
+
+// r-lib/actions/check-r-package runs R CMD check with its args input, which
+// replaces the action's default when it is set, even to nothing.
+func TestGithubParserReadsCheckRPackageActionArgs(t *testing.T) {
+	artifact := parseOne(t, "on: pull_request\njobs:\n  rcmdcheck:\n    runs-on: x\n    steps:\n"+
+		"      - uses: r-lib/actions/check-r-package@v2\n"+
+		"      - uses: r-lib/actions/check-r-package@v2\n        with:\n          args: 'c(\"--no-manual\", \"--no-tests\")'\n"+
+		"      - uses: r-lib/actions/check-r-package@v2\n        with:\n          args: '\"--no-manual\"'\n"+
+		"      - uses: r-lib/actions/check-r-package@v2\n        with:\n          args: ''\n")
+	var runs []string
+	for _, job := range artifact.Jobs {
+		runs = append(runs, job.Run)
+	}
+	assert.Equal(t, []string{`R CMD check c("--no-manual", "--as-cran")`, `R CMD check c("--no-manual", "--no-tests")`, `R CMD check "--no-manual"`, "R CMD check "}, runs)
+}
+
+func TestGithubParserReadsBlackActionAsItsCommand(t *testing.T) {
+	artifact := parseOne(t, "on: pull_request\njobs:\n  format:\n    runs-on: x\n    steps:\n"+
+		"      - uses: psf/black@stable\n"+
+		"      - uses: psf/black@stable\n        with:\n          options: --check --verbose -l88\n          src: ./sgm ./scripts\n"+
+		"      - uses: psf/black@stable\n        with:\n          options: --line-length 101\n"+
+		"      - uses: psf/black@stable\n        with:\n          options: ''\n"+
+		"      - uses: psf/black@stable\n        with:\n          black_args: knowledge_storm --check\n          options: --line-length 101\n")
+	var runs []string
+	for _, job := range artifact.Jobs {
+		runs = append(runs, job.Run)
+	}
+	assert.Equal(t, []string{"black --check --diff .", "black --check --verbose -l88 ./sgm ./scripts", "black --line-length 101 .",
+		"black .", "black knowledge_storm --check"}, runs, "options replaces the default, and black_args replaces options and src")
 }
 
 func TestGithubParserReadsTrivyActionAsItsCommand(t *testing.T) {

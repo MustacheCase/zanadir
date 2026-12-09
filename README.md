@@ -28,6 +28,10 @@ quality checks are missing, or wired so they cannot fail a build.
   `--exit-code 1`, is present but cannot stop a merge. zanadir grades each
   control *enforcing*, *partial*, *advisory* or *unknown* rather than just
   covered; see [Effectiveness](#effectiveness).
+- **How do I find `continue-on-error` on security steps in GitHub Actions?**
+  `zanadir scan --dir .` reports each scanner, test or linter step it
+  recognises that has `continue-on-error: true` as *advisory*, along with its workflow
+  file. `--fail-on-weakened` fails CI when one appears.
 - **Is that check required to merge?** With `--required-checks`, a control
   only counts as enforcing when branch protection or a ruleset requires it.
 - **What do I add?** `zanadir fix` prints ready-to-paste CI configuration for
@@ -521,8 +525,8 @@ Three rules keep the number honest:
   zizmor, actionlint, Scorecard or poutine, and a CircleCI-only repository is
   not scored on it. **Agent Skill Security** needs a `SKILL.md` outside
   dependency and test directories; it is credited for Cisco Skill Scanner,
-  SkillSpector or Snyk Agent Scan run in CI. To check the skills themselves,
-  see [`zanadir skills`](#zanadir-skills).
+  SkillSpector, Snyk Agent Scan or Ironheights run in CI. To check the skills
+  themselves, see [`zanadir skills`](#zanadir-skills).
 
   The rest apply to any codebase, and the ones that arguably do not — load
   testing a library, an SBOM for something that ships nothing — cannot be told
@@ -1295,14 +1299,17 @@ results. The Markdown lists errors first, at most 50 findings, and starts with
 `<!-- zanadir-skills-report -->` so a workflow can update its last comment.
 
 `--home` checks the skills agents load for you in every project:
-`~/.claude/skills` (or `$CLAUDE_CONFIG_DIR/skills`) for Claude Code,
-`~/.agents/skills` and `~/.codex/skills` for Codex, and `~/.cursor/skills` for
-Cursor, which reads the others too. A skill folder that is a symlink is read
-where it points, as the agents do, and a skill linked from two places is
-checked once. Skills inside installed plugins are not read yet. Dependency, test and `.git` directories are
-skipped. `--repo` fetches only the skill directories' files, as `scan --repo`
-fetches only CI files, and needs GitHub's file list to find them: a repository
-too large for one listing has to be cloned and checked with `--dir`.
+`~/.claude/skills` (or `$CLAUDE_CONFIG_DIR/skills`) and enabled user-scoped
+Claude Code plugins from `installed_plugins.json` (under `~/.claude/plugins`,
+`$CLAUDE_CONFIG_DIR/plugins`, or `$CLAUDE_CODE_PLUGIN_CACHE_DIR`, shown as
+`plugin <name>@<marketplace>/skills/...`), `~/.agents/skills` and
+`~/.codex/skills` for Codex, and `~/.cursor/skills` for Cursor, which reads the
+others too. A skill folder that is a symlink is read where it points, as the
+agents do, and a skill reached from two places is checked once. Dependency,
+test and `.git` directories are skipped. `--repo` fetches only the skill
+directories' files, as `scan --repo` fetches only CI files, and needs GitHub's
+file list to find them: a repository too large for one listing has to be cloned
+and checked with `--dir`.
 
 ## Contributors
 

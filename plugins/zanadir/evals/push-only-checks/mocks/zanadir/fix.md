@@ -59,6 +59,11 @@ Workflow Security and Hardening is not covered. Add to .github/workflows/securit
 
   https://github.com/zizmorcore/zizmor
 
+Covered, but cannot fully fail the build:
+  Linter (partial, .github/workflows/ci.yml): run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it.
+  SCA (partial, .github/workflows/ci.yml): run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it.
+  Unit Tests (partial, .github/workflows/ci.yml): run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it.
+
 Not covered, with no snippet that fits:
   End-of-Life Package Checkers: Trivy checks a container image, and there is no Dockerfile at the repository root to build one. If it does not apply here, exclude it with -e "End Of Life".
   Code Coverage Tools: no ready-made snippet for this repository; suggested tools: Codecov, Coveralls.

@@ -202,7 +202,8 @@
     {
       "category": "SCA",
       "verdict": "advisory",
-      "location": ".github/workflows/ci.yml"
+      "location": ".github/workflows/ci.yml",
+      "repair": "add `--exit-code 1` to the Trivy command"
     }
   ],
   "notApplicable": [

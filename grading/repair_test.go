@@ -39,6 +39,9 @@ func TestRepairs(t *testing.T) {
 		Regex:     regexp.MustCompile(`^acme/toggle$`),
 		ExitsZero: &rules.ExitsZeroUnless{Input: "fail", RunMatches: regexp.MustCompile(`^true$`), FailWith: "true"},
 	}
+	both := []string{rules.FieldJobPackage, rules.FieldJobRun}
+	toggleRun := &rules.Rule{ID: "toggle-run", ApplyOn: both, Regex: regexp.MustCompile(`\bacme\b`), ExitsZero: &rules.ExitsZeroUnless{Input: "fail", RunMatches: regexp.MustCompile(`\bcheck\b|^true$`), FailWith: "true"}}
+	actionRun := &rules.Rule{ID: "action-run", ApplyOn: both, Regex: regexp.MustCompile(`\bacme\b`), ExitsZero: &rules.ExitsZeroUnless{Input: "args", RunMatches: regexp.MustCompile(`--fail\b`), FailWith: "--fail"}}
 	never := &rules.Rule{ID: "never", ApplyOn: []string{rules.FieldJobPackage}, Regex: regexp.MustCompile(`^acme/never$`), ExitsZero: &rules.ExitsZeroUnless{Never: true}}
 
 	at := func(location string, triggers []models.Trigger, job *models.Job, rule *rules.Rule) *matcher.Finding {
@@ -84,6 +87,8 @@ func TestRepairs(t *testing.T) {
 		{"a missing argument input", at(gh, pullRequest, &models.Job{Package: "acme/action"}, action), "set `args: --fail` on the step"},
 		{"an argument input without the flag", at(gh, pullRequest, &models.Job{Package: "acme/action", With: map[string]string{"args": "-v"}}, action), "set `args: -v --fail` on the step"},
 		{"a toggle input", at(gh, pullRequest, &models.Job{Package: "acme/toggle", With: map[string]string{"fail": "false"}}, toggle), "set `fail: true` on the step"},
+		{"an input value is not added to a command", at(gh, pullRequest, &models.Job{Run: "acme report"}, toggleRun), ""},
+		{"an input flag is added to a command", at(gh, pullRequest, &models.Job{Run: "acme report"}, actionRun), "add `--fail` to the Acme command"},
 		{"a tool that never fails", at(gh, pullRequest, &models.Job{Package: "acme/never"}, never), ""},
 		{"an unknown verdict is not repaired", at(gh, pullRequest, &models.Job{Run: "trivy fs --exit-code ${{ inputs.code }} ."}, trivy), ""},
 		{"GitHub push only", at(gh, []models.Trigger{{Event: "push"}}, &models.Job{}, nil), "run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it"},

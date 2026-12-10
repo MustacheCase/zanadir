@@ -72,7 +72,7 @@ type FileExitsZeroUnless struct {
 	// check: run by a pre-commit hook it fails the hook, as if it checked.
 	HookRewrites bool `yaml:"hookRewrites"`
 	// FailWith is the flag, or the Input value, that fix tells a user to add;
-	// RunMatches must match it.
+	// RunMatches must match it. Only a flag is suggested for a command.
 	FailWith string `yaml:"failWith"`
 }
 

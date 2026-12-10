@@ -106,7 +106,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: mustachecase/zanadir-action@v1.42
+      - uses: mustachecase/zanadir-action@v1.43
         with:
           dir: .
 ```
@@ -163,11 +163,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Fail if this pull request weakens CI
-        run: docker run --rm -v "$PWD:/repo" -e GITHUB_TOKEN mustachecase/zanadir scan --dir /repo --compare "$BASE"
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          GITHUB_TOKEN: ${{ github.token }}
+      - uses: mustachecase/zanadir-action@v1.43
+        with:
+          dir: .
+          compare: ${{ github.event.pull_request.base.sha }}
 ```
 
 ## zanadir and OpenSSF Scorecard

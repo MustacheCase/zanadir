@@ -208,7 +208,8 @@
     {
       "category": "Secrets Detection",
       "verdict": "advisory",
-      "location": ".github/workflows/ci.yml"
+      "location": ".github/workflows/ci.yml",
+      "repair": "let Gitleaks's exit status fail the step: drop the `|| …` or the `if` that discards it"
     }
   ],
   "notApplicable": [

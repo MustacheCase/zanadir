@@ -213,17 +213,20 @@
     {
       "category": "Linter",
       "verdict": "partial",
-      "location": ".github/workflows/ci.yml"
+      "location": ".github/workflows/ci.yml",
+      "repair": "run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it"
     },
     {
       "category": "SCA",
       "verdict": "partial",
-      "location": ".github/workflows/ci.yml"
+      "location": ".github/workflows/ci.yml",
+      "repair": "run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it"
     },
     {
       "category": "Unit Tests",
       "verdict": "partial",
-      "location": ".github/workflows/ci.yml"
+      "location": ".github/workflows/ci.yml",
+      "repair": "run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it"
     }
   ],
   "notApplicable": [

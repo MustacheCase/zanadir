@@ -348,8 +348,8 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool, to
 		}
 	}
 	failWith := ""
-	if rule.ExitsZero != nil {
-		failWith = rule.ExitsZero.FailWith
+	if e := rule.ExitsZero; e != nil && (e.Input == "" || strings.HasPrefix(e.FailWith, "-")) {
+		failWith = e.FailWith
 	}
 	if verdict, weakening, weakened := weakenedRuns(rule.Weakened, run, commands); weakened {
 		return verdict, flagRepair(job, tool, failWith, weakening), true
@@ -385,8 +385,8 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool, to
 			return Unknown, "", true
 		}
 		matched = []string{value}
-		if repair != "" {
-			repair = inputRepair(check.Input, value, failWith)
+		if check.FailWith != "" {
+			repair = inputRepair(check.Input, value, check.FailWith)
 		}
 	}
 	verdict, found := exitsZero(check, matched, configs)

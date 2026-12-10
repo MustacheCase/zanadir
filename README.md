@@ -350,7 +350,13 @@ zanadir scan --dir . --output table
 
 **Sample Output:**
 ```
-Coverage 10/11 - 1 category needs attention:
+Coverage 10/11 - 2 categories need attention:
+
+1 covered category is weakened:
+  Secrets Detection is advisory (.github/workflows/ci.yml)
+    Fix: remove `continue-on-error: true` from the step.
+
+1 category is not covered:
 
 |--------------------------------|--------------------------------|-------------------|
 |            CATEGORY            |          DESCRIPTION           |  SUGGESTED TOOLS  |
@@ -369,7 +375,10 @@ Coverage 10/11 - 1 category needs attention:
   ...
 ```
 
-The covered categories come last, each with the tools found for it. A tool
+Controls that are present but cannot fully fail the build come first, each
+with the change that fixes it (see [Effectiveness](#effectiveness)). The
+categories with no tooling follow, then the covered categories, each with the
+tools found for it. A tool
 whose run cannot block a merge shows its grade (see
 [Effectiveness](#effectiveness)). A rule that covers several
 tools, such as the test command one, names the one it matched: `pytest`,
@@ -476,7 +485,14 @@ adding a new one on every push.
 <!-- zanadir-report -->
 ### zanadir
 
-Coverage 10/11 - 1 category needs attention:
+Coverage 10/11 - 2 categories need attention:
+
+**1 covered category is weakened:**
+
+- `Secrets Detection` is **advisory** in `.github/workflows/ci.yml`
+  - Fix: remove `continue-on-error: true` from the step.
+
+**1 category is not covered:**
 
 | Category | Description | Suggested tools |
 | --- | --- | --- |
@@ -687,15 +703,21 @@ on:
   push: {branches: [main]}         # pull requests are never checked
 ```
 
-A scan now grades each control it finds and reports the ones that protect less
-than their presence suggests:
+A scan now grades each control it finds and leads with the ones that protect
+less than their presence suggests, with the change that fixes each:
 
 ```
 3 covered categories are weakened:
   Linter is partial (.github/workflows/pushonly.yml)
+    Fix: run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it.
   SCA is advisory (.github/workflows/nightly.yml)
+    Fix: run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it.
   Secrets Detection is advisory (.github/workflows/ci.yml)
+    Fix: remove `continue-on-error: true` from the step.
 ```
+
+The SARIF result for a weakened control carries the same fix in its message,
+so a code scanning alert says what to change.
 
 | Verdict | Meaning |
 |---|---|
@@ -888,7 +910,9 @@ when its own step only reports, such as `trivy-action` writing SARIF without
 ```
 2 covered categories are weakened:
   SAST is partial (.github/workflows/codeql.yml): its check is not required to merge
+    Fix: require the `Analyze` check in the default branch's ruleset or branch protection.
   Secrets Detection is partial (.github/workflows/secrets.yml): its check is not required to merge
+    Fix: require the `gitleaks` check in the default branch's ruleset or branch protection.
 
 Merge settings for main:
   Required to merge: build (ubuntu-latest), build (macos-latest).
@@ -919,6 +943,7 @@ useful answer than either "you have no SCA" or "you are covered":
 ```
 1 covered category is weakened:
   SCA is advisory (.github/dependabot.yml)
+    Fix: add a scanner that runs on pull requests: Dependabot proposes updates but cannot block a merge.
 ```
 
 ### Platform coverage

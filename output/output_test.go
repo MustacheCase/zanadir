@@ -505,12 +505,12 @@ func TestResponse_MarkdownOmitsTheTableWhenCovered(t *testing.T) {
 func sampleWeaknesses() []Weakness {
 	return []Weakness{
 		{Category: "Linter", Verdict: "partial", Location: ".github/workflows/push.yml"},
-		{Category: "Secrets Detection", Verdict: "advisory", Location: ".github/workflows/ci.yml"},
+		{Category: "Secrets Detection", Verdict: "advisory", Location: ".github/workflows/ci.yml", Repair: "remove `continue-on-error: true` from the step"},
 	}
 }
 
-// A control that is present but cannot fail the build is reported below the
-// table: a missing category is still the more actionable finding.
+// A control that is present but cannot fail the build leads the report, with
+// its fix, above the table of missing categories.
 func TestResponse_TableListsWeakenedControls(t *testing.T) {
 	service := NewOutputService()
 
@@ -529,11 +529,20 @@ func TestResponse_TableListsWeakenedControls(t *testing.T) {
 	if !strings.Contains(out, "2 covered categories are weakened:") {
 		t.Errorf("weakened headline missing:\n%s", out)
 	}
-	if !strings.Contains(out, "Secrets Detection is advisory (.github/workflows/ci.yml)") {
-		t.Errorf("weakness detail missing:\n%s", out)
+	if !strings.HasPrefix(out, "Coverage 9/11 - 4 categories need attention:\n\n2 covered categories are weakened:\n") {
+		t.Errorf("the weakened block should follow the headline, which counts it:\n%s", out)
 	}
-	if strings.Index(out, "SUGGESTED TOOLS") > strings.Index(out, "are weakened") {
-		t.Error("the table should come before the weakened block")
+	if !strings.Contains(out, "  Secrets Detection is advisory (.github/workflows/ci.yml)\n    Fix: remove `continue-on-error: true` from the step.\n") {
+		t.Errorf("weakness detail and fix missing:\n%s", out)
+	}
+	if !strings.Contains(out, "  Linter is partial (.github/workflows/push.yml)\n  Secrets") {
+		t.Errorf("a weakness without a repair has no fix line:\n%s", out)
+	}
+	if !strings.Contains(out, "\n2 categories are not covered:\n\n|") {
+		t.Errorf("the table needs its own headline after the weakened block:\n%s", out)
+	}
+	if strings.Index(out, "SUGGESTED TOOLS") < strings.Index(out, "are weakened") {
+		t.Error("the weakened block should come before the table")
 	}
 }
 
@@ -553,11 +562,11 @@ func TestResponse_TableListsWeaknessesWithNothingMissing(t *testing.T) {
 		}
 	})
 
-	if !strings.Contains(out, "all categories are covered.") {
-		t.Errorf("expected the all-clear:\n%s", out)
+	if !strings.HasPrefix(out, "Coverage 11/11 - 1 category needs attention:\n\n1 covered category is weakened:\n") {
+		t.Errorf("a weakened control is not an all-clear:\n%s", out)
 	}
-	if !strings.Contains(out, "1 covered category is weakened:") {
-		t.Errorf("expected the singular headline:\n%s", out)
+	if strings.Contains(out, "not covered") || strings.Contains(out, "|---") {
+		t.Errorf("expected no table with nothing missing:\n%s", out)
 	}
 }
 
@@ -588,8 +597,34 @@ func TestResponse_MarkdownListsWeakenedControls(t *testing.T) {
 	if !strings.Contains(out, "**2 covered categories are weakened:**") {
 		t.Errorf("weakened headline missing:\n%s", out)
 	}
-	if !strings.Contains(out, "- `Linter` is **partial** in `.github/workflows/push.yml`") {
+	if !strings.Contains(out, "- `Linter` is **partial** in `.github/workflows/push.yml`\n- `Secrets") {
 		t.Errorf("weakness detail missing:\n%s", out)
+	}
+	if !strings.Contains(out, "- `Secrets Detection` is **advisory** in `.github/workflows/ci.yml`\n  - Fix: remove `continue-on-error: true` from the step.\n") {
+		t.Errorf("fix missing:\n%s", out)
+	}
+	if !strings.Contains(out, "Coverage 11/11 - 2 categories need attention:") {
+		t.Errorf("the headline should count the weakened controls:\n%s", out)
+	}
+}
+
+func TestResponse_MarkdownLeadsWithWeakenedControls(t *testing.T) {
+	out := captureStdout(func() {
+		report := Report{Suggestions: getSampleSuggestions(), Format: config.OutputMarkdown, Score: score.Score{Covered: 9, Total: 11},
+			Weakened: sampleWeaknesses(), NotApplicable: []string{"IaC Security"}, Gate: &Gate{Branch: "main"}}
+		if err := NewOutputService().Response(report); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	order := []string{"4 categories need attention:", "**2 covered categories are weakened:**", "**2 categories are not covered:**", "| Category |", "Merge settings for main", "not applicable"}
+	last := -1
+	for _, part := range order {
+		at := strings.Index(out, part)
+		if at <= last {
+			t.Fatalf("%q is missing or out of order:\n%s", part, out)
+		}
+		last = at
 	}
 }
 
@@ -640,6 +675,13 @@ func TestRenderWeakenedPropagatesWriteErrors(t *testing.T) {
 	t.Run("part way through the list", func(t *testing.T) {
 		// The headline and the first weakness land, the second does not.
 		w := &failAfterWriter{ok: 2, err: boom}
+		if err := renderWeakened(w, weaknesses, false); !errors.Is(err, boom) {
+			t.Errorf("expected the write error to propagate, got %v", err)
+		}
+	})
+
+	t.Run("on a fix", func(t *testing.T) {
+		w := &failAfterWriter{ok: 3, err: boom}
 		if err := renderWeakened(w, weaknesses, false); !errors.Is(err, boom) {
 			t.Errorf("expected the write error to propagate, got %v", err)
 		}
@@ -753,6 +795,13 @@ func TestRenderPropagatesErrorsFromTheBlocksBelowTheTable(t *testing.T) {
 
 	t.Run("weakened", func(t *testing.T) {
 		err := render(failOnWriter{substr: "are weakened", err: boom}, report)
+		if !errors.Is(err, boom) {
+			t.Errorf("expected the write error to propagate, got %v", err)
+		}
+	})
+
+	t.Run("the table's headline", func(t *testing.T) {
+		err := render(failOnWriter{substr: "not covered", err: boom}, report)
 		if !errors.Is(err, boom) {
 			t.Errorf("expected the write error to propagate, got %v", err)
 		}

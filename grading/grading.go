@@ -385,7 +385,10 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool, to
 			return Unknown, "", true
 		}
 		matched = []string{value}
-		if check.FailWith != "" {
+		switch {
+		case check.SeparateStep:
+			repair = fmt.Sprintf("add a second `%s` step with `%s: %s` after this one", job.Package, check.Input, check.FailWith)
+		case check.FailWith != "":
 			repair = inputRepair(check.Input, value, check.FailWith)
 		}
 	}

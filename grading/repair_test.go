@@ -42,6 +42,7 @@ func TestRepairs(t *testing.T) {
 	both := []string{rules.FieldJobPackage, rules.FieldJobRun}
 	toggleRun := &rules.Rule{ID: "toggle-run", ApplyOn: both, Regex: regexp.MustCompile(`\bacme\b`), ExitsZero: &rules.ExitsZeroUnless{Input: "fail", RunMatches: regexp.MustCompile(`\bcheck\b|^true$`), FailWith: "true"}}
 	actionRun := &rules.Rule{ID: "action-run", ApplyOn: both, Regex: regexp.MustCompile(`\bacme\b`), ExitsZero: &rules.ExitsZeroUnless{Input: "args", RunMatches: regexp.MustCompile(`--fail\b`), FailWith: "--fail"}}
+	separate := &rules.Rule{ID: "separate", ApplyOn: []string{rules.FieldJobPackage}, Regex: regexp.MustCompile(`^acme/scan$`), ExitsZero: &rules.ExitsZeroUnless{Input: "test", RunMatches: regexp.MustCompile(`^true$`), FailWith: "true", SeparateStep: true}}
 	never := &rules.Rule{ID: "never", ApplyOn: []string{rules.FieldJobPackage}, Regex: regexp.MustCompile(`^acme/never$`), ExitsZero: &rules.ExitsZeroUnless{Never: true}}
 
 	at := func(location string, triggers []models.Trigger, job *models.Job, rule *rules.Rule) *matcher.Finding {
@@ -89,6 +90,7 @@ func TestRepairs(t *testing.T) {
 		{"a toggle input", at(gh, pullRequest, &models.Job{Package: "acme/toggle", With: map[string]string{"fail": "false"}}, toggle), "set `fail: true` on the step"},
 		{"an input value is not added to a command", at(gh, pullRequest, &models.Job{Run: "acme report"}, toggleRun), ""},
 		{"an input flag is added to a command", at(gh, pullRequest, &models.Job{Run: "acme report"}, actionRun), "add `--fail` to the Acme command"},
+		{"an input that replaces the scan goes on a second step", at(gh, pullRequest, &models.Job{Package: "acme/scan"}, separate), "add a second `acme/scan` step with `test: true` after this one"},
 		{"a tool that never fails", at(gh, pullRequest, &models.Job{Package: "acme/never"}, never), ""},
 		{"an unknown verdict is not repaired", at(gh, pullRequest, &models.Job{Run: "trivy fs --exit-code ${{ inputs.code }} ."}, trivy), ""},
 		{"GitHub push only", at(gh, []models.Trigger{{Event: "push"}}, &models.Job{}, nil), "run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it"},
@@ -195,6 +197,7 @@ func TestRepairsMakeTheCatalogueEnforcing(t *testing.T) {
 		{Package: "benchmark-action/github-action-benchmark", With: map[string]string{"fail-on-alert": "false"}},
 		{Package: "oasdiff/oasdiff-action/breaking", With: map[string]string{"fail-on": ""}},
 		{Package: "bridgecrewio/checkov-action", With: map[string]string{"soft_fail": "true"}},
+		{Package: "fossas/fossa-action", With: map[string]string{"api-key": "x"}},
 	}
 	for _, job := range jobs {
 		name := job.Run + job.Package
@@ -227,6 +230,7 @@ var (
 	setInput    = regexp.MustCompile("^set `([^`:]+): ([^`]*)` on the step$")
 	removeInput = regexp.MustCompile("^remove `([^`:]+): [^`]*` from the step$")
 	swallowed   = regexp.MustCompile("exit status fail the step")
+	secondStep  = regexp.MustCompile("^add a second `([^`]+)` step with `([^`:]+): ([^`]*)` after this one$")
 )
 
 // apply makes the change a repair describes, as a user would.
@@ -250,6 +254,9 @@ func apply(t *testing.T, job *models.Job, repair string) *models.Job {
 	case setInput.MatchString(repair):
 		m := setInput.FindStringSubmatch(repair)
 		fixed.With[m[1]] = m[2]
+	case secondStep.MatchString(repair):
+		m := secondStep.FindStringSubmatch(repair)
+		return &models.Job{Package: m[1], With: map[string]string{m[2]: m[3]}}
 	case removeInput.MatchString(repair):
 		delete(fixed.With, removeInput.FindStringSubmatch(repair)[1])
 	default:

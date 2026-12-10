@@ -243,6 +243,10 @@ func TestCustomRulesAreChecked(t *testing.T) {
 		{"failWith that would not make the tool fail", func(r *rules.FileRule) {
 			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{RunMatches: "--exit-code[= ]+0*[1-9]", FailWith: "--exit-code 0"}
 		}, "does not match runMatches"},
+		{"separateStep without failWith", func(r *rules.FileRule) {
+			r.ApplyOn = []string{rules.FieldJobPackage}
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{RunMatches: "^true$", Input: "test", SeparateStep: true}
+		}, "separateStep needs input and failWith"},
 		{"exitsZeroUnless input without packages", func(r *rules.FileRule) {
 			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{RunMatches: "--fail", Input: "arguments"}
 		}, "input needs Job.Package in applyOn"},

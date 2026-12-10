@@ -1557,3 +1557,88 @@ func TestReportsDoNotCarryRepositoryControlledMarkup(t *testing.T) {
 		}
 	}
 }
+
+func TestRegressions(t *testing.T) {
+	coverage := func(category, verdict string, tools ...string) output.Coverage {
+		c := output.Coverage{Category: category, Verdict: verdict}
+		for _, name := range tools {
+			c.Tools = append(c.Tools, output.Tool{Name: name})
+		}
+		return c
+	}
+	base := &scanResult{covered: []output.Coverage{
+		coverage("SCA", "enforcing", "Trivy"),
+		coverage("Secrets Detection", "enforcing", "Gitleaks"),
+		coverage("Linter", "partial", "ESLint"),
+		coverage("SAST", "enforcing", "CodeQL"),
+		coverage("Unit Tests", "unknown", "go test"),
+		coverage("IaC Security", "enforcing", "Checkov"),
+		coverage("Coverage", "advisory", "Codecov"),
+	}}
+	head := &scanResult{
+		covered: []output.Coverage{
+			coverage("SCA", "advisory", "Trivy"),
+			coverage("Linter", "partial", "ESLint"),
+			coverage("SAST", "unknown", "CodeQL"),
+			coverage("Unit Tests", "advisory", "go test"),
+			coverage("Coverage", "enforcing", "Codecov"),
+		},
+		weaknesses: []output.Weakness{{Category: "SCA", Verdict: "advisory", Location: "ci.yml", Repair: "add `--exit-code 1` to the Trivy command"}},
+		skipped:    []string{"IaC Security"},
+	}
+	assert.Equal(t, []output.Regression{
+		{Category: "SCA", Was: "enforcing", Now: "advisory", Location: "ci.yml", Repair: "add `--exit-code 1` to the Trivy command"},
+		{Category: "Secrets Detection", Was: "enforcing", Now: output.NotCovered, Removed: []string{"Gitleaks"}},
+	}, regressions(base, head), "unknown either side, the same verdict, a better one and a category head rules out are not regressions")
+}
+
+// A pull request that removes a scanner or lets one pass fails; one that
+// leaves CI as it was passes without a word about the rest.
+func TestExecuteComparesWithTheBase(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	checkout := func(steps string) string {
+		dir := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"),
+			[]byte("on: pull_request\njobs:\n  scan:\n    runs-on: x\n    steps:\n"+steps), 0o600))
+		return dir
+	}
+	base := checkout("      - run: trivy fs --exit-code 1 .\n      - run: gitleaks detect\n")
+
+	var buf bytes.Buffer
+	unrelated := checkout("      - run: trivy fs --exit-code 1 .\n      - run: gitleaks detect\n      - run: echo docs\n")
+	require.NoError(t, h.Execute(&config.Config{Dir: unrelated, CompareDir: base, Compare: "main", Output: config.OutputTable, Out: &buf}))
+	assert.Equal(t, "No CI regressions against main.\n", buf.String())
+
+	buf.Reset()
+	weakened := checkout("      - run: trivy fs --exit-code 1 .\n        continue-on-error: true\n")
+	err = h.Execute(&config.Config{Dir: weakened, CompareDir: base, Output: config.OutputTable, Out: &buf})
+	var enforceErr *models.EnforceError
+	require.ErrorAs(t, err, &enforceErr)
+	assert.Equal(t, "CI got worse than "+base+" in SCA, Secrets Detection", err.Error())
+	assert.Contains(t, buf.String(), "SCA was enforcing, now advisory (.github/workflows/ci.yml): remove `continue-on-error: true` from the step.\n")
+	assert.Contains(t, buf.String(), "Secrets Detection was enforcing, now not covered: Gitleaks removed.\n")
+
+	assert.ErrorContains(t, h.Execute(&config.Config{Dir: weakened, CompareDir: filepath.Join(base, "missing"), Out: &buf}), "scanning the base")
+	boom := errors.New("disk full")
+	assert.ErrorIs(t, h.Execute(&config.Config{Dir: weakened, CompareDir: base, Output: config.OutputTable, Out: failingWriter{boom}}), boom)
+}
+
+// With --required-checks, the base is graded against the same merge settings,
+// read from the checkout's origin.
+func TestCompareReadsTheMergeSettingsForTheBase(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[remote \"origin\"]\n\turl = https://github.com/o/r.git\n"), 0o600))
+	asked := fakeGate(t, &gate.Gate{Branch: "main"}, nil)
+	base := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(base, ".git"), 0o755))
+
+	var buf bytes.Buffer
+	require.NoError(t, h.Execute(&config.Config{Dir: dir, CompareDir: base, RequiredChecks: true, Output: config.OutputJSON, Out: &buf}))
+	assert.Equal(t, []remote.Repository{{Owner: "o", Name: "r"}, {Owner: "o", Name: "r"}}, *asked)
+}

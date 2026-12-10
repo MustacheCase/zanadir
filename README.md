@@ -17,6 +17,10 @@ quality checks are missing, or wired so they cannot fail a build.
 
 ## What it answers
 
+- **Did this pull request make CI worse?** `zanadir scan --dir . --compare main`
+  says nothing unless the change removes a scanner, lets one pass
+  (`continue-on-error`, a dropped fail flag) or stops it running on pull
+  requests, and fails only then; see [Guarding pull requests](#guarding-pull-requests).
 - **What is my pipeline missing?** Thirteen categories, from dependency
   scanning and secrets detection to SBOMs, workflow hardening and agent
   skill scanning, each
@@ -53,6 +57,7 @@ scanner in CI have one that cannot fail the build.
 
 ```sh
 zanadir scan --dir .
+zanadir scan --dir . --compare main
 zanadir scan --repo github.com/owner/name --output json
 zanadir fix --dir .
 ```
@@ -110,6 +115,60 @@ When you are ready to gate, add `enforce: true` (fail on any uncovered
 category), `fail-on` (only the categories you name) or `fail-on-weakened`. To
 post the report as a pull request comment, see
 [Posting the report to a pull request](#posting-the-report-to-a-pull-request).
+
+## Guarding pull requests
+
+A full report on day one is a list of findings to work through. `--compare`
+instead checks one change: it scans the checkout and the same repository at
+a base ref, and reports only what got worse.
+
+```sh
+zanadir scan --dir . --compare main
+```
+
+```
+2 CI regressions against main:
+  SCA was enforcing, now advisory (.github/workflows/ci.yml): remove `continue-on-error: true` from the step.
+  Secrets Detection was enforcing, now not covered: Gitleaks removed.
+```
+
+A regression is a category that lost every tool, or whose verdict fell:
+enforcing to partial or advisory, or partial to advisory. Each comes with the
+one-line repair `fix` would print. A move to or from *unknown* is not one,
+since not knowing is no evidence either way, and neither is a category the
+change makes not applicable. The scan exits non-zero only on a regression,
+so the check stays green on every pull request that leaves CI alone.
+
+The base is read from GitHub at that ref (a branch, tag or commit) using the
+checkout's `origin`, or the repository `--repo` names, with `GITHUB_TOKEN` if
+set. To compare with a local checkout instead, use `--compare-dir <dir>`.
+`--output markdown` writes a pull request comment marked
+`<!-- zanadir-compare -->`, and `--output json` gives `base` and
+`regressions`. `--compare` reports regressions only, so it does not combine
+with `--enforce`, `--fail-on`, `--fail-on-weakened`, `--baseline`, `--badge`
+or SARIF.
+
+In GitHub Actions, compare each pull request with the base it targets:
+
+```yaml
+# .github/workflows/ci-guard.yml
+name: ci-guard
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fail if this pull request weakens CI
+        run: docker run --rm -v "$PWD:/repo" -e GITHUB_TOKEN mustachecase/zanadir scan --dir /repo --compare "$BASE"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+```
 
 ## zanadir and OpenSSF Scorecard
 

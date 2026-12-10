@@ -1,0 +1,141 @@
+package output
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/MustacheCase/zanadir/config"
+	"github.com/MustacheCase/zanadir/internal/markdown"
+	"github.com/MustacheCase/zanadir/utils"
+)
+
+// NotCovered is the verdict of a category a change left with no tool.
+const NotCovered = "not covered"
+
+// Regression is a category a change left less protected than its base.
+type Regression struct {
+	Category, Was, Now string
+	Location           string
+	Reason, Repair     string
+	// Removed are the base's tools the change took away.
+	Removed []string
+}
+
+// Comparison is what a change made worse than its base, and nothing else.
+type Comparison struct {
+	Base        string
+	Regressions []Regression
+}
+
+// CompareMarker lets a workflow find the comment it posted last time.
+const CompareMarker = "<!-- zanadir-compare -->"
+
+func renderComparison(w io.Writer, format string, c Comparison) error {
+	switch format {
+	case config.OutputMarkdown:
+		return comparisonMarkdown(w, c)
+	case config.OutputTable:
+		return comparisonText(w, c)
+	default:
+		return comparisonJSON(w, c)
+	}
+}
+
+// detail says what the regression is and, when one change undoes it, that change.
+func (r Regression) detail() string {
+	if r.Now == NotCovered {
+		if len(r.Removed) == 0 {
+			return ""
+		}
+		return joinNames(r.Removed) + " removed"
+	}
+	var parts []string
+	for _, part := range []string{r.Reason, r.Repair} {
+		if part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+func joinNames(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+func comparisonText(w io.Writer, c Comparison) error {
+	base := utils.Printable(c.Base)
+	if len(c.Regressions) == 0 {
+		_, err := fmt.Fprintf(w, "No CI regressions against %s.\n", base)
+		return err
+	}
+	noun := "regressions"
+	if len(c.Regressions) == 1 {
+		noun = "regression"
+	}
+	if _, err := fmt.Fprintf(w, "%d CI %s against %s:\n", len(c.Regressions), noun, base); err != nil {
+		return err
+	}
+	for _, r := range c.Regressions {
+		line := fmt.Sprintf("%s was %s, now %s", r.Category, r.Was, r.Now)
+		if r.Location != "" {
+			line += " (" + r.Location + ")"
+		}
+		if detail := r.detail(); detail != "" {
+			line += ": " + detail
+		}
+		if _, err := fmt.Fprintf(w, "  %s.\n", utils.Printable(line)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func comparisonMarkdown(w io.Writer, c Comparison) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n### zanadir\n\n", CompareMarker)
+	if len(c.Regressions) == 0 {
+		fmt.Fprintf(&b, "No CI regressions against %s.\n", markdown.Code(c.Base))
+	} else {
+		fmt.Fprintf(&b, "This change weakens CI against %s:\n\n", markdown.Code(c.Base))
+	}
+	for _, r := range c.Regressions {
+		fmt.Fprintf(&b, "- %s was %s, now **%s**", markdown.Code(r.Category), markdown.Text(r.Was), markdown.Text(r.Now))
+		if r.Location != "" {
+			fmt.Fprintf(&b, " in %s", markdown.Code(r.Location))
+		}
+		if detail := r.detail(); detail != "" {
+			fmt.Fprintf(&b, ": %s", markdown.Text(detail))
+		}
+		b.WriteString("\n")
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+type jsonRegression struct {
+	Category string   `json:"category"`
+	Was      string   `json:"was"`
+	Now      string   `json:"now"`
+	Location string   `json:"location,omitempty"`
+	Reason   string   `json:"reason,omitempty"`
+	Repair   string   `json:"repair,omitempty"`
+	Removed  []string `json:"removed,omitempty"`
+}
+
+func comparisonJSON(w io.Writer, c Comparison) error {
+	out := struct {
+		Base        string           `json:"base"`
+		Regressions []jsonRegression `json:"regressions"`
+	}{Base: c.Base, Regressions: []jsonRegression{}}
+	for _, r := range c.Regressions {
+		out.Regressions = append(out.Regressions, jsonRegression(r))
+	}
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(out)
+}

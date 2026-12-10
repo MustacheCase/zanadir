@@ -43,6 +43,8 @@ type Report struct {
 	Gate *Gate
 	// Covered lists the categories that have tooling, and which.
 	Covered []Coverage
+	// Compare, when set, is the whole report: what a change made worse.
+	Compare *Comparison
 }
 
 // Coverage is a covered category, its verdict and the tools behind it.
@@ -354,6 +356,9 @@ func (s *service) Response(report Report) error {
 }
 
 func render(w io.Writer, report Report) error {
+	if report.Compare != nil {
+		return renderComparison(w, report.Format, *report.Compare)
+	}
 	switch report.Format {
 	case config.OutputSARIF:
 		return renderSarif(w, report.Suggestions, report.Anchor, report.Weakened)

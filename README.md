@@ -1212,6 +1212,9 @@ requires `Job.Run`. The `runMatches` regex is required unless `never: true` is
 set: `never: true` works on `Job.Run` and `Job.Package`, and takes no
 `runMatches`, `input`, `unknownWhen`, `configFiles`, `hookRewrites` or
 `failWith`.
+`separateStep: true` marks an `input` that runs the check instead of the scan,
+as FOSSA's `run-tests` does: fix then suggests a second step with
+`failWith` as the input's value. It needs `input` and `failWith`.
 
 A command's executable is matched by its unquoted basename: `"$RUNNER_TEMP/grant" check`
 is recognised as `grant check`. Arguments keep their quoting, and the original

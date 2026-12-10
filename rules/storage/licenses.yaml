@@ -4,10 +4,12 @@ rules:
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
     categories: ["License Compliance"]
     regex: "(?i)\\bfossa\\b"
-    # Analysis only uploads; fossa test (run-tests: true in the action) fails on policy issues.
+    # Analysis only uploads; fossa test fails on policy issues. The action's
+    # run-tests runs the test instead of the analysis, so it needs its own step.
     exitsZeroUnless:
       failWith: "true"
       input: "run-tests"
+      separateStep: true
       runMatches: "(?i)\\bfossa\\s+(?:container\\s+)?test\\b|^true$"
 
   - id: "licensefinder-rule"

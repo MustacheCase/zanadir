@@ -74,6 +74,9 @@ type FileExitsZeroUnless struct {
 	// FailWith is the flag, or the Input value, that fix tells a user to add;
 	// RunMatches must match it. Only a flag is suggested for a command.
 	FailWith string `yaml:"failWith"`
+	// SeparateStep marks an Input that runs the check instead of the scan, so
+	// it goes on a second step.
+	SeparateStep bool `yaml:"separateStep"`
 }
 
 // FileWeakenedWhen is one way a tool can be configured so that it cannot
@@ -134,6 +137,7 @@ type ExitsZeroUnless struct {
 	ConfigFiles  []string
 	HookRewrites bool
 	FailWith     string
+	SeparateStep bool
 }
 
 // WeakenedWhen is a compiled FileWeakenedWhen.
@@ -200,7 +204,7 @@ func (s *service) convertRules(rules []FileRule) []*Rule {
 
 		var exitsZero *ExitsZeroUnless
 		if e := r.ExitsZeroUnless; e != nil {
-			exitsZero = &ExitsZeroUnless{Never: e.Never, Input: e.Input, ConfigFiles: e.ConfigFiles, HookRewrites: e.HookRewrites, FailWith: e.FailWith}
+			exitsZero = &ExitsZeroUnless{Never: e.Never, Input: e.Input, ConfigFiles: e.ConfigFiles, HookRewrites: e.HookRewrites, FailWith: e.FailWith, SeparateStep: e.SeparateStep}
 			if e.RunMatches != "" {
 				exitsZero.RunMatches = regexp.MustCompile(e.RunMatches)
 			}
@@ -329,6 +333,9 @@ func validateExitsZero(r FileRule) error {
 		if _, err := regexp.Compile(pattern); err != nil {
 			return fmt.Errorf("rule %q: exitsZeroUnless %q: %w", r.ID, pattern, err)
 		}
+	}
+	if e.SeparateStep && (e.Input == "" || e.FailWith == "") {
+		return fmt.Errorf("rule %q: exitsZeroUnless separateStep needs input and failWith", r.ID)
 	}
 	if e.FailWith != "" && !regexp.MustCompile(e.RunMatches).MatchString(e.FailWith) {
 		return fmt.Errorf("rule %q: exitsZeroUnless failWith %q does not match runMatches, so adding it would not make the tool fail", r.ID, e.FailWith)

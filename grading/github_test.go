@@ -2970,6 +2970,38 @@ jobs:
 	}
 }
 
+// ormolu, fourmolu, elm-format, gleam format, ocamlformat and dune's @fmt
+// alias fail only in their check forms; the rewriting forms say nothing.
+func TestFunctionalFormattersGradeCorrectly(t *testing.T) {
+	for step, expected := range map[string]Verdict{
+		"run: ormolu --mode check src/Main.hs":   Enforcing,
+		"run: fourmolu -m check src":             Enforcing,
+		"run: npx elm-format --validate src":     Enforcing,
+		"run: gleam format --check src test":     Enforcing,
+		"run: ocamlformat --check bin/main.ml":   Enforcing,
+		"run: opam exec -- dune build @fmt":      Enforcing,
+		"run: dune fmt":                          Enforcing,
+		"uses: ocaml/setup-ocaml/lint-fmt@v3":    Enforcing,
+		"uses: haskell-actions/run-fourmolu@v11": Enforcing,
+		"run: dune build @fmt || true":           Advisory,
+		"run: fourmolu -i src":                   "",
+		"run: ormolu --mode inplace src/Main.hs": "",
+		"run: elm-format --yes src":              "",
+		"run: gleam format src":                  "",
+		"run: ocamlformat -i bin/main.ml":        "",
+		"run: dune build @install":               "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - `+step+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], step)
+	}
+}
+
 func TestScalafmtActionArgumentsInputGradesCorrectly(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

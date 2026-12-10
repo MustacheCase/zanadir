@@ -570,6 +570,14 @@ func TestResponse_TableListsWeaknessesWithNothingMissing(t *testing.T) {
 	}
 }
 
+func TestMissingHeadlineIsGrammatical(t *testing.T) {
+	for count, want := range map[int]string{1: "1 category is not covered:", 3: "3 categories are not covered:"} {
+		if got := missingHeadline(count); got != want {
+			t.Errorf("missingHeadline(%d) = %q, want %q", count, got, want)
+		}
+	}
+}
+
 func TestResponse_TableOmitsTheWeakenedBlockWhenThereIsNone(t *testing.T) {
 	service := NewOutputService()
 

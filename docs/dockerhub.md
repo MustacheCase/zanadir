@@ -69,7 +69,7 @@ docker run --rm -v "$PWD:/repo" mustachecase/zanadir scan --dir /repo -c /repo/.
 Use the action rather than the image directly:
 
 ```yaml
-- uses: mustachecase/zanadir-action@v1.43
+- uses: mustachecase/zanadir-action@v1.44
   with:
     dir: .
 ```

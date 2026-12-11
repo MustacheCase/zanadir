@@ -299,6 +299,18 @@ Then run `/zanadir:audit`: Claude explains the three findings that matter most
 and, if you agree, fixes them on a new branch. Or ask Claude Code to review or
 harden your CI, or run `/zanadir:improve-ci`.
 
+### As an agent skill
+
+The plugin's `improve-ci` skill also works on its own, in Codex, Cursor,
+Gemini CLI, GitHub Copilot and other agents that read agent skills. Install it
+with [skills](https://skills.sh):
+
+```sh
+npx skills add MustacheCase/zanadir
+```
+
+It runs the zanadir CLI, so install zanadir too ([Installation](#installation)).
+
 ### As a hook
 
 `zanadir hook` is that check on its own. It reads a Claude Code `PostToolUse`

@@ -7,3 +7,11 @@ rules:
       False positive: RP1 reads the first word after `docker run` (the -i flag)
       as the image. The image on the continued line is pinned by tag and digest.
       https://github.com/NVIDIA/SkillSpector/issues/781
+  - id: "BH1"
+    path: "hooks/hooks.json"
+    reason: >-
+      Expected: the plugin bundles one scoped PostToolUse command hook
+      (Edit|Write|MultiEdit) running scripts/zanadir-hook, which runs
+      `zanadir hook` only when the installed zanadir has it. That reads files
+      and git objects, writes only a temporary directory it removes, makes no
+      network requests, and always exits 0. The plugin README discloses it.

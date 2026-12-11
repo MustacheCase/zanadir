@@ -248,14 +248,17 @@ fetches are anonymous, so they reach public repositories only, unless you
 start the server with `--repo-token` to let them use `GITHUB_TOKEN` or
 `GH_TOKEN`.
 
-```sh
-claude mcp add zanadir -- zanadir mcp
-```
+Add it to your agent:
 
-It is listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=zanadir)
-as `io.github.MustacheCase/zanadir`, where it runs from the Docker image with
-your repository mounted read-only. For other clients, such as Cursor, VS Code
-or Windsurf:
+| Agent | Command | Or in |
+|---|---|---|
+| Claude Code | `claude mcp add zanadir -- zanadir mcp` (or [the plugin](#as-a-claude-code-plugin)) | `.mcp.json` |
+| OpenAI Codex CLI | `codex mcp add zanadir -- zanadir mcp` | `~/.codex/config.toml` |
+| Gemini CLI | `gemini mcp add zanadir zanadir mcp` (`-s user` for every project) | `.gemini/settings.json` |
+| GitHub Copilot | | `.mcp.json`, or `~/.copilot/mcp-config.json` |
+| Devin Local and Devin CLI | `devin mcp add zanadir -- zanadir mcp` | `.devin/mcp_config.json` |
+
+The JSON files take the same entry; Copilot also wants `"type": "stdio"` in it:
 
 ```json
 {
@@ -264,6 +267,19 @@ or Windsurf:
   }
 }
 ```
+
+Codex's file is TOML:
+
+```toml
+[mcp_servers.zanadir]
+command = "zanadir"
+args = ["mcp"]
+```
+
+Other clients, such as Cursor, take the same `mcpServers` JSON in their MCP
+settings. It is also listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=zanadir)
+as `io.github.MustacheCase/zanadir`, where it runs from the Docker image with
+your repository mounted read-only.
 
 ### As a Claude Code plugin
 

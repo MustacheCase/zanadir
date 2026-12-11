@@ -42,10 +42,12 @@ or Docker.
   `mustachecase/zanadir`, pinned to a release by tag and digest in that
   script. The project is mounted read-only. If neither is available, it prints
   how to install zanadir and exits.
-- **The skill** lets Claude run `zanadir scan`, `zanadir fix`,
-  `zanadir skills`, `zanadir --help` and `zanadir --version`, and read files
-  with Read, Glob and Grep. Any other command or edit needs your approval as
-  usual.
+- **The skill** lets Claude run exactly these commands without asking:
+  `zanadir scan --dir . --output json`, `zanadir scan --dir .`,
+  `zanadir skills --dir . --output json`, `zanadir fix --dir .`,
+  `zanadir --help` and `zanadir --version`, and read files with Read, Glob
+  and Grep. Any other command, including another form of these such as
+  `--output-file` or `fix --write`, and any edit needs your approval as usual.
 
 ## What it sends or fetches
 

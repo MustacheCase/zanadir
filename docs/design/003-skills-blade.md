@@ -87,7 +87,7 @@ Three categories, mirroring how the CI blade has categories.
 | Two descriptions overlap heavily (token similarity) | One shadows the other |
 | Link or path to a file in the skill that does not exist | Instructions point at nothing |
 | `SKILL.md` over ~500 lines with no `references/` split | Burns context on every load |
-| `allowed-tools` grants bare `Bash` | Every command runs unasked; compare improve-ci's scoped `Bash(zanadir scan:*)` |
+| `allowed-tools` grants bare `Bash` | Every command runs unasked; compare improve-ci's exact `Bash(zanadir scan --dir . --output json)` |
 
 ### Safety (shallow on purpose)
 

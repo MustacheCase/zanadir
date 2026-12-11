@@ -547,7 +547,23 @@ func request(ctx context.Context, endpoint, token, accept, byteRange string) (*h
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	return client.Do(req)
+	resp, err := client.Do(req)
+	return resp, redacted(err)
+}
+
+// redacted drops the query from a failed request's URL: GitHub redirects a
+// private archive to a URL whose query holds a short-lived token.
+func redacted(err error) error {
+	var urlErr *url.Error
+	if !errors.As(err, &urlErr) {
+		return err
+	}
+	u, parseErr := url.Parse(urlErr.URL)
+	if parseErr != nil || (u.RawQuery == "" && u.User == nil) {
+		return err
+	}
+	u.RawQuery, u.User = "", nil
+	return &url.Error{Op: urlErr.Op, URL: u.String(), Err: urlErr.Err}
 }
 
 // restoreExportIgnored puts back what the archive left out. GitHub builds it

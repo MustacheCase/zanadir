@@ -43,13 +43,16 @@ jobs:
 
     # SkillSpector is not on PyPI: v2.13.6 is installed from its release commit.
     # --no-llm keeps it to static analysis, which needs no model credentials.
+    # SkillSpector counts a command hook as fully analysed only when it can
+    # prove the hook uploads data, so hooks/hooks.json is always partial;
+    # --min-coverage fails if anything else goes uninspected.
     - name: Scan the plugin with SkillSpector
       env:
         PYTHON: ${{ steps.python.outputs.python-path }}
       run: >-
         pipx run --python "$PYTHON"
         --spec git+https://github.com/NVIDIA/SkillSpector.git@e2674da339b0bddc6e565d059c0577c6d9cd25da
-        skillspector scan plugins/zanadir --no-llm --fail-on-findings --fail-on-incomplete
+        skillspector scan plugins/zanadir --no-llm --fail-on-findings --min-coverage 98
         --baseline .github/skillspector-baseline.yaml
 
     # The edition submitted to the plugin directory, which has no launcher and

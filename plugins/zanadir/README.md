@@ -11,6 +11,11 @@ your CI and help close the gaps.
 
 ## What's in it
 
+- **The `/zanadir:audit` command.** Claude scans the repository, explains the
+  three findings that matter most (a check that can't fail the build comes
+  first), and asks whether to fix them. On yes, it makes the changes on a new
+  branch, `zanadir/fix-ci`, scans again to confirm them, and shows the diff.
+  It never changes your current branch, and never pushes.
 - **The `improve-ci` skill** (`/zanadir:improve-ci`). Claude scans the
   repository, reads its CI files, and gives you a prioritised list of changes.
   It asks which ones to apply before editing any file. Afterwards it scans
@@ -42,12 +47,16 @@ or Docker.
   `mustachecase/zanadir`, pinned to a release by tag and digest in that
   script. The project is mounted read-only. If neither is available, it prints
   how to install zanadir and exits.
-- **The skill** lets Claude run exactly these commands without asking:
+- **The skill** pre-approves exactly these commands:
   `zanadir scan --dir . --output json`, `zanadir scan --dir .`,
   `zanadir skills --dir . --output json`, `zanadir fix --dir .`,
-  `zanadir --help` and `zanadir --version`, and read files with Read, Glob
+  `zanadir --help` and `zanadir --version`, and reading files with Read, Glob
   and Grep. Any other command, including another form of these such as
   `--output-file` or `fix --write`, and any edit needs your approval as usual.
+- **The audit command** pre-approves `zanadir scan --dir . --output json`,
+  `zanadir fix --dir .`, `git status --porcelain`, `git branch --show-current`,
+  `git diff` and `git diff --stat`. Creating the branch, every edit and any
+  commit need your approval.
 
 ## What it sends or fetches
 

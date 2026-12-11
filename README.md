@@ -253,7 +253,9 @@ and edits files only after you choose. The server runs the installed
 /plugin install zanadir@mustachecase
 ```
 
-Then ask Claude Code to review or harden your CI, or run `/zanadir:improve-ci`.
+Then run `/zanadir:audit`: Claude explains the three findings that matter most
+and, if you agree, fixes them on a new branch. Or ask Claude Code to review or
+harden your CI, or run `/zanadir:improve-ci`.
 
 [`llms.txt`](llms.txt) summarises zanadir for agents that read the repository, and is
 served at [mustachecase.github.io/llms.txt](https://mustachecase.github.io/llms.txt)

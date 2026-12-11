@@ -130,6 +130,14 @@ func weakenedHeadline(count int) string {
 	return fmt.Sprintf("%d covered categories are weakened:", count)
 }
 
+// missingHeadline introduces the table when weakened controls come before it.
+func missingHeadline(count int) string {
+	if count == 1 {
+		return "1 category is not covered:"
+	}
+	return fmt.Sprintf("%d categories are not covered:", count)
+}
+
 // Output writes a Report in the format it asks for.
 type Output interface {
 	Response(report Report) error
@@ -190,9 +198,27 @@ const MarkdownMarker = "<!-- zanadir-report -->"
 
 func renderMarkdown(w io.Writer, suggestions []*suggester.CategorySuggestion, coverage score.Score, weaknesses []Weakness, notApplicable []string, merge *Gate, covered []Coverage) error {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n### zanadir\n\n%s\n", MarkdownMarker, headline(coverage, len(suggestions)))
+	fmt.Fprintf(&b, "%s\n### zanadir\n\n%s\n", MarkdownMarker, headline(coverage, len(suggestions)+len(weaknesses)))
+
+	if len(weaknesses) > 0 {
+		fmt.Fprintf(&b, "\n**%s**\n\n", weakenedHeadline(len(weaknesses)))
+		for _, weakness := range weaknesses {
+			where := ""
+			if weakness.Location != "" {
+				where = " in " + markdown.Code(weakness.Location)
+			}
+			fmt.Fprintf(&b, "- %s is **%s**%s%s\n",
+				markdown.Code(weakness.Category), markdown.Text(weakness.Verdict), where, markdown.Text(weakness.because()))
+			if weakness.Repair != "" {
+				fmt.Fprintf(&b, "  - Fix: %s.\n", markdown.Text(weakness.Repair))
+			}
+		}
+	}
 
 	if len(suggestions) > 0 {
+		if len(weaknesses) > 0 {
+			fmt.Fprintf(&b, "\n**%s**\n", missingHeadline(len(suggestions)))
+		}
 		b.WriteString("\n| Category | Description | Suggested tools |\n| --- | --- | --- |\n")
 		for _, suggestion := range suggestions {
 			tools := make([]string, 0, len(suggestion.Suggestions))
@@ -208,28 +234,16 @@ func renderMarkdown(w io.Writer, suggestions []*suggester.CategorySuggestion, co
 		}
 	}
 
-	if len(notApplicable) > 0 {
-		fmt.Fprintf(&b, "\n_%s_\n", markdown.Text(notApplicableLine(notApplicable)))
-	}
-
-	if len(weaknesses) > 0 {
-		fmt.Fprintf(&b, "\n**%s**\n\n", weakenedHeadline(len(weaknesses)))
-		for _, weakness := range weaknesses {
-			where := ""
-			if weakness.Location != "" {
-				where = " in " + markdown.Code(weakness.Location)
-			}
-			fmt.Fprintf(&b, "- %s is **%s**%s%s\n",
-				markdown.Code(weakness.Category), markdown.Text(weakness.Verdict), where, markdown.Text(weakness.because()))
-		}
-	}
-
 	if merge != nil {
 		title, lines := gateLines(merge)
 		fmt.Fprintf(&b, "\n**%s**\n\n", markdown.Text(title))
 		for _, line := range lines {
 			fmt.Fprintf(&b, "- %s\n", markdown.Text(line))
 		}
+	}
+
+	if len(notApplicable) > 0 {
+		fmt.Fprintf(&b, "\n_%s_\n", markdown.Text(notApplicableLine(notApplicable)))
 	}
 
 	if len(covered) > 0 {
@@ -290,14 +304,14 @@ func renderCovered(w io.Writer, covered []Coverage, colour bool) error {
 }
 
 // renderWeakened lists controls that are present but cannot fully protect the
-// repository. It sits below the table: a missing category is still the more
-// actionable finding.
+// repository, each with its fix. It leads the report: a scanner everybody
+// believes in is the finding a long table of missing categories would bury.
 func renderWeakened(w io.Writer, weaknesses []Weakness, colour bool) error {
 	if len(weaknesses) == 0 {
 		return nil
 	}
 
-	if _, err := fmt.Fprintf(w, "\n%s\n", paint(colour, ansiBold, weakenedHeadline(len(weaknesses)))); err != nil {
+	if _, err := fmt.Fprintf(w, "%s\n", paint(colour, ansiBold, weakenedHeadline(len(weaknesses)))); err != nil {
 		return err
 	}
 	for _, weakness := range weaknesses {
@@ -306,6 +320,12 @@ func renderWeakened(w io.Writer, weaknesses []Weakness, colour bool) error {
 			where = " (" + utils.Printable(weakness.Location) + ")"
 		}
 		if _, err := fmt.Fprintf(w, "  %s is %s%s%s\n", weakness.Category, weakness.Verdict, where, utils.Printable(weakness.because())); err != nil {
+			return err
+		}
+		if weakness.Repair == "" {
+			continue
+		}
+		if _, err := fmt.Fprintf(w, "    Fix: %s.\n", utils.Printable(weakness.Repair)); err != nil {
 			return err
 		}
 	}
@@ -375,15 +395,27 @@ func renderTable(w io.Writer, report Report) error {
 	suggestions := report.Suggestions
 	colour := useColour(w)
 
-	if len(suggestions) == 0 {
+	attention := len(suggestions) + len(report.Weakened)
+	if attention == 0 {
 		if _, err := fmt.Fprintln(w, paint(colour, ansiGreen, headline(report.Score, 0))); err != nil {
 			return err
 		}
 		return renderFooter(w, report, colour)
 	}
 
-	if _, err := fmt.Fprintf(w, "%s\n\n", paint(colour, ansiBold, headline(report.Score, len(suggestions)))); err != nil {
+	if _, err := fmt.Fprintf(w, "%s\n\n", paint(colour, ansiBold, headline(report.Score, attention))); err != nil {
 		return err
+	}
+	if err := renderWeakened(w, report.Weakened, colour); err != nil {
+		return err
+	}
+	if len(suggestions) == 0 {
+		return renderFooter(w, report, colour)
+	}
+	if len(report.Weakened) > 0 {
+		if _, err := fmt.Fprintf(w, "\n%s\n\n", paint(colour, ansiBold, missingHeadline(len(suggestions)))); err != nil {
+			return err
+		}
 	}
 
 	rows := make([][]string, 0, len(suggestions))
@@ -413,12 +445,9 @@ func renderTable(w io.Writer, report Report) error {
 	return renderFooter(w, report, colour)
 }
 
-// renderFooter writes what follows the table: weakened controls, the merge
-// settings they were judged against, and the categories left out.
+// renderFooter writes what follows the table: the merge settings controls were
+// judged against, and the categories left out.
 func renderFooter(w io.Writer, report Report, colour bool) error {
-	if err := renderWeakened(w, report.Weakened, colour); err != nil {
-		return err
-	}
 	if err := renderGate(w, report.Gate, colour); err != nil {
 		return err
 	}

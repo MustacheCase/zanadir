@@ -130,7 +130,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: mustachecase/zanadir-action@v1.44
+      - uses: mustachecase/zanadir-action@v1.45
         with:
           dir: .
 ```
@@ -187,7 +187,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: mustachecase/zanadir-action@v1.44
+      - uses: mustachecase/zanadir-action@v1.45
         with:
           dir: .
           compare: ${{ github.event.pull_request.base.sha }}

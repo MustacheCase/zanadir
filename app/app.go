@@ -12,6 +12,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/MustacheCase/zanadir/agenthook"
 	"github.com/MustacheCase/zanadir/config"
 	"github.com/MustacheCase/zanadir/gate"
 	"github.com/MustacheCase/zanadir/handler"
@@ -48,6 +49,18 @@ var mcpCmd = &cobra.Command{
 	},
 }
 
+var hookCmd = &cobra.Command{
+	Use:   "hook",
+	Args:  noArgs,
+	Short: "Checks a coding agent's edit and reports only what it makes CI worse at",
+	Long:  "The hook command reads a Claude Code PostToolUse hook's input on stdin. When the edited file is one a scan reads, it compares the working tree with the last commit and, if the edit weakens CI, prints a decision that tells the coding agent why. It prints nothing otherwise, and always exits 0.",
+	Run: func(cmd *cobra.Command, _ []string) {
+		if err := runHook(cmd.Context(), hookInput, stdout); err != nil {
+			_, _ = fmt.Fprintf(stderr, "zanadir hook: %v\n", err)
+		}
+	},
+}
+
 var fixCmd = &cobra.Command{
 	Use:   "fix",
 	Args:  noArgs,
@@ -64,13 +77,15 @@ var skillsCmd = &cobra.Command{
 	Run:   run(config.CreateSkillsConfig, checkSkills),
 }
 
-// exit, stderr, fetchRepository and interrupts are replaced in tests.
+// exit, stderr, fetchRepository, interrupts and the hook are replaced in tests.
 var (
 	exit                      = os.Exit
 	stdout          io.Writer = os.Stdout
 	stderr          io.Writer = os.Stderr
 	fetchRepository           = remote.FetchWith
 	serveMCP                  = mcpserver.Run
+	runHook                   = agenthook.Run
+	hookInput       io.Reader = os.Stdin
 	interrupts                = defaultInterrupts
 )
 
@@ -213,7 +228,7 @@ func addSharedFlags(cmd *cobra.Command) {
 
 // NewApp initializes the CLI application
 func NewApp() *cobra.Command {
-	rootCmd.AddCommand(scanCmd, fixCmd, mcpCmd, skillsCmd)
+	rootCmd.AddCommand(scanCmd, fixCmd, mcpCmd, skillsCmd, hookCmd)
 	mcpCmd.Flags().StringP("dir", "d", "", "Repository the tools read when a call names none, and the directory a call's dir must stay inside (optional; default: the working directory)")
 	mcpCmd.Flags().Bool("repo-token", false, "Let repo fetches use GITHUB_TOKEN or GH_TOKEN, so the tools can read private repositories (optional; default: anonymous)")
 	rootCmd.Version = Version()

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -268,6 +269,30 @@ func TestMCPCommandServesWithTheVersion(t *testing.T) {
 	assert.True(t, served.RepoToken)
 	assert.NoError(t, mcpCmd.Args(mcpCmd, []string{""}), "an MCP client may pass empty arguments too")
 	assert.Error(t, mcpCmd.Args(mcpCmd, []string{"scan"}))
+}
+
+func TestHookCommandReportsErrorsOnStderrOnly(t *testing.T) {
+	oldRun, oldIn, oldOut, oldErr := runHook, hookInput, stdout, stderr
+	t.Cleanup(func() { runHook, hookInput, stdout, stderr = oldRun, oldIn, oldOut, oldErr })
+	var out, errOut bytes.Buffer
+	stdout, stderr = &out, &errOut
+	hookInput = bytes.NewBufferString("input")
+	var read string
+	runHook = func(_ context.Context, in io.Reader, w io.Writer) error {
+		data, _ := io.ReadAll(in)
+		read = string(data)
+		_, _ = io.WriteString(w, "decision")
+		return nil
+	}
+	hookCmd.Run(hookCmd, nil)
+	assert.Equal(t, "input", read)
+	assert.Equal(t, "decision", out.String())
+	assert.Empty(t, errOut.String())
+
+	runHook = func(context.Context, io.Reader, io.Writer) error { return errors.New("no git") }
+	hookCmd.Run(hookCmd, nil)
+	assert.Equal(t, "zanadir hook: no git\n", errOut.String())
+	assert.Contains(t, hookCmd.Long, "PostToolUse", "the plugin's launcher looks for this to tell a zanadir that has the command")
 }
 
 func TestCheckSkills(t *testing.T) {

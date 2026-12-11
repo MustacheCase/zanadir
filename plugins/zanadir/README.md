@@ -20,6 +20,13 @@ your CI and help close the gaps.
   repository, reads its CI files, and gives you a prioritised list of changes.
   It asks which ones to apply before editing any file. Afterwards it scans
   again and reports the result.
+- **A check after every CI edit.** When Claude edits a file zanadir reads,
+  such as a workflow, a hook compares your working tree with the last commit.
+  If the edit makes CI weaker, for example by adding `continue-on-error` to a
+  security scan or removing one, Claude is told what got weaker and how to
+  undo it, before anything is committed. It says nothing otherwise. It needs
+  a zanadir with the `hook` command (0.34.0 or later) on your `PATH`; without
+  one it does nothing.
 - **The zanadir MCP server**, with three read-only tools:
   - `scan` reports the uncovered and weakened categories as JSON;
   - `fix` prints ready-to-paste CI configuration for the uncovered categories;
@@ -53,6 +60,12 @@ or Docker.
   `zanadir --help` and `zanadir --version`, and reading files with Read, Glob
   and Grep. Any other command, including another form of these such as
   `--output-file` or `fix --write`, and any edit needs your approval as usual.
+- **The hook** runs `scripts/zanadir-hook` after each Edit, Write or
+  MultiEdit. The script runs `zanadir hook` if your installed zanadir has it,
+  and otherwise exits. For a file a scan reads, `zanadir hook` reads the
+  committed version of the repository with `git ls-tree` and `git cat-file`
+  into a temporary directory, which it removes, and scans both copies. It
+  changes no file in your repository. To turn it off, disable the plugin.
 - **The audit command** pre-approves `zanadir scan --dir . --output json`,
   `zanadir fix --dir .`, `git status --porcelain`, `git branch --show-current`,
   `git diff` and `git diff --stat`. Creating the branch, every edit and any
@@ -61,7 +74,7 @@ or Docker.
 ## What it sends or fetches
 
 - **Scanning a local project reads only files.** Nothing is uploaded, and
-  zanadir has no telemetry.
+  zanadir has no telemetry. The hook makes no network requests either.
 - **The Docker fallback** pulls the pinned `mustachecase/zanadir` image from
   Docker Hub the first time it runs.
 - **A `repo` given to an MCP tool** is read through the GitHub API, which

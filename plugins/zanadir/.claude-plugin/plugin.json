@@ -1,7 +1,7 @@
 {
   "name": "zanadir",
-  "description": "Find what a repository's CI is missing, and which controls cannot fail a build: a skill to close the gaps and an MCP server with scan, fix and skills tools.",
-  "version": "1.8.7",
+  "description": "Find what a repository's CI is missing, and which controls cannot fail a build: an audit command that fixes the top three on a branch, a skill to close the gaps, and an MCP server with scan, fix and skills tools.",
+  "version": "1.8.8",
   "author": {
     "name": "MustacheCase"
   },

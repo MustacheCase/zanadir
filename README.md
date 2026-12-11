@@ -15,6 +15,30 @@ zanadir is an open-source CI/CD security tool. It reads a repository's
 pipeline, from GitHub Actions to GitLab CI, and reports which security and
 quality checks are missing, or wired so they cannot fail a build.
 
+## Try it
+
+None of these touches your workflows:
+
+- **In your browser:** [scan a public repository](https://mustachecase.github.io/scan/).
+  Nothing to install, and the repository's files never leave your browser.
+- **In Claude Code:** install the plugin and run `/zanadir:audit`. Claude
+  explains the three findings that matter most and, if you agree, fixes them
+  on a new branch. From then on, Claude hears from zanadir whenever its own
+  edit makes your CI weaker (see [the plugin](#as-a-claude-code-plugin)).
+
+  ```
+  /plugin marketplace add MustacheCase/zanadir
+  /plugin install zanadir@mustachecase
+  /zanadir:audit
+  ```
+
+- **In your terminal:** `zanadir scan --dir .` ([install](#installation)).
+
+When you want every pull request checked, add it to CI in steps: a job that
+only reports ([below](#installation)), then one that fails only when a change
+makes CI worse ([guarding pull requests](#guarding-pull-requests)), and gating
+on every gap last.
+
 ## What it answers
 
 - **Did this pull request make CI worse?** `zanadir scan --dir . --compare main`
@@ -90,8 +114,8 @@ brew install mustachecase/zanadir/zanadir
 go install github.com/MustacheCase/zanadir@latest
 ```
 
-In GitHub Actions, use [zanadir-action](https://github.com/MustacheCase/zanadir-action).
-This workflow reports on every pull request without failing it:
+When you want it on every pull request, use [zanadir-action](https://github.com/MustacheCase/zanadir-action)
+in GitHub Actions. This workflow reports without failing anything:
 
 ```yaml
 # .github/workflows/zanadir.yml

@@ -2872,6 +2872,37 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "php-cs-fixer-check-rule",
+			shouldMatch: []string{
+				"vendor/bin/php-cs-fixer fix --dry-run --diff", "php-cs-fixer check --diff",
+				"PHP_CS_FIXER_IGNORE_ENV=1 vendor/bin/php-cs-fixer fix --dry-run --diff",
+				"./tools/php-cs-fixer check --cache-file=.php-cs-fixer.cache --verbose",
+				"php php-cs-fixer.phar fix --dry-run", "php-cs-fixer -v check",
+			},
+			shouldNotMatch: []string{
+				"php-cs-fixer fix", "vendor/bin/php-cs-fixer fix --diff",
+				"php-cs-fixer fix --allow-risky=yes src", "vendor/bin/php-cs-fixer list-files",
+				"php-cs-fixer describe ordered_imports", "php-cs-fixer self-update",
+				"composer global require friendsofphp/php-cs-fixer",
+				"docker://oskarstark/php-cs-fixer-ga",
+				"docker://ghcr.io/php-cs-fixer/php-cs-fixer:3-php8.3",
+			},
+		},
+		{
+			ruleID: "php-cs-fixer-action-rule",
+			shouldMatch: []string{
+				"docker://oskarstark/php-cs-fixer-ga", "docker://oskarstark/php-cs-fixer-ga:3.13.0",
+				"OskarStark/php-cs-fixer-ga",
+				"docker://ghcr.io/php-cs-fixer/php-cs-fixer:3-php8.3",
+				"docker://ghcr.io/php-cs-fixer/php-cs-fixer",
+			},
+			shouldNotMatch: []string{
+				"docker://oskarstark/php-cs-fixer-ga-extra", "acme/php-cs-fixer-ga",
+				"docker://ghcr.io/php-cs-fixer/php-cs-fixer-extra",
+				"docker://cytopia/php-cs-fixer", "OskarStark/phpstan-ga",
+			},
+		},
+		{
 			ruleID: "pre-commit-rule",
 			shouldMatch: []string{
 				"pre-commit run --all-files", "pre-commit run --show-diff-on-failure --color=always --all-files", "uvx pre-commit run -a",

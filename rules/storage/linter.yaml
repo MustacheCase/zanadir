@@ -799,6 +799,24 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\b(?P<name>cargo\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>rustfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>prettier)(?:@\\S+)?\\s(?:[^\\n]*\\s)?(?:--check|-c|--list-different|-l)(?:\\s|$)|\\b(?P<name>black)\\s(?:[^\\n]*\\s)?--check(?:\\s|$)|\\b(?P<name>isort)\\s(?:[^\\n]*\\s)?(?:--check-only|--check|-c)(?:\\s|$)|\\b(?P<name>dotnet\\s+format)\\b[^\\n]*\\s--verify-no-changes\\b|\\b(?P<name>dart\\s+format)\\b[^\\n]*\\s--set-exit-if-changed\\b|\\b(?P<name>(?:terraform|tofu|packer)\\s+fmt)\\b[^\\n]*\\s--?check\\b|\\b(?P<name>shfmt)\\s(?:[^\\n]*\\s)?(?:-d|--diff)(?:\\s|$)|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*(?:--dry-run|-n)\\s[^\\n]*--Werror\\b|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*--Werror\\s[^\\n]*(?:--dry-run|-n)(?:\\s|$)|\\b(?P<name>spotless)(?::check|Check)\\b|\\b(?P<name>dprint)\\s+check\\b|\\b(?P<name>oxfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>mix\\s+format)\\b[^\\n]*\\s--check-formatted\\b|\\b(?P<name>deno\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>zig\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>ormolu|fourmolu)\\s(?:[^\\n]*\\s)?(?:--mode[=\\s]\\s*|-m\\s*)check(?:\\s|$)|\\b(?P<name>elm-format)\\s(?:[^\\n]*\\s)?--validate(?:\\s|$)|\\b(?P<name>gleam\\s+format)\\s(?:[^\\n]*\\s)?--check(?:\\s|$)|\\b(?P<name>ocamlformat)\\s(?:[^\\n]*\\s)?--check(?:\\s|$)|\\b(?P<name>dune)\\s+(?:build\\s(?:[^\\n]*\\s)?@@?(?:\\S*/)?fmt|fmt)(?:\\s|$)|^haskell-actions/run-(?P<name>fourmolu)$|^ocaml/setup-ocaml/lint-fmt$|^(?P<name>dprint)/check$|^DoozyX/(?P<name>clang-format)-lint-action$|(?:(?:^|[\\s/])(?P<name>nixfmt)|#(?P<name>nixfmt)(?:-rfc-style)?\\s+--)\\s(?:[^\\n]*\\s)?(?:--check|-c)(?:\\s|$)|(?:(?:^|[\\s/])(?P<name>alejandra)|#(?P<name>alejandra)\\s+--)\\s(?:[^\\n]*\\s)?(?:--check|-c)(?:\\s|$)|(?:(?:^|[\\s/])(?P<name>treefmt)|#(?P<name>treefmt|nixfmt-tree)\\s+--)\\s(?:[^\\n]*\\s)?(?:--ci|--fail-on-change)(?:=true)?(?:\\s|$)"
 
+  # PHP-CS-Fixer exits 8 when fix --dry-run or check finds a file needing
+  # formatting. Plain fix rewrites files and exits 0.
+  - id: "php-cs-fixer-check-rule"
+    name: "PHP-CS-Fixer"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)\\bphp-cs-fixer(?:\\.phar)?(?::\\S+)?\\s+(?:-\\S+\\s+)*(?:check|fix\\s(?:[^\\n]*\\s)?--dry-run)(?:\\s|$)"
+
+  # The PHP-CS-Fixer Docker actions take the command from args.
+  - id: "php-cs-fixer-action-rule"
+    name: "PHP-CS-Fixer"
+    applyOn: ["Job.Package"]
+    categories: ["Linter"]
+    regex: "(?i)^(?:docker://)?oskarstark/php-cs-fixer-ga(?::\\S+)?$|^docker://ghcr\\.io/php-cs-fixer/php-cs-fixer(?::\\S+)?$"
+    exitsZeroUnless:
+      input: "args"
+      runMatches: "^check(?:\\s|$)|(?:^|\\s)--dry-run(?:\\s|$)"
+
   # StyLua formats Lua and Luau. Plain stylua rewrites the files and exits 0;
   # only --check (-c) fails when a file needs formatting. The action runs
   # stylua with its args input, which has no default, so it is a check only

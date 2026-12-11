@@ -1,8 +1,8 @@
 class Zanadir < Formula
   desc "Find missing and non-blocking security controls in CI pipelines"
   homepage "https://github.com/MustacheCase/zanadir"
-  url "https://github.com/MustacheCase/zanadir/archive/refs/tags/0.33.0.tar.gz"
-  sha256 "98555f8c5df7698dbb6bffebb230c273611ad2f73cb13a53536e3a80e3de4315"
+  url "https://github.com/MustacheCase/zanadir/archive/refs/tags/0.34.0.tar.gz"
+  sha256 "133df7e41af4fd4b30f4f8c8211c65f9c82513927e87fa31580cf23a2c900ba6"
   license "MIT"
   head "https://github.com/MustacheCase/zanadir.git", branch: "main"
 

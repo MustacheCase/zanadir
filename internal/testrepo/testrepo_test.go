@@ -20,3 +20,13 @@ func TestCommittedHoldsTheFilesInACommit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "x", string(data))
 }
+
+func TestCommittedSkipsWithoutGit(t *testing.T) {
+	ran := false
+	t.Run("no git", func(t *testing.T) {
+		t.Setenv("PATH", "")
+		Committed(t, map[string]string{"a": "x"})
+		ran = true
+	})
+	assert.False(t, ran, "the test stops at the skip")
+}

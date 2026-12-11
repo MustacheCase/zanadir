@@ -700,6 +700,12 @@ func contentOf(name string, skills skillDirs) content {
 	return placeholder
 }
 
+// ReadsFile says whether a scan reads the contents of the file at name, a
+// slash-separated path from the repository root.
+func ReadsFile(name string) bool {
+	return keepContent(name)
+}
+
 func keepContent(name string) bool {
 	if slices.Contains(strings.Split(filepath.ToSlash(name), "/"), ".make") {
 		return true

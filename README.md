@@ -243,9 +243,11 @@ or Windsurf:
 
 ### As a Claude Code plugin
 
-In Claude Code, the zanadir plugin brings both: the MCP server, and a skill
-that scans, reads your CI configuration, recommends fixes in priority order,
-and edits files only after you choose. The server runs the installed
+In Claude Code, the zanadir plugin brings the MCP server, a skill that scans,
+reads your CI configuration, recommends fixes in priority order, and edits
+files only after you choose, and a check after every CI edit: when Claude's
+edit makes CI weaker than the last commit, it is told what got weaker before
+anything is committed. The server runs the installed
 `zanadir` if it is 0.18.0 or later, and otherwise the Docker image.
 
 ```
@@ -256,6 +258,26 @@ and edits files only after you choose. The server runs the installed
 Then run `/zanadir:audit`: Claude explains the three findings that matter most
 and, if you agree, fixes them on a new branch. Or ask Claude Code to review or
 harden your CI, or run `/zanadir:improve-ci`.
+
+### As a hook
+
+`zanadir hook` is that check on its own. It reads a Claude Code `PostToolUse`
+hook's input on stdin. When the edited file is one a scan reads, it compares
+the working tree with the last commit (`HEAD`), as `--compare` does for a pull
+request, and prints a `block` decision that tells the agent what the edit made
+worse, with the change that undoes it. Otherwise it prints nothing. It always
+exits 0, so it never stands in the way of an edit. To use it without the
+plugin, add it to `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "zanadir hook" }] }
+    ]
+  }
+}
+```
 
 [`llms.txt`](llms.txt) summarises zanadir for agents that read the repository, and is
 served at [mustachecase.github.io/llms.txt](https://mustachecase.github.io/llms.txt)

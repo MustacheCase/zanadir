@@ -1,0 +1,8 @@
+#!/bin/sh
+# Claude Code runs this after Claude edits a file. When the installed zanadir
+# has the hook command, it checks whether the edit weakens the repository's
+# CI and, if so, tells Claude why. Otherwise it does nothing, and it never
+# fails the edit.
+command -v zanadir >/dev/null 2>&1 || exit 0
+zanadir hook --help 2>/dev/null | grep -q PostToolUse || exit 0
+exec zanadir hook

@@ -2,38 +2,31 @@ package testrepo
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestWrite(t *testing.T) {
-	dir := Write(t, map[string]string{"a/b/c.yml": "x: 1\n", "top": ""})
-	got, err := os.ReadFile(filepath.Join(dir, "a", "b", "c.yml"))
-	if err != nil || string(got) != "x: 1\n" {
-		t.Fatalf("got %q, %v", got, err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "top")); err != nil {
-		t.Fatal(err)
-	}
+func TestCommittedHoldsTheFilesInACommit(t *testing.T) {
+	dir := Committed(t, map[string]string{"a/b.txt": "x"})
+	assert.DirExists(t, filepath.Join(dir, ".git"))
+	out, err := exec.Command("git", "-C", dir, "ls-files").Output()
+	require.NoError(t, err)
+	assert.Equal(t, "a/b.txt\n", string(out))
+	data, err := os.ReadFile(filepath.Join(dir, "a", "b.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, "x", string(data))
 }
 
-func TestTouch(t *testing.T) {
-	dir := Touch(t, "go.mod", "web/package.json")
-	for _, rel := range []string{"go.mod", "web/package.json"} {
-		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func TestNeedsPermissions(t *testing.T) {
-	defer func(was bool) { permissionsIgnored = was }(permissionsIgnored)
-	for _, ignored := range []bool{false, true} {
-		permissionsIgnored = ignored
-		ran := false
-		t.Run("", func(t *testing.T) { NeedsPermissions(t); ran = true })
-		if ran == ignored {
-			t.Errorf("with permissions ignored %v, the test ran: %v", ignored, ran)
-		}
-	}
+func TestCommittedSkipsWithoutGit(t *testing.T) {
+	ran := false
+	t.Run("no git", func(t *testing.T) {
+		t.Setenv("PATH", "")
+		Committed(t, map[string]string{"a": "x"})
+		ran = true
+	})
+	assert.False(t, ran, "the test stops at the skip")
 }

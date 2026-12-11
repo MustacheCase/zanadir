@@ -11,6 +11,8 @@
 
 For AI coding agents, `zanadir mcp` is a Model Context Protocol server with three read-only tools: `scan` (the JSON report), `fix` (configuration for the gaps) and `skills` (problems in the agent skills), each taking `dir` (inside the server's `--dir`) or `repo` (anonymous unless the server runs with `--repo-token`). It is listed in the MCP Registry as `io.github.MustacheCase/zanadir`. Add it with `claude mcp add zanadir -- zanadir mcp`, or `{"command": "zanadir", "args": ["mcp"]}` in other clients.
 
+In Claude Code, the zanadir plugin (`/plugin marketplace add MustacheCase/zanadir`, then `/plugin install zanadir@mustachecase`) adds `/zanadir:audit`, which explains the three findings that matter most and fixes them on a new branch, and a hook that tells Claude when its own edit makes CI weaker than the last commit (`zanadir hook`, zanadir 0.34.0 or later).
+
 ## Usage
 
 ```sh

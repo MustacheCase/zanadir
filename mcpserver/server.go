@@ -412,12 +412,9 @@ func configure(ctx context.Context, target Target, opts Options, fetchOpts remot
 // whether it exists, and the resolved path is returned so a link swapped
 // after the check is not followed.
 func confine(base, dir string) (string, error) {
-	base, err := filepath.Abs(base)
-	if err != nil {
-		return "", err
-	}
+	base, errAbs := filepath.Abs(base)
 	realBase, err := filepath.EvalSymlinks(base)
-	if err != nil {
+	if err := errors.Join(errAbs, err); err != nil {
 		return "", err
 	}
 	if !filepath.IsAbs(dir) {

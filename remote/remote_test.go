@@ -5,9 +5,11 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -1093,4 +1095,30 @@ func TestFetchSkillsNeedsTheFileList(t *testing.T) {
 	_, _, err := FetchWith(context.Background(), Repository{Owner: "o", Name: "r"}, "", Options{Skills: true})
 	assert.EqualError(t, err, "reading github.com/o/r: the file list is truncated")
 	assert.NotContains(t, asked(), "/repos/o/r/tarball")
+}
+
+// GitHub sends a private archive through a URL whose query is a token.
+func TestAFailedDownloadDoesNotPrintTheTokenisedURL(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	github(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, closed.URL+"/archive.tar.gz?token=SECRET", http.StatusFound)
+	})
+	_, _, err := Fetch(Repository{Owner: "o", Name: "r"}, "")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "SECRET")
+	assert.Contains(t, err.Error(), closed.URL+"/archive.tar.gz")
+}
+
+func TestRedactedKeepsWhatHoldsNoSecret(t *testing.T) {
+	plain := errors.New("boom")
+	assert.Same(t, plain, redacted(plain))
+	assert.NoError(t, redacted(nil))
+	bare := &url.Error{Op: "Get", URL: "https://example.com/a", Err: plain}
+	assert.Same(t, bare, redacted(bare))
+	broken := &url.Error{Op: "Get", URL: "%zz", Err: plain}
+	assert.Same(t, broken, redacted(broken))
+	withUser := redacted(&url.Error{Op: "Get", URL: "https://user:pass@example.com/a", Err: plain})
+	assert.Equal(t, `Get "https://example.com/a": boom`, withUser.Error())
+	assert.ErrorIs(t, withUser, plain)
 }

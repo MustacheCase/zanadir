@@ -94,12 +94,36 @@ func TestWriteSnapshotStopsAtTheLimits(t *testing.T) {
 // Past the size limits a file is a placeholder, as in a fetch.
 func TestWriteSnapshotLeavesOversizedFilesEmpty(t *testing.T) {
 	out := t.TempDir()
-	listing := "100644 blob a 999999999999\tci.yml\x00100644 blob b 5\tnode_modules/x.json\x00"
+	listing := "100644 blob a 999999999999\tci.yml\x00100644 blob b 5\tnode_modules/x.json\x00100644 blob c 1\t.git/config\x00"
 	require.NoError(t, writeSnapshot(context.Background(), ".", out, []byte(listing)))
 	for _, name := range []string{"ci.yml", "node_modules/x.json"} {
 		info, err := os.Stat(filepath.Join(out, name))
 		require.NoError(t, err)
 		assert.Zero(t, info.Size(), name)
 	}
+	assert.NoFileExists(t, filepath.Join(out, ".git", "config"), "nothing is written into the marker")
 	assert.Error(t, writeSnapshot(context.Background(), ".", out, nil), "the .git marker exists already")
+	assert.Error(t, writeSnapshot(context.Background(), ".", t.TempDir(), []byte("100644 blob a 1\tx\x00100644 blob b 1\tx/y\x00")), "a file where a directory must go")
+}
+
+func TestReadBlobsStopsOnAMissingObjectOrGit(t *testing.T) {
+	dir := testrepo.Committed(t, map[string]string{"ci.yml": "x"})
+	target := filepath.Join(t.TempDir(), "ci.yml")
+	assert.Error(t, readBlobs(context.Background(), dir, []blob{{strings.Repeat("0", 40), target, 1}}))
+
+	t.Setenv("PATH", "")
+	assert.Error(t, readBlobs(context.Background(), dir, []blob{{"a", target, 1}}))
+}
+
+func TestCopyBlobFailsWhenItCannotWrite(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "f")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	r := bufio.NewReader(strings.NewReader("abc blob 1\nx\n"))
+	assert.Error(t, copyBlob(r, blob{"abc", filepath.Join(file, "sub"), 1}))
+}
+
+func TestReadsFileFollowsWhatAFetchKeeps(t *testing.T) {
+	assert.True(t, ReadsFile(".github/workflows/ci.yml"))
+	assert.True(t, ReadsFile("Makefile"))
+	assert.False(t, ReadsFile("main.go"))
 }

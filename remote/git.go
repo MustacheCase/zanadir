@@ -20,16 +20,16 @@ import (
 // git objects (ls-tree and cat-file), so no filter, hook or index setting in
 // the checkout runs.
 func Snapshot(ctx context.Context, dir, rev string) (string, func(), error) {
-	listing, err := git(ctx, dir, nil, "ls-tree", "-r", "-z", "-l", "--full-tree", rev)
-	if err != nil {
-		return "", nil, err
-	}
 	out, err := os.MkdirTemp("", "zanadir-")
-	if err != nil {
-		return "", nil, err
+	var listing []byte
+	if err == nil {
+		listing, err = git(ctx, dir, nil, "ls-tree", "-r", "-z", "-l", "--full-tree", rev)
+	}
+	if err == nil {
+		err = writeSnapshot(ctx, dir, out, listing)
 	}
 	cleanup := func() { _ = os.RemoveAll(out) }
-	if err := writeSnapshot(ctx, dir, out, listing); err != nil {
+	if err != nil {
 		cleanup()
 		return "", nil, err
 	}
@@ -104,10 +104,10 @@ func readBlobs(ctx context.Context, dir string, blobs []blob) error {
 	}
 	cmd := gitCommand(ctx, dir, &names, "cat-file", "--batch")
 	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
+	if err == nil {
+		err = cmd.Start()
 	}
-	if err := cmd.Start(); err != nil {
+	if err != nil {
 		return err
 	}
 	reader := bufio.NewReader(stdout)

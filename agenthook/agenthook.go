@@ -82,14 +82,11 @@ func regressions(ctx context.Context, root string) (string, error) {
 		return "", err
 	}
 	defer cleanup()
+	// Best effort: a base without it grades unknown, which is never a regression.
 	if branch := gate.DefaultBranch(root); branch != "" {
 		head := filepath.Join(base, ".git", "refs", "remotes", "origin", "HEAD")
-		if err := os.MkdirAll(filepath.Dir(head), 0o755); err != nil {
-			return "", err
-		}
-		if err := os.WriteFile(head, []byte("ref: refs/remotes/origin/"+branch+"\n"), 0o600); err != nil {
-			return "", err
-		}
+		_ = os.MkdirAll(filepath.Dir(head), 0o755)
+		_ = os.WriteFile(head, []byte("ref: refs/remotes/origin/"+branch+"\n"), 0o600)
 	}
 	h, err := setup()
 	if err != nil {

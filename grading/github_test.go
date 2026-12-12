@@ -106,13 +106,13 @@ jobs:
 		}
 }
 
-
 func TestGrantQuotedPathInYAMLScalar(t *testing.T) {
 	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
 on: pull_request
 jobs:
   check:
-    steps:      - run: '"$RUNNER_TEMP/grant" check dir:.'
+    steps:
+	    - run: '"$RUNNER_TEMP/grant" check dir:.'
 `)
 	assert.Equal(t, Enforcing, verdicts["License Compliance"])
 }

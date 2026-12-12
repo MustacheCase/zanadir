@@ -560,7 +560,7 @@ func statements(script string) []statement {
 			for len(words) > 0 && conditions[words[0]] {
 				words, conditional = words[1:], true
 			}
-			swallowed := conditional && textReraise < later || handled && lineReraise < or+2
+			swallowed := conditional && textReraise < later || handled && lineReraise < or+2 && !groupReraises(text, lineStart+or+2)
 			for _, script := range inner {
 				for _, s := range statements(script) {
 					found, owners = append(found, statement{s.command, s.swallowed || masked || swallowed}), append(owners, len(raw)-1)
@@ -582,6 +582,42 @@ func statements(script string) []statement {
 		}
 	}
 	return found
+}
+
+// groupReraises reports whether the { ... } group or ( ... ) subshell that
+// opens right at from, the end of an ||, closes on a later line with a
+// re-raise inside it. A group that closes on its own line is read by the
+// line's own re-raise check, and one that never closes is left to it too.
+func groupReraises(text string, from int) bool {
+	rest := text[from:]
+	body := strings.TrimLeft(rest, " \t")
+	if body == "" || (body[0] != '{' && body[0] != '(') {
+		return false
+	}
+	opener, closer := body[0], byte('}')
+	if opener == '(' {
+		closer = ')'
+	}
+	start := from + len(rest) - len(body)
+	open := unquoted(text[start:])
+	depth := 0
+	for i := start; i < len(text); i++ {
+		if !open[i-start] {
+			continue
+		}
+		switch text[i] {
+		case opener:
+			depth++
+		case closer:
+			if depth--; depth == 0 {
+				if !strings.Contains(text[start:i], "\n") {
+					return false
+				}
+				return lastReraise(text[start:i]) >= 0
+			}
+		}
+	}
+	return false
 }
 
 // parenCondition returns where an if (...) condition ends, or -1, so that

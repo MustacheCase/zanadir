@@ -899,6 +899,12 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"cppcheck src/", "./scripts/find-flaws.sh", "flawfinders"},
 		},
 		{
+			ruleID: "mobsfscan-rule",
+			shouldMatch: []string{"mobsfscan .", "mobsfscan src/ --sarif -o results.sarif",
+				".venv/bin/mobsfscan .", "MobSF/mobsfscan"},
+			shouldNotMatch: []string{"mobsfscanner .", "cat mobsfscan.json", "./mobsfscan-report.sh"},
+		},
+		{
 			ruleID: "codeql-rule",
 			shouldMatch: []string{"codeql database create --language=go,actions", "codeql database create",
 				"codeql database analyze db --format=sarif-latest", "AdvancedSecurity-Codeql-Init@1"},

@@ -1051,6 +1051,47 @@ jobs:
 	}
 }
 
+func TestMobsfscanGradesSAST(t *testing.T) {
+	runWorkflow := func(run string) string {
+		return `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - run: ` + run + `
+`
+	}
+	for run, expected := range map[string]Verdict{
+		"mobsfscan .": Enforcing,
+		"mobsfscan . --sarif -o out.sarif --no-fail":                Advisory,
+		"mobsfscan . --sarif -o out.sarif --no-fail --exit-warning": Advisory,
+	} {
+		t.Run(run, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", runWorkflow(run))
+			assert.Equal(t, expected, verdicts["SAST"], run)
+		})
+	}
+
+	// The advisory repair must tell the user to drop the weakening flag.
+	assessments := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml", runWorkflow("mobsfscan . --no-fail"))
+	assert.Contains(t, assessments["SAST"].Repair, "remove `--no-fail`", "repair")
+
+	// pip install only installs the tool, so it is not a SAST control.
+	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", runWorkflow("pip install mobsfscan"))
+	assert.NotContains(t, verdicts, "SAST", "pip install")
+
+	verdicts = gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - uses: MobSF/mobsfscan@main
+        with:
+          args: '. --json'
+`)
+	assert.Equal(t, Enforcing, verdicts["SAST"], "action")
+}
+
 func TestVultureGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"vulture src tests --min-confidence 80":           Enforcing,

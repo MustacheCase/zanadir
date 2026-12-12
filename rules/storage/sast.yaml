@@ -35,6 +35,16 @@ rules:
       input: "arguments"
       runMatches: "--error-level\\b"
 
+  # mobsfscan exits non-zero on findings; --no-fail forces exit 0.
+  - id: "mobsfscan-rule"
+    name: "mobsfscan"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["SAST"]
+    regex: "(?i)^mobsf/mobsfscan$|(?:^|[\\s/])mobsfscan(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--no-fail(?:\\s|$)"
+        verdict: "advisory"
+
   # The CLI, the init action (parser/github.go turns it into the database it
   # creates) and Azure's tasks; not upload-sarif, which uploads any tool's
   # SARIF. CodeQL on actions alone checks workflows, not code.

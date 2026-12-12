@@ -1051,6 +1051,28 @@ jobs:
 	}
 }
 
+func TestMavenTestFailureIgnoreGradesAdvisory(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"mvn -B test": Enforcing,
+		"mvn -B test -Dmaven.test.failure.ignore=true":               Advisory,
+		"./mvnw verify -Dmaven.test.failure.ignore":                  Advisory,
+		`mvn test "-Dmaven.test.failure.ignore=true"`:                Advisory,
+		"mvn test -Dmaven.test.failure.ignore=false":                 Enforcing,
+		"mvn test -Dmaven.test.failure.ignore=true && go test ./...": Enforcing,
+	} {
+		t.Run(run, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+			assert.Equal(t, expected, verdicts["Unit Tests"], run)
+		})
+	}
+}
+
 func TestVultureGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"vulture src tests --min-confidence 80":           Enforcing,

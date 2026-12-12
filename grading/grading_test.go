@@ -422,6 +422,7 @@ func TestGradeToolSpecificFlags(t *testing.T) {
 			rule:     exitCodeZero,
 			job:      &models.Job{Package: "aquasecurity/trivy-action"},
 			expected: Enforcing,
+		},
 			{
 				name:     "a step that fails on the report itself is a real gate",
 				rule:     exitCodeZero,
@@ -434,9 +435,7 @@ func TestGradeToolSpecificFlags(t *testing.T) {
 				job:      &models.Job{Run: "trivy image --scanners vuln --severity CRITICAL --exit-code 0 --format json --output report.json image"},
 				expected: Advisory,
 			},
-		},
-	}
-
+			}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := finding(pullRequest, tt.job)

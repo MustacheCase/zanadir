@@ -197,6 +197,7 @@ func TestRepairsMakeTheCatalogueEnforcing(t *testing.T) {
 		{Package: "benchmark-action/github-action-benchmark", With: map[string]string{"fail-on-alert": "false"}},
 		{Package: "oasdiff/oasdiff-action/breaking", With: map[string]string{"fail-on": ""}},
 		{Package: "bridgecrewio/checkov-action", With: map[string]string{"soft_fail": "true"}},
+		{Run: "dockle myapp:latest"},
 		{Package: "fossas/fossa-action", With: map[string]string{"api-key": "x"}},
 	}
 	for _, job := range jobs {

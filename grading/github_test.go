@@ -990,6 +990,20 @@ jobs:
 	}
 }
 
+// Pulling the image is not a scan, so a pull step alone covers nothing.
+func TestDocklePullIsNotAScan(t *testing.T) {
+	for _, run := range []string{"docker pull goodwithtech/dockle", "docker image pull goodwithtech/dockle:v0.4.15", "podman pull goodwithtech/dockle:latest"} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - run: `+run+`
+`)
+		assert.NotContains(t, verdicts, "IaC Security", run)
+	}
+}
+
 // CIFuzz fails on a crash unless dry-run tells it only to report.
 
 // CIFuzz fails on a crash unless dry-run tells it only to report.

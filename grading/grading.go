@@ -77,6 +77,7 @@ func UncoveredEcosystems(a Assessment, languages []string) Assessment {
 		return a
 	}
 	var names, supported []string
+	located := true
 	for _, tool := range a.Tools {
 		if tool.Verdict != Enforcing {
 			continue
@@ -86,6 +87,7 @@ func UncoveredEcosystems(a Assessment, languages []string) Assessment {
 		}
 		names = append(names, tool.Name)
 		supported = append(supported, tool.Ecosystems...)
+		located = located && slices.Contains(tool.Locations, a.Location)
 	}
 	if len(names) == 0 {
 		return a
@@ -106,6 +108,10 @@ func UncoveredEcosystems(a Assessment, languages []string) Assessment {
 		verb = "checks"
 	}
 	a.Verdict = Partial
+	// The reason names every enforcing tool; a file one of them does not run in would credit it wrongly.
+	if !located {
+		a.Location = ""
+	}
 	a.Reason = fmt.Sprintf("%s %s only %s; %s dependencies detected from repository manifests have no enforcing SCA check",
 		strings.Join(names, ", "), verb, strings.Join(supported, ", "), strings.Join(sortedUnique(missing), ", "))
 	coverers := map[string][]string{}
@@ -812,6 +818,9 @@ func addTool(tools map[string]map[string]*Tool, finding *matcher.Finding, verdic
 	var ecosystems []string
 	if finding.Category == string(models.SCA) && finding.Rule != nil {
 		ecosystems = finding.Rule.Ecosystems
+	}
+	if finding.Category == string(models.SCA) && finding.Job != nil && finding.Job.Ecosystems != nil {
+		ecosystems = finding.Job.Ecosystems
 	}
 	if tool == nil {
 		tool = &Tool{Name: name, Verdict: verdict, Ecosystems: sortedUnique(ecosystems)}

@@ -37,14 +37,19 @@ func TestUncoveredEcosystems(t *testing.T) {
 		{"unrestricted unknown scanner", []Tool{goTool, {Name: "multi", Verdict: Unknown}}, []string{"Go", "Python"}, Partial, gap},
 		{"empty languages", []Tool{goTool}, nil, Enforcing, ""},
 		{"missing tool metadata", nil, []string{"Python"}, Enforcing, ""},
-		{"stable deduplicated components", []Tool{{Name: "z", Verdict: Enforcing, Ecosystems: []string{"Python", "Go", "Go"}}, {Name: "a", Verdict: Enforcing, Ecosystems: []string{"Go"}}, {Name: "a", Verdict: Enforcing, Ecosystems: []string{"Go"}}}, []string{"Ruby", "Java", "Ruby"}, Partial, "a, z check only Go, Python; Java, Ruby dependencies detected from repository manifests have no enforcing SCA check"},
+		{"one scanner in two files", []Tool{{Name: "bundler-audit", Verdict: Enforcing, Locations: []string{"go.yml", "security.yml"}, Ecosystems: []string{"Ruby"}}}, []string{"Ruby", "Java"}, Partial, "bundler-audit checks only Ruby; Java dependencies detected from repository manifests have no enforcing SCA check"},
+		{"enforcing scanners in two files", []Tool{goTool, {Name: "pip-audit", Verdict: Enforcing, Locations: []string{"py.yml"}, Ecosystems: []string{"Python"}}}, []string{"Go", "Python", "Java"}, Partial, "govulncheck, pip-audit check only Go, Python; Java dependencies detected from repository manifests have no enforcing SCA check"},
+		{"stable deduplicated components", []Tool{{Name: "z", Verdict: Enforcing, Locations: []string{"go.yml"}, Ecosystems: []string{"Python", "Go", "Go"}}, {Name: "a", Verdict: Enforcing, Locations: []string{"go.yml"}, Ecosystems: []string{"Go"}}, {Name: "a", Verdict: Enforcing, Locations: []string{"go.yml"}, Ecosystems: []string{"Go"}}}, []string{"Ruby", "Java", "Ruby"}, Partial, "a, z check only Go, Python; Java, Ruby dependencies detected from repository manifests have no enforcing SCA check"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			in := Assessment{Verdict: Enforcing, Location: "ci.yml", Tools: tt.tools}
+			in := Assessment{Verdict: Enforcing, Location: "go.yml", Tools: tt.tools}
 			got := UncoveredEcosystems(in, tt.languages)
 			want := in
 			want.Verdict, want.Reason = tt.verdict, tt.reason
+			if tt.name == "enforcing scanners in two files" {
+				want.Location = ""
+			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("UncoveredEcosystems() = %+v, want %+v", got, want)
 			}
@@ -174,5 +179,22 @@ func TestEcosystemMetadataCompatibility(t *testing.T) {
 	unaudited := Unaudited(a, "uv.lock", []string{"package"})
 	if got := UncoveredEcosystems(unaudited, []string{"Python"}); !reflect.DeepEqual(got, unaudited) {
 		t.Errorf("unaudited reason changed: %+v", got)
+	}
+}
+
+func TestDependencyBotScopeComesFromItsConfiguration(t *testing.T) {
+	bot := ecosystemFinding("Dependabot", nil, Advisory)
+	bot.Job.Ecosystems = []string{"Ruby", "docker"}
+	got := ByCategory([]*matcher.Finding{bot}, nil)[string(models.SCA)]
+	if len(got.Tools) != 1 || !reflect.DeepEqual(got.Tools[0].Ecosystems, []string{"Ruby", "docker"}) {
+		t.Fatalf("tools = %+v", got.Tools)
+	}
+	enforcing := Assessment{Verdict: Enforcing, Location: "go.yml", Tools: []Tool{{Name: "govulncheck", Verdict: Enforcing, Locations: []string{"go.yml"}, Ecosystems: []string{"Go"}}, got.Tools[0]}}
+	want := "govulncheck checks only Go; Java dependencies detected from repository manifests have no enforcing SCA check"
+	if reason := UncoveredEcosystems(enforcing, []string{"Go", "Java"}).Reason; reason != want {
+		t.Errorf("reason = %q, want %q", reason, want)
+	}
+	if reason := UncoveredEcosystems(enforcing, []string{"Go", "Ruby"}).Reason; reason != "govulncheck checks only Go; Ruby dependencies detected from repository manifests have no enforcing SCA check (Dependabot covers them but cannot block a merge)" {
+		t.Errorf("reason = %q", reason)
 	}
 }

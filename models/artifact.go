@@ -80,6 +80,9 @@ type Job struct {
 	// Check is the name a GitHub Actions job reports its result under: its
 	// name:, or its id. It may hold an unevaluated ${{ }} expression.
 	Check string
+	// Ecosystems are the languages a dependency bot's configuration updates;
+	// nil when it cannot tell, which counts as every language.
+	Ecosystems []string
 }
 
 // FollowedCommand pairs a wrapper invocation with the commands it expands to.

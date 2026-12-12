@@ -594,6 +594,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"stroq inspect .", "stroq veto", "go vet ./...", "cargo vet", "npm i -g @stroq/cli"},
 		},
 		{
+			ruleID:      "hol-plugin-scanner-score-rule",
+			shouldMatch: []string{"hashgraph-online/ai-plugin-scanner-action", "Hashgraph-Online/AI-Plugin-Scanner-Action"},
+			shouldNotMatch: []string{
+				"hashgraph-online/ai-plugin-scanner", "hashgraph-online/ai-plugin-scanner-action-extra", "actions/checkout",
+			},
+		},
+		{
+			ruleID:      "hol-plugin-scanner-severity-rule",
+			shouldMatch: []string{"hashgraph-online/ai-plugin-scanner-action", "Hashgraph-Online/AI-Plugin-Scanner-Action"},
+			shouldNotMatch: []string{
+				"hashgraph-online/ai-plugin-scanner", "hashgraph-online/ai-plugin-scanner-action-extra", "actions/checkout",
+			},
+		},
+		{
 			ruleID: "ironheights-rule",
 			shouldMatch: []string{
 				"npx --yes ironheights@0.37.0 scan . --fail-on high", "ironheights scan skills --sarif ironheights.sarif",

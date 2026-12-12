@@ -1341,6 +1341,24 @@ jobs:
 	}
 }
 
+func TestDeptryGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"uvx deptry .":         Enforcing,
+		"uvx deptry . || true": Advisory,
+	} {
+		t.Run(run, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+run+`
+`)
+			assert.Equal(t, expected, verdicts["Linter"], run)
+		})
+	}
+}
+
 // cargo-udeps exits 1 on findings and errors on a stable toolchain.
 func TestCargoUdepsGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{

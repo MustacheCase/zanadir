@@ -436,6 +436,7 @@ func TestGradeToolSpecificFlags(t *testing.T) {
 				expected: Advisory,
 			},
 			}
+	
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := finding(pullRequest, tt.job)

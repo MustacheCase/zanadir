@@ -238,3 +238,36 @@ func TestDependencyBotParserPrefersFirstDependabotConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, artifacts)
 }
+
+func TestDependabotRecordsTheLanguagesItUpdates(t *testing.T) {
+	config := func(ecosystems ...string) string {
+		s := "version: 2\nupdates:\n"
+		for _, e := range ecosystems {
+			s += "  - package-ecosystem: " + e + "\n    directory: /\n"
+		}
+		return s
+	}
+	for _, tt := range []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{"loomio", map[string]string{".github/dependabot.yml": config("bundler", "npm", "npm", "docker")}, []string{"JavaScript", "Ruby", "docker"}},
+		{"one language, two managers", map[string]string{".github/dependabot.yml": config("pip", "uv", "github-actions")}, []string{"Python", "github-actions"}},
+		{"every mapped manager", map[string]string{".github/dependabot.yml": config("bundler", "cargo", "composer", "gomod", "gradle", "maven", "npm", "bun", "nuget", "dotnet-sdk", "pip", "uv")}, []string{"C#", "Go", "Java", "JavaScript", "PHP", "Python", "Ruby", "Rust"}},
+		{"no updates listed", map[string]string{".github/dependabot.yml": "version: 2\n"}, nil},
+		{"unreadable", map[string]string{".github/dependabot.yml": "updates: [oops"}, nil},
+		{"settings list recent updates, not coverage", map[string]string{models.DependabotSecurityUpdatesFile: "gomod\nmaven\n"}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			artifacts, err := parser.NewDependencyBotParser().Parse(testrepo.Write(t, tt.files))
+			require.NoError(t, err)
+			require.Len(t, artifacts, 1)
+			assert.Equal(t, tt.want, artifacts[0].Jobs[0].Ecosystems)
+		})
+	}
+	artifacts, err := parser.NewDependencyBotParser().Parse(testrepo.Write(t, map[string]string{"renovate.json": `{"enabledManagers": ["npm"]}`}))
+	require.NoError(t, err)
+	require.Len(t, artifacts, 1)
+	assert.Nil(t, artifacts[0].Jobs[0].Ecosystems, "Renovate is not limited by its managers list here")
+}

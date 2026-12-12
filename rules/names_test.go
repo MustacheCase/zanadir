@@ -63,6 +63,7 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"unit-test-command-rule", "docker run --rm -v $(pwd):/apps helmunittest/helm-unittest .", "helmunittest/helm-unittest"},
 		{"unit-test-command-rule", "./bin/gotestsum --format testname", "gotestsum"},
 		{"unit-test-command-rule", "go run gotest.tools/gotestsum@v1.13.0 --rerun-fails=2 --packages=./... -- -v", "gotestsum"},
+		{"unit-test-command-rule", "cargo miri test -p bevy_ecs", "cargo miri test"},
 		{"unit-test-command-rule", "sbt -v +test", "sbt"},
 		{"unit-test-command-rule", "sbtn test", "sbtn"},
 		{"unit-test-command-rule", "./mill __.test", "mill"},

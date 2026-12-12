@@ -330,6 +330,56 @@ func weakenedRuns(checks []rules.WeakenedWhen, run string, commands []string) (V
 	return verdict, weakening, verdict != ""
 }
 
+// reportOutputFlag finds the file a weakened command writes its report to:
+// the value after --output, -o or --output=.
+var reportOutputFlag = regexp.MustCompile(`(?:^|\s)(?:--output[= ]|-o[= ])\s*("[^"]*"|'[^']*'|\S+)`)
+
+// failsOnReport reports whether the step writes the tool's report to a file
+// and then fails on that same file: the weakened command carries
+// --output/-o/--output= <path>, and a later line mentions <path> with a
+// re-raise (exit 1, false, return 1, ...) after it. Only the weakened
+// command and the text after it are considered, so a second run of the tool
+// in the same step can't match (#852).
+func failsOnReport(checks []rules.WeakenedWhen, run string, raw, commands []string) bool {
+	for i, command := range commands {
+		if slices.IndexFunc(checks, func(check rules.WeakenedWhen) bool {
+			return check.RunMatches != nil && check.RunMatches.MatchString(command)
+		}) < 0 {
+			continue
+		}
+		m := reportOutputFlag.FindStringSubmatch(command)
+		if m == nil {
+			continue
+		}
+		path := strings.Trim(m[1], `"'`)
+		if path == "" {
+			continue
+		}
+		// The text after this command in the step's script. The raw
+		// command is a verbatim slice of run; the normalised one is not,
+		// so locate it via the raw form.
+		after := ""
+		if i < len(raw) {
+			if idx := strings.Index(run, raw[i]); idx >= 0 {
+				after = run[idx+len(raw[i]):]
+			}
+		}
+		if after == "" {
+			continue
+		}
+		lines := strings.Split(after, "\n")
+		for j, line := range lines {
+			if !strings.Contains(line, path) {
+				continue
+			}
+			if shell.Reraises(strings.Join(lines[j+1:], "\n")) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // runtimeExpression is GitHub's ${{ }} or Azure's $( ) and $[ ].
 var runtimeExpression = regexp.MustCompile(`\$\{\{|\$\(|\$\[`)
 
@@ -344,8 +394,10 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool, to
 	run := job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 })
 	commands := []string{run}
 	var matched []string
+	var raw []string
 	if rule.Regex != nil {
 		if matched = matcher.Commands(run, rule); len(matched) > 0 {
+			raw = append([]string(nil), matched...)
 			env := envAssignments(rule, job.Env)
 			for i, command := range matched {
 				matched[i] = env + shell.NormalizeCommand(command)
@@ -357,18 +409,15 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool, to
 	if e := rule.ExitsZero; e != nil && (e.Input == "" || strings.HasPrefix(e.FailWith, "-")) {
 		failWith = e.FailWith
 	}
+
 	if verdict, weakening, weakened := weakenedRuns(rule.Weakened, run, commands); weakened {
-		// A step that reads the tool's report and fails on it is a real
-		// gate, even when the tool itself was told not to fail (#852):
-		// trivy --exit-code 0 --format json --output report.json, then
-		// `exit 1` when the report holds CRITICAL findings.
-		for _, check := range rule.Weakened {
-			if check.RunMatches == nil {
-				continue
-			}
-			if loc := check.RunMatches.FindStringIndex(run); loc != nil && shell.Reraises(run[loc[1]:]) {
-				return Enforcing, "", true
-			}
+		// A step that writes the tool's report to a file and then fails on
+		// that same file is not provably a gate: zanadir can't tell whether
+		// the later check covers the same findings, so stop claiming the
+		// weakening verdict and grade it unknown instead of claiming it
+		// enforces (#852).
+		if failsOnReport(rule.Weakened, run, raw, commands) {
+			return Unknown, "", true
 		}
 		return verdict, flagRepair(job, tool, failWith, weakening), true
 	}

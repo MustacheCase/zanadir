@@ -1444,6 +1444,25 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"trivy fs .", "trivy image alpine", "trivy config .", "trivy sbom sbom.json", "trivy fs --format sarif ."},
 		},
 		{
+			// Case-sensitive: Gradle task names are camelCase.
+			ruleID: "kover-rule",
+			shouldMatch: []string{
+				"./gradlew koverXmlReport",
+				"./gradlew :app:koverXmlReportDebug",
+				"./gradlew koverVerify",
+				"gradle koverHtmlReport koverLog",
+				"./gradlew test koverBinaryReport",
+				`./gradlew "koverXmlReport"`,
+				`bash -c './gradlew koverXmlReport'`,
+			},
+			shouldNotMatch: []string{
+				"./gradlew assembleDebug",
+				"./gradlew kover",
+				"echo kovered",
+				"./gradlew koverxmlreport",
+			},
+		},
+		{
 			ruleID:         "cobertura-rule",
 			shouldMatch:    []string{"cobertura_splitter --in coverage.xml", "coberturaXML report"},
 			shouldNotMatch: []string{"tcobertura"},

@@ -339,6 +339,24 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\bspotbugs:(?:check|verify)\\b|\\bspotbugs(?:main|test)\\b"
 
+  # Only the PMD commands that fail on findings count: the pmd check CLI
+  # command, the Maven check and cpd-check goals (cpd-check fails the build on
+  # duplicated code), and the Gradle pmdMain / pmdTest tasks. The pmd and cpd
+  # Maven goals only write a report, so "mvn pmd:pmd" does not match.
+  # --no-fail-on-violation (PMD 7 CLI) and -Dpmd.failOnViolation=false or
+  # -Dcpd.failOnViolation=false (Maven) keep the run but make it exit
+  # successfully on findings, so they grade advisory. The
+  # pmd/pmd-github-action is left out: it does not fail the build by default
+  # and only exposes a violations output for a later step to check.
+  - id: "pmd-rule"
+    name: "PMD"
+    applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)\\bpmd\\s+check\\b|\\bpmd:(?:check|cpd-check)\\b|\\bpmd(?:main|test)\\b"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)(?:--no-fail-on-violation|-D(?:pmd|cpd)\\.failOnViolation=(?i:false))(?:\\s|$)"
+        verdict: "advisory"
+
   - id: "swiftlint-rule"
     name: "SwiftLint"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]

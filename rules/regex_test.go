@@ -1531,6 +1531,31 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			// pmd:pmd only writes a report, like spotbugs:spotbugs, so it does not match.
+			ruleID: "pmd-rule",
+			shouldMatch: []string{
+				"pmd check -d src -R rulesets/java/quickstart.xml",
+				"mvn pmd:check",
+				"./mvnw -B pmd:check",
+				"mvn -B verify pmd:check@validate",
+				"mvn pmd:cpd-check",
+				"./gradlew pmdMain",
+				"./gradlew pmdTest",
+			},
+			shouldNotMatch: []string{
+				"mvn package",
+				"mvn pmd:pmd",
+				"mvn pmd:cpd",
+				"cpd",
+				"npm i pmd-reporter",
+				"pmdx",
+				"rpmdb",
+				"./pmd-report.sh",
+				"pmd checkstyle",
+				"mypmdMain",
+			},
+		},
+		{
 			ruleID:         "swiftlint-rule",
 			shouldMatch:    []string{"swiftlint --strict", "norio-nomura/action-swiftlint"},
 			shouldNotMatch: []string{"swiftlinter"},

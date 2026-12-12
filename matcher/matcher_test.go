@@ -374,6 +374,23 @@ func TestQuotedPathsUseExistingCatalogueRules(t *testing.T) {
 	}
 }
 
+func TestQuotedFlagValueStillMatchesTheRule(t *testing.T) {
+	rs, err := rules.NewRulesService()
+	require.NoError(t, err)
+	var guarddog *rules.Rule
+	for _, rule := range rs.GetCategoryRules(models.SCA) {
+		if rule.ID == "guarddog-rule" {
+			guarddog = rule
+		}
+	}
+	require.NotNil(t, guarddog)
+
+	found := matcher.NewMatchService().Match(
+		[]*models.Artifact{{Jobs: []*models.Job{{Run: `guarddog --log-level "debug" pypi scan requests`}}}},
+		[]*rules.Rule{guarddog})
+	assert.Len(t, found, 1)
+}
+
 func TestCommandsAreTheOnesTheRuleMatches(t *testing.T) {
 	gitleaks := &rules.Rule{ID: "gitleaks", Regex: regexp.MustCompile(`\bgitleaks\b`), Unless: regexp.MustCompile(`--version`)}
 

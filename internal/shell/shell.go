@@ -802,7 +802,10 @@ var (
 // Invoked keeps the words that can name what a command runs. A quoted
 // argument to a flag is text, a commit message or a licence holder, unless
 // the command is a shell running it as a script or a build tool running each
-// argument as a task; a naming flag's value names a thing rather than running it.
+// argument as a task; a naming flag's value names a thing rather than running
+// it. A quoted value of a single, literal word is kept unquoted: it is usually
+// a value that happens to be quoted, like --log-level "debug", rather than
+// prose or an expansion.
 func Invoked(words []string) []string {
 	if len(words) == 0 {
 		return nil
@@ -813,10 +816,18 @@ func Invoked(words []string) []string {
 	for i := 1; i < len(words); i++ {
 		flag := strings.HasPrefix(words[i-1], "-")
 		quoted := strings.ContainsAny(words[i][:1], `"'`)
-		if flag && (namingFlags[words[i-1]] || quoted && !keepQuoted) {
+		if flag && namingFlags[words[i-1]] {
 			continue
 		}
-		kept = append(kept, words[i])
+		if !flag || !quoted || keepQuoted {
+			kept = append(kept, words[i])
+			continue
+		}
+		value := strings.Trim(words[i], `"'`)
+		if strings.ContainsAny(value, " \t\r\n") || strings.ContainsAny(value, "$`") {
+			continue
+		}
+		kept = append(kept, value)
 	}
 	return kept
 }

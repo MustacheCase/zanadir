@@ -414,6 +414,9 @@ func TestInvoked(t *testing.T) {
 	for command, want := range map[string]string{
 		`addlicense -c "OpenSSF Scorecard Authors" .`:             "addlicense -c .",
 		`git commit -m "chore: bump golangci-lint"`:               "git commit -m",
+		`git commit -m "fix"`:                                     "git commit -m fix",
+		`guarddog --log-level "debug" pypi scan requests`:         "guarddog --log-level debug pypi scan requests",
+		`codeql database create db --language 'actions'`:          "codeql database create db --language actions",
 		"ct lint-and-install --charts helm/trivy":                 "ct lint-and-install --charts",
 		"cargo build --bin ruff":                                  "cargo build --bin",
 		"gh release view --repo gitleaks/gitleaks --json tagName": "gh release view --repo --json tagName",

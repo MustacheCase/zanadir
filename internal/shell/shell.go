@@ -763,6 +763,12 @@ func substituted(word string) ([]string, string) {
 	return scripts, kept.String()
 }
 
+// Reraises reports whether the script fails the build itself, as
+// `exit 1` after reading a tool's report does.
+func Reraises(script string) bool {
+	return lastReraise(script) >= 0
+}
+
 // lastReraise returns where the last re-raise in text starts, or -1.
 func lastReraise(text string) int {
 	matches := reraise.FindAllStringIndex(text, -1)

@@ -423,6 +423,18 @@ func TestGradeToolSpecificFlags(t *testing.T) {
 			job:      &models.Job{Package: "aquasecurity/trivy-action"},
 			expected: Enforcing,
 		},
+		{
+			name:     "a step that fails on the report itself is unknown",
+			rule:     exitCodeZero,
+			job:      &models.Job{Run: "trivy image --scanners vuln --severity CRITICAL --exit-code 0 --format json --output report.json image\ncritical_findings=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == \"CRITICAL\")] | length' report.json)\nif [[ \"$critical_findings\" != \"0\" ]]; then\n  echo \"failed the zero-CRITICAL policy\" >&2\n  exit 1\nfi"},
+			expected: Unknown,
+		},
+		{
+			name:     "the same report without the exit stays advisory",
+			rule:     exitCodeZero,
+			job:      &models.Job{Run: "trivy image --scanners vuln --severity CRITICAL --exit-code 0 --format json --output report.json image"},
+			expected: Advisory,
+		},
 	}
 
 	for _, tt := range tests {

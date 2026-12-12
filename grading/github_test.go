@@ -68,13 +68,51 @@ jobs:
 	}
 }
 
+// A step that writes a scanner's report to a file and then fails on that
+// same file is not provably a gate: zanadir can't tell whether the later
+// check covers the same findings, so it grades unknown instead of
+// advisory — but only when the later check actually reads the report
+// file (#852).
+func TestTrivyReportSelfFailGradesUnknown(t *testing.T) {
+	for _, tt := range []struct {
+		name, run string
+		want      Verdict
+	}{
+		{"fails on the report it wrote", `trivy fs --exit-code 0 --format json --output report.json .`
+	critical=$(jq '[.Results[?.Vulnerabilities[? | select(.Severity == "CRITICAL")] | length' report.json)
+	if [[ "$critical" != "0" ]]; then
+	  exit 1
+	fi`, Unknown},
+	{"fails on a different file", `trivy fs --exit-code 0 --format json --output report.json .`
+	if grep -q CRITICAL other.json; then exit 1; fi`, Advisory},
+		{"writes a report and stops", `trivy fs --exit-code 0 --output report.json.`, Advisory},
+		{"exits without a report file", `trivy fs --exit-code 0 .`
+	exit 1`, Advisory},
+	{"fails on a file it never checked", `trivy fs --exit-code 0 --output report.json.`
+	[ -f sbom.json ] || exit 1`, Advisory},
+		{"exit-code 1 still enforces", `trivy fs --exit-code 1 .`, Enforcing},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  	  check:
+	  steps:
+	  - run: |
+	  `+strings.ReplaceAll(tt.run, "\n", "\n          ")+`
+	  `)
+			assert.Equal(t, tt.want, verdicts["SCA"])
+		})
+		}
+}
+
 func TestGrantQuotedPathInYAMLScalar(t *testing.T) {
 	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
 on: pull_request
 jobs:
   check:
     steps:
-      - run: '"$RUNNER_TEMP/grant" check dir:.'
+	    - run: '"$RUNNER_TEMP/grant" check dir:.'
 `)
 	assert.Equal(t, Enforcing, verdicts["License Compliance"])
 }

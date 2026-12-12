@@ -105,6 +105,46 @@ func Assigns(command, assignment string) bool {
 	return slices.Contains(words[:leading(words)], assignment)
 }
 
+// assignment matches a right-hand side that only sets a variable: NAME=value,
+// NAME+=value, and the array forms NAME=(a b) and NAME+=(a b).
+var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\+?=`)
+
+// onlyAssignments reports whether rhs, the text after an ||, only sets
+// variables. A failure recorded that way is still raised later, so the step is
+// not swallowing it: `scan || failed=1` followed by `exit 1` fails the build.
+func onlyAssignments(rhs string) bool {
+	rest := strings.TrimSpace(rhs)
+	if rest == "" {
+		return false
+	}
+	for {
+		i := unquotedIndex(rest, ";")
+		part := rest
+		if i >= 0 {
+			part, rest = rest[:i], rest[i+1:]
+		} else {
+			rest = ""
+		}
+		part = strings.TrimSpace(part)
+		if part == "" {
+			if rest == "" {
+				return false
+			}
+			continue
+		}
+		if !assignment.MatchString(part) {
+			return false
+		}
+		value := part[strings.Index(part, "=")+1:]
+		if strings.ContainsAny(value, " \t") && !strings.HasPrefix(value, "(") {
+			return false
+		}
+		if rest == "" {
+			return true
+		}
+	}
+}
+
 // leading counts the sudo and VAR=value words before a command's program.
 func leading(words []string) int {
 	n := 0
@@ -560,7 +600,10 @@ func statements(script string) []statement {
 			for len(words) > 0 && conditions[words[0]] {
 				words, conditional = words[1:], true
 			}
-			swallowed := conditional && textReraise < later || handled && lineReraise < or+2 && !groupReraises(text, lineStart+or+2)
+			collected := handled && or+2 <= len(line) && onlyAssignments(line[min(or+2, len(line)):end[0]])
+			swallowed := conditional && textReraise < later ||
+				handled && collected && textReraise < later ||
+				handled && !collected && lineReraise < or+2 && !groupReraises(text, lineStart+or+2)
 			for _, script := range inner {
 				for _, s := range statements(script) {
 					found, owners = append(found, statement{s.command, s.swallowed || masked || swallowed}), append(owners, len(raw)-1)

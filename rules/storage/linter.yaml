@@ -1141,14 +1141,15 @@ rules:
 
   # Android Lint is the linter built into the Android Gradle plugin. The
   # tasks that run it and fail the build on findings are lint, lint<Variant>
-  # and lintVital<Variant>, given to Gradle (gradle, ./gradlew, gradlew.bat),
-  # optionally with a project path. lintFix, updateLintBaseline and the
-  # lintAnalyze*/lintReport* tasks only fix, rewrite the baseline or run one
-  # half of lint, so the regex takes the checking tasks and the unless
-  # leaves out the others.
+  # (including a product flavor, such as lintStandardDebug) and
+  # lintVital<Variant>, given to Gradle (gradle, ./gradlew, gradlew.bat),
+  # optionally with a nested or root project path (:feature:login:lintDebug,
+  # :lint). lintFix, updateLintBaseline and the lintAnalyze*/lintReport*
+  # tasks only fix, rewrite the baseline or run one half of lint, so the
+  # unless leaves them out of the general lint<Variant> pattern.
   - id: "android-lint-rule"
     name: "Android Lint"
     applyOn: ["Job.Run"]
     categories: ["Linter"]
-    regex: "(?:gradle|\\./gradlew|gradlew\\.bat).*?(?:^|\\s)(?::[^:\\s]+:)?(?:lint|lintDebug|lintRelease|lintVitalDebug|lintVitalRelease)(?:\\s|$)"
-    unless: "(?:^|\\s)(?::[^:\\s]+:)?(?:lintFix|updateLintBaseline|lintAnalyze|lintReport)"
+    regex: "(?:gradle|\\./gradlew|gradlew\\.bat).*?(?:^|\\s)(?::[\\w.-]+)*:?lint(?:[A-Z]\\w*)?(?:\\s|$)"
+    unless: "(?:^|[\\s:])(?:lintFix|updateLintBaseline|lintAnalyze|lintReport)\\w*(?:\\s|$)"

@@ -3448,6 +3448,9 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			// The general lint<Variant> pattern also matches lintFix and
+			// lintAnalyze*/lintReport*; those are excepted by unless (see
+			// TestRuleUnlessExceptsLookalikeCommands).
 			ruleID: "android-lint-rule",
 			shouldMatch: []string{
 				"./gradlew lint",
@@ -3457,11 +3460,14 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"./gradlew assembleDebug lintDebug testDebugUnitTest",
 				"./gradlew lintVitalRelease",
 				"gradlew.bat lintDebug",
+				"./gradlew lintStandardDebug",
+				"./gradlew lintGithubRelease",
+				"./gradlew lintProdDebug",
+				"./gradlew :feature:login:lintDebug",
+				"./gradlew :lint",
 			},
 			shouldNotMatch: []string{
-				"./gradlew lintFix",
 				"./gradlew updateLintBaseline",
-				"./gradlew lintAnalyzeDebug",
 				"./gradlew ktlintCheck",
 				"./gradlew detekt",
 				"npm run lint",
@@ -3496,6 +3502,14 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 	assert.NoError(t, err)
 
 	for id, excepted := range map[string][]string{
+		"android-lint-rule": {
+			"./gradlew lintFix",
+			"./gradlew lintAnalyzeDebug",
+			"./gradlew lintReportDebug",
+			"./gradlew :feature:login:lintFix",
+			"./gradlew :app:lintReportDebug",
+			"./gradlew :lintFix",
+		},
 		"attw-rule": {
 			"pnpm run attw",
 			"npm run attw",

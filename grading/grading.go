@@ -358,6 +358,18 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool, to
 		failWith = e.FailWith
 	}
 	if verdict, weakening, weakened := weakenedRuns(rule.Weakened, run, commands); weakened {
+		// A step that reads the tool's report and fails on it is a real
+		// gate, even when the tool itself was told not to fail (#852):
+		// trivy --exit-code 0 --format json --output report.json, then
+		// `exit 1` when the report holds CRITICAL findings.
+		for _, check := range rule.Weakened {
+			if check.RunMatches == nil {
+				continue
+			}
+			if loc := check.RunMatches.FindStringIndex(run); loc != nil && shell.Reraises(run[loc[1]:]) {
+				return Enforcing, "", true
+			}
+		}
 		return verdict, flagRepair(job, tool, failWith, weakening), true
 	}
 	for _, check := range rule.Weakened {

@@ -3594,6 +3594,23 @@ jobs:
 	}
 }
 
+// Kover's Gradle tasks measure coverage; on a pull_request workflow they enforce.
+func TestKoverGradesEnforcing(t *testing.T) {
+	for _, run := range []string{
+		"./gradlew koverXmlReport",
+		`bash -c "./gradlew :app:koverXmlReportDebug"`,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  coverage:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, Enforcing, verdicts["Coverage"], run)
+	}
+}
+
 func TestGcovrGradesByTriggers(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"gcovr --root . --xml-pretty -o coverage.xml":         Enforcing,

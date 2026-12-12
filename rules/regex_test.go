@@ -2129,6 +2129,26 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "deptry-rule",
+			shouldMatch: []string{
+				"deptry .",
+				"deptry src",
+				"uvx deptry .",
+				"uv run deptry .",
+				"poetry run deptry .",
+				"pdm run deptry .",
+				"python -m deptry .",
+				"hatch run deptry .",
+				".venv/bin/deptry",
+			},
+			shouldNotMatch: []string{
+				"deptryx .",
+				"mydeptry .",
+				"./deptry-report.sh",
+				"cat deptry.json",
+			},
+		},
+		{
 			ruleID: "cargo-udeps-rule",
 			shouldMatch: []string{
 				"cargo udeps",

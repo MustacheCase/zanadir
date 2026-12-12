@@ -1,6 +1,6 @@
 rules:
   - id: "unit-test-rule"
-    name: "a job named test"
+    name: "a workflow or job named test"
     applyOn: ["Artifact.Name", "Job.Name"]
     categories: ["Unit Tests"]
     regex: "(?i)\\btests?\\b"

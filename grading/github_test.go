@@ -800,6 +800,38 @@ jobs:
 	}
 }
 
+// Semgrep counts as secrets detection only when it names the p/secrets or
+// p/gitleaks ruleset, and it fails the build only with --error.
+func TestSemgrepSecretsRulesetGrading(t *testing.T) {
+	for _, tt := range []struct {
+		name, run     string
+		secrets, sast Verdict
+	}{
+		{"secrets enforcing", "semgrep scan --config p/secrets --error", Enforcing, Enforcing},
+		{"secrets advisory", "semgrep scan --config p/secrets", Advisory, Advisory},
+		{"gitleaks enforcing", "semgrep scan --config p/gitleaks --error", Enforcing, Enforcing},
+		{"ci secrets enforcing", "semgrep ci --config p/secrets", Enforcing, Enforcing},
+		{"multi-line secrets enforcing", "|\n          semgrep scan \\\n            --config p/secrets \\\n            --error", Enforcing, Enforcing},
+		{"other ruleset", "semgrep scan --config p/python --error", "", Enforcing},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/semgrep.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - run: `+tt.run+`
+`)
+			if tt.secrets == "" {
+				assert.NotContains(t, verdicts, "Secrets Detection")
+			} else {
+				assert.Equal(t, tt.secrets, verdicts["Secrets Detection"])
+			}
+			assert.Equal(t, tt.sast, verdicts["SAST"])
+		})
+	}
+}
+
 // Talisman scans fail on findings, but its pre-commit hook only examines
 // staged changes; --checksum merely lists .talismanrc entries.
 func TestTalismanRunGrading(t *testing.T) {

@@ -75,6 +75,47 @@ func TestAnalyseSCACoversDetectedLanguages(t *testing.T) {
 	}
 }
 
+func TestSCAUnknownScannerIsNotReportedAsWeakened(t *testing.T) {
+	dir := testrepo.Write(t, map[string]string{
+		".git/HEAD":         "ref: refs/heads/main\n",
+		"package.json":      `{"dependencies":{"example":"1.0.0"}}`,
+		"package-lock.json": `{}`,
+		"composer.json":     `{}`,
+		"composer.lock":     `{}`,
+		".github/workflows/ci.yml": `name: CI
+on: pull_request
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.m.outputs.mode }}
+    steps:
+      - id: m
+        run: echo "mode=heavy" >> "$GITHUB_OUTPUT"
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm audit --audit-level=high
+  backend:
+    runs-on: ubuntu-latest
+    needs: [scope]
+    if: needs.scope.outputs.mode == 'heavy'
+    steps:
+      - uses: actions/checkout@v7
+      - run: composer audit --no-dev
+`,
+	})
+	h, err := Setup()
+	require.NoError(t, err)
+	result, err := h.analyse(&config.Config{Dir: dir}, func(string, ...interface{}) {}, nil)
+	require.NoError(t, err)
+	assert.False(t, slices.ContainsFunc(result.weaknesses, func(w output.Weakness) bool { return w.Category == "SCA" }), "an unreadable scanner is not a gap")
+	index := slices.IndexFunc(result.covered, func(c output.Coverage) bool { return c.Category == "SCA" })
+	require.NotEqual(t, -1, index)
+	assert.Equal(t, string(grading.Unknown), result.covered[index].Verdict)
+}
+
 func TestAnalyseDependabotSecurityUpdatesMatchesConfiguration(t *testing.T) {
 	for _, tt := range []struct {
 		name, marker, configuration string

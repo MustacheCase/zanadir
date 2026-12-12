@@ -489,6 +489,34 @@ jobs:
 	}
 }
 
+// PMD fails on findings by default; --no-fail-on-violation and the Maven
+// failOnViolation=false properties keep the run but make it exit successfully.
+func TestPMDGradesEnforcingUnlessFailOnViolationOff(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		`mvn -B pmd:check`:                                 Enforcing,
+		`mvn pmd:check -Dpmd.failOnViolation=false`:        Advisory,
+		`mvn pmd:cpd-check`:                                Enforcing,
+		`mvn pmd:cpd-check -Dcpd.failOnViolation=false`:    Advisory,
+		`./gradlew pmdMain`:                                Enforcing,
+		`pmd check -d src -R rulesets/java/quickstart.xml`: Enforcing,
+		`pmd check -d src -R rulesets/java/quickstart.xml --no-fail-on-violation`: Advisory,
+		`mvn pmd:pmd`: "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+run+`
+`)
+		if expected == "" {
+			assert.NotContains(t, verdicts, "Linter", run)
+			continue
+		}
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 // pinact run changes workflow files by default, but --check, --diff and
 // --fix=false turn unpinned actions into a failing CI check.
 func TestPinactRunGradesOnlyCheckingModesAsEnforcing(t *testing.T) {

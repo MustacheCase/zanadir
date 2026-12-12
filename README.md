@@ -34,6 +34,43 @@ None of these touches your workflows:
 
 - **In your terminal:** `zanadir scan --dir .` ([install](#installation)).
 
+<details>
+<summary>See a real session: <code>/zanadir:audit</code>, then the hook catching a weakened scan</summary>
+
+A test repository whose gitleaks step ended in `|| true`, with no dependency or
+code scanning. Shortened where marked `…`; the rest is as Claude Code printed it.
+
+```
+❯ /zanadir:audit
+
+zanadir scored this CI at 3 of 11 (GitHub Actions, one workflow: .github/workflows/ci.yml).
+Here are the three problems that matter most:
+
+1. The secrets scan can never fail the build (Gitleaks, .github/workflows/ci.yml)
+   The step runs gitleaks detect --source . || true. The || true throws away
+   Gitleaks's exit status, so the step passes even when it finds a leaked credential.
+2. Dependencies are never checked for known vulnerabilities (SCA)
+3. No static security analysis of the code (SAST)
+…
+Shall I make these changes on a new branch?
+
+❯ yes
+
+All three fixes are in, on a new branch zanadir/fix-ci (created from main). The score
+went from 3/11 to 5/11, and a second zanadir scan confirms each fix.
+…
+
+❯ Add continue-on-error: true to the gitleaks step in .github/workflows/ci.yml
+
+PostToolUse:Edit hook reported a problem
+zanadir: this edit leaves the repository's CI weaker than the last commit.
+1 CI regression against HEAD:
+  Secrets Detection was enforcing, now advisory (.github/workflows/ci.yml):
+  remove `continue-on-error: true` from the step.
+```
+
+</details>
+
 When you want every pull request checked, add it to CI in steps: a job that
 only reports ([below](#installation)), then one that fails only when a change
 makes CI worse ([guarding pull requests](#guarding-pull-requests)), and gating

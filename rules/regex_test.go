@@ -3447,6 +3447,27 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"terraform validate",
 			},
 		},
+		{
+			ruleID: "android-lint-rule",
+			shouldMatch: []string{
+				"./gradlew lint",
+				"./gradlew lintDebug",
+				"./gradlew :app:lintRelease",
+				"gradle lint",
+				"./gradlew assembleDebug lintDebug testDebugUnitTest",
+				"./gradlew lintVitalRelease",
+				"gradlew.bat lintDebug",
+			},
+			shouldNotMatch: []string{
+				"./gradlew lintFix",
+				"./gradlew updateLintBaseline",
+				"./gradlew lintAnalyzeDebug",
+				"./gradlew ktlintCheck",
+				"./gradlew detekt",
+				"npm run lint",
+				"./gradlew assembleDebug",
+			},
+		},
 	}
 
 	for _, tt := range tests {

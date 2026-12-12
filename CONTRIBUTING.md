@@ -56,6 +56,18 @@ Run the test suite:
 go test ./...
 ```
 
+## Linting
+
+Install the `golangci-lint` version used by CI once:
+```bash
+make install-lint
+```
+
+Run the linter before pushing:
+```bash
+make lint
+```
+
 ## Working with an AI agent
 
 The repository's `.mcp.json` gives Claude Code and other MCP clients zanadir's

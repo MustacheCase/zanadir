@@ -107,6 +107,8 @@ func newScanCmd(dir string, excluded []string) *cobra.Command {
 	cmd.Flags().String("badge", "", "badge")
 	cmd.Flags().Bool("fail-on-weakened", false, "fail on weakened")
 	cmd.Flags().Bool("required-checks", false, "required checks")
+	cmd.Flags().String("compare", "", "compare")
+	cmd.Flags().String("compare-dir", "", "compare dir")
 	return cmd
 }
 
@@ -414,4 +416,41 @@ func TestCreateSkillsConfigRejectsBadInput(t *testing.T) {
 
 	_, err = CreateSkillsConfig(newSkillsCmd("", "table", false))
 	assert.Error(t, err)
+}
+
+func TestCreateConfigReadsACompareBase(t *testing.T) {
+	dir := t.TempDir()
+	cmd := newScanCmd(dir, nil)
+	require.NoError(t, cmd.Flags().Set("compare", "main"))
+	cfg, err := CreateConfig(cmd)
+	require.NoError(t, err)
+	assert.Equal(t, "main", cfg.Compare)
+
+	cmd = newScanCmd(dir, nil)
+	require.NoError(t, cmd.Flags().Set("compare-dir", dir))
+	require.NoError(t, cmd.Flags().Set("output", "markdown"))
+	cfg, err = CreateConfig(cmd)
+	require.NoError(t, err)
+	assert.Equal(t, dir, cfg.CompareDir)
+}
+
+// A comparison fails on regressions alone, so flags that fail or record on
+// other grounds would contradict it.
+func TestCreateConfigRejectsWhatACompareContradicts(t *testing.T) {
+	dir := t.TempDir()
+	for flag, value := range map[string]string{
+		"compare-dir": dir, "enforce": "true", "fail-on": "SCA", "fail-on-weakened": "true",
+		"baseline": "b.json", "write-baseline": "true", "badge": "badge.json", "output": "sarif",
+	} {
+		cmd := newScanCmd(dir, nil)
+		require.NoError(t, cmd.Flags().Set("compare", "main"))
+		require.NoError(t, cmd.Flags().Set(flag, value))
+		_, err := CreateConfig(cmd)
+		assert.Error(t, err, flag)
+	}
+
+	cmd := newScanCmd(dir, nil)
+	require.NoError(t, cmd.Flags().Set("compare-dir", filepath.Join(dir, "missing")))
+	_, err := CreateConfig(cmd)
+	assert.ErrorContains(t, err, "is not a directory")
 }

@@ -2,15 +2,20 @@ package handler
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/MustacheCase/zanadir/baseline"
 	"github.com/MustacheCase/zanadir/config"
+	"github.com/MustacheCase/zanadir/fixer"
 	"github.com/MustacheCase/zanadir/gate"
 	"github.com/MustacheCase/zanadir/grading"
 	"github.com/MustacheCase/zanadir/internal/testrepo"
@@ -554,6 +559,37 @@ func TestFixIgnoresItsOwnGeneratedWorkflow(t *testing.T) {
 		assert.Equal(t, []*models.Artifact{theirs}, batch,
 			"the generated workflow must not be matched against")
 	}
+}
+
+// A Python repository with no manifest was told to run npm ci and npx eslint.
+func TestFixFollowsSourceFilesWithoutAManifest(t *testing.T) {
+	workflow := "on: [pull_request]\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python -m py_compile src/tool.py\n"
+	fix := func(files map[string]string) string {
+		files[".git/HEAD"] = "ref: refs/heads/main\n"
+		files[".github/workflows/ci.yml"] = workflow
+		h, err := Setup()
+		require.NoError(t, err)
+		var buf bytes.Buffer
+		require.NoError(t, h.Fix(&config.Config{Dir: testrepo.Write(t, files)}, &buf))
+		return buf.String()
+	}
+
+	out := fix(map[string]string{"src/tool.py": "print()\n"})
+	assert.NotContains(t, out, "eslint")
+	assert.Contains(t, out, "ruff")
+
+	// A JavaScript file found without a manifest has no lockfile for npm ci.
+	out = fix(map[string]string{"app.py": "print()\n", "static/app.js": "x()\n"})
+	assert.NotContains(t, out, "eslint")
+	assert.Contains(t, out, "ruff")
+
+	out = fix(map[string]string{"main.go": "package main\n"})
+	assert.NotContains(t, out, "go test -coverprofile")
+	assert.Contains(t, out, "no go.mod at the repository root")
+
+	out = fix(map[string]string{"README.md": "scripts\n"})
+	assert.NotContains(t, out, "eslint")
+	assert.Contains(t, out, "Linting Tools: could not tell the repository's language")
 }
 
 func TestExecuteMatchesEveryArtifact(t *testing.T) {
@@ -1144,7 +1180,8 @@ func TestExecuteGradesAgainstTheMergeSettings(t *testing.T) {
 		SuggestionService: mockSuggest, OutputService: mockOut}
 	assert.NoError(t, h.Execute(&config.Config{Dir: dir, Output: "json", RequiredChecks: true, Repo: &remote.Repository{Owner: "o", Name: "r"}}))
 	assert.Equal(t, &output.Gate{Branch: "main", Required: []string{}}, got.Gate)
-	assert.Contains(t, got.Weakened, output.Weakness{Category: "Linter", Verdict: "partial", Location: "ci.yml", Reason: grading.NotRequired})
+	assert.Contains(t, got.Weakened, output.Weakness{Category: "Linter", Verdict: "partial", Location: "ci.yml", Reason: grading.NotRequired,
+		Repair: "require the `lint` check in the default branch's ruleset or branch protection"})
 }
 
 type platformsSuggester struct{ got []string }
@@ -1184,7 +1221,8 @@ func TestAnalyseGradesAToolThatOnlyReports(t *testing.T) {
 
 	result, err := h.analyse(&config.Config{Dir: dir}, silent, nil)
 	require.NoError(t, err)
-	assert.Contains(t, result.weaknesses, output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/workflows/ci.yml"})
+	assert.Contains(t, result.weaknesses, output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/workflows/ci.yml",
+		Repair: "add `--exit-code 1` to the Trivy command"})
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "trivy.yaml"), []byte("exit-code: 1\n"), 0o600))
 	result, err = h.analyse(&config.Config{Dir: dir}, silent, nil)
@@ -1197,8 +1235,91 @@ func TestAnalyseGradesAToolThatOnlyReports(t *testing.T) {
 		[]byte("on: pull_request\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: trivy fs --exit-code 0 .\n"), 0o600))
 	result, err = h.analyse(&config.Config{Dir: dir}, silent, nil)
 	require.NoError(t, err)
-	assert.Contains(t, result.weaknesses, output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/workflows/ci.yml"},
-		"the flag outranks trivy.yaml")
+	assert.Contains(t, result.weaknesses, output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/workflows/ci.yml",
+		Repair: "replace `--exit-code 0` with `--exit-code 1` in the Trivy command"}, "the flag outranks trivy.yaml")
+}
+
+// lockfile-lint can get its validators from a config file or a package script.
+// Config files are presence checks: their contents are never evaluated.
+func TestAnalyseLockfileLint(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+
+	type testCase struct {
+		name, run, packageJSON, configFile, verdict string
+	}
+	tests := []testCase{
+		{name: "no validators", run: "npx lockfile-lint --path package-lock.json", verdict: "advisory"},
+		{name: "bare command", run: "npx lockfile-lint", verdict: "unknown"},
+		{
+			name: "package config is not read", run: "npx lockfile-lint --path package-lock.json", verdict: "advisory",
+			packageJSON: `{"lockfile-lint":{"path":"package-lock.json","allowed-hosts":["npm"]}}`,
+		},
+		{
+			name: "validator outranks config", run: "npx lockfile-lint --path package-lock.json --validate-https",
+			configFile: ".lockfile-lintrc", verdict: "enforcing",
+		},
+		{
+			name: "nested npm scripts", run: "npm run lint", verdict: "enforcing",
+			packageJSON: `{"scripts":{"lint":"npm run lockfile-lint","lockfile-lint":"lockfile-lint --path package-lock.json --validate-https"}}`,
+		},
+		{
+			name: "yarn script", run: "yarn lint:lockfile", verdict: "enforcing",
+			packageJSON: `{"scripts":{"lint:lockfile":"lockfile-lint --path yarn.lock --allowed-hosts npm yarn"}}`,
+		},
+		{
+			name: "npm script name is not evidence", run: "npm run lockfile-lint",
+			packageJSON: `{"scripts":{"lockfile-lint":"echo checked"}}`,
+		},
+		{
+			name: "yarn script name is not evidence", run: "yarn lint:lockfile-lint",
+			packageJSON: `{"scripts":{"lint:lockfile-lint":"echo checked"}}`,
+		},
+	}
+	for _, name := range []string{
+		".lockfile-lintrc", ".lockfile-lintrc.json", ".lockfile-lintrc.yaml", ".lockfile-lintrc.yml",
+		".lockfile-lintrc.js", ".lockfile-lintrc.cjs", ".lockfile-lintrc.mjs",
+		"lockfile-lint.config.js", "lockfile-lint.config.cjs", "lockfile-lint.config.mjs",
+	} {
+		tests = append(tests, testCase{name: name, run: "npx lockfile-lint --path package-lock.json", configFile: name, verdict: "unknown"})
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			files := map[string]string{
+				".git/HEAD":                "ref: refs/heads/main\n",
+				".github/workflows/ci.yml": "on: pull_request\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: " + tt.run + "\n",
+			}
+			if tt.packageJSON != "" {
+				files["package.json"] = tt.packageJSON
+			}
+			if tt.configFile != "" {
+				files[tt.configFile] = "{}\n"
+			}
+			result, err := h.analyse(&config.Config{Dir: testrepo.Write(t, files)}, func(string, ...interface{}) {}, nil)
+			require.NoError(t, err)
+
+			var supplyChain *output.Coverage
+			for i := range result.covered {
+				covered := &result.covered[i]
+				assert.NotEqual(t, string(models.SCA), covered.Category)
+				if covered.Category == string(models.SupplyChain) {
+					supplyChain = covered
+				}
+			}
+			if tt.verdict == "" {
+				assert.Nil(t, supplyChain)
+				return
+			}
+			require.NotNil(t, supplyChain)
+			assert.Equal(t, output.Coverage{
+				Category: string(models.SupplyChain), Verdict: tt.verdict,
+				Tools: []output.Tool{{Name: "lockfile-lint", Verdict: tt.verdict, Locations: []string{".github/workflows/ci.yml"}}},
+			}, *supplyChain)
+			for _, suggestion := range result.suggestions {
+				assert.NotEqual(t, string(models.SupplyChain), suggestion.Name)
+			}
+		})
+	}
 }
 
 // blastradius's pre-commit hook passes without a .br-indicators list, and
@@ -1225,6 +1346,32 @@ func TestAnalyseGradesTheBlastradiusHookByItsList(t *testing.T) {
 	}
 }
 
+// StyLua's hook runs it without --check, but pre-commit fails a hook that
+// changes a file, so the hook can fail the build as "stylua --check" can.
+func TestAnalyseGradesAFormatterHookAsAFailingCheck(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	for run, verdict := range map[string]string{
+		"pre-commit run --all-files":         "enforcing",
+		"pre-commit run --all-files || true": "advisory",
+		"stylua .":                           "advisory",
+		"PRE_COMMIT=1 stylua .":              "advisory",
+	} {
+		dir := testrepo.Write(t, map[string]string{
+			".git/HEAD":                "ref: refs/heads/main\n",
+			".pre-commit-config.yaml":  "repos:\n  - repo: https://github.com/JohnnyMorganz/StyLua\n    rev: v2.1.0\n    hooks:\n      - id: stylua\n",
+			".github/workflows/ci.yml": "on: pull_request\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: " + run + "\n",
+		})
+		result, err := h.analyse(&config.Config{Dir: dir}, func(string, ...interface{}) {}, nil)
+		require.NoError(t, err)
+		var tools []output.Tool
+		for _, covered := range result.covered {
+			tools = append(tools, covered.Tools...)
+		}
+		assert.Contains(t, tools, output.Tool{Name: "StyLua", Verdict: verdict, Locations: []string{".github/workflows/ci.yml"}}, run)
+	}
+}
+
 // With --required-checks, a scanner that only reports still holds back a
 // merge when the ruleset blocks on its code scanning alerts.
 func TestAnalyseCountsCodeScanningMergeProtection(t *testing.T) {
@@ -1237,7 +1384,7 @@ func TestAnalyseCountsCodeScanningMergeProtection(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"),
 		[]byte("on: pull_request\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: aquasecurity/trivy-action@v0.36.0\n        with:\n          scan-type: fs\n          format: sarif\n"), 0o600))
 	repo := &remote.Repository{Owner: "o", Name: "r"}
-	sca := output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/workflows/ci.yml"}
+	sca := output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/workflows/ci.yml", Repair: "set `exit-code: 1` on the step"}
 
 	fakeGate(t, &gate.Gate{Branch: "main"}, nil)
 	result, err := h.analyse(&config.Config{Dir: dir, Repo: repo, RequiredChecks: true}, silent, nil)
@@ -1282,4 +1429,216 @@ func TestWeakenedGradesUnauditableNPMDependenciesPartial(t *testing.T) {
 
 	require.Len(t, weaknesses, 1)
 	assert.Equal(t, "package-lock.json installs forked from a git or URL source, which no dependency scanner can look up", weaknesses[0].Reason)
+}
+
+// fix prints the repair for a weakened control; --write never edits an
+// existing workflow, so it prints the repair after what it wrote.
+func TestFixPrintsTheRepairForAWeakenedControl(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"),
+		[]byte("on: pull_request\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: trivy fs .\n"), 0o600))
+	repair := "Covered, but cannot fully fail the build:\n  SCA (advisory, .github/workflows/ci.yml): add `--exit-code 1` to the Trivy command.\n"
+
+	var buf bytes.Buffer
+	require.NoError(t, h.Fix(&config.Config{Dir: dir}, &buf))
+	assert.Contains(t, buf.String(), repair)
+
+	buf.Reset()
+	require.NoError(t, h.Fix(&config.Config{Dir: dir, Write: true}, &buf))
+	assert.Contains(t, buf.String(), "repeats checkout and adds a check to pull requests.\n"+repair)
+
+	boom := errors.New("disk full")
+	assert.ErrorIs(t, h.Fix(&config.Config{Dir: dir, Write: true}, &writesThenFails{n: 1, err: boom}), boom)
+}
+
+func TestFixWithNothingToWriteStillPrintsTheRepairs(t *testing.T) {
+	h := fixHandlerSuggesting()
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"),
+		[]byte("on: push\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: trivy fs --exit-code 1 .\n"), 0o600))
+	real, err := Setup()
+	require.NoError(t, err)
+	h.RulesService, h.ScanService, h.MatchService = real.RulesService, real.ScanService, real.MatchService
+
+	var buf bytes.Buffer
+	require.NoError(t, h.Fix(&config.Config{Dir: dir, Write: true}, &buf))
+	assert.Equal(t, "Nothing to write: no uncovered category has a snippet that fits.\n"+
+		"Covered, but cannot fully fail the build:\n  SCA (partial, .github/workflows/ci.yml): run it on pull requests: add `pull_request` to the workflow's `on:`, or move the step to a workflow that has it.\n", buf.String())
+}
+
+// writesThenFails lets n writes through, then fails.
+type writesThenFails struct {
+	n   int
+	err error
+}
+
+func (w *writesThenFails) Write(p []byte) (int, error) {
+	if w.n == 0 {
+		return 0, w.err
+	}
+	w.n--
+	return len(p), nil
+}
+
+// Dependabot proposes updates but cannot block a merge, so fix adds a
+// scanner that runs on pull requests, as for an uncovered category.
+func TestFixAddsAScannerBesideADependencyBot(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m\n\ngo 1.26\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".github", "dependabot.yml"),
+		[]byte("version: 2\nupdates:\n  - package-ecosystem: gomod\n    directory: /\n    schedule:\n      interval: weekly\n"), 0o600))
+
+	result, err := h.analyse(&config.Config{Dir: dir}, func(string, ...interface{}) {}, nil)
+	require.NoError(t, err)
+	assert.Contains(t, result.weaknesses, output.Weakness{Category: string(models.SCA), Verdict: "advisory", Location: ".github/dependabot.yml",
+		Repair: "add a scanner that runs on pull requests: Dependabot proposes updates but cannot block a merge", AddTool: true})
+
+	var buf bytes.Buffer
+	require.NoError(t, h.Fix(&config.Config{Dir: dir}, &buf))
+	assert.Contains(t, buf.String(), "is covered only by Dependabot, which cannot block a merge. Add to .github/workflows/security.yml:")
+	assert.NotContains(t, buf.String(), "Covered, but cannot fully fail the build:\n  SCA")
+
+	fixService, err := fixer.NewFixService()
+	require.NoError(t, err)
+	assert.Nil(t, botOnlySnippet(fixService, "No Such Category", result, parser.GitHub, dir))
+	assert.Nil(t, botOnlySnippet(fixService, string(models.SCA), result, "no-such-platform", dir), "no template fits")
+}
+
+// A scanned repository chooses its package names and its required checks.
+// Whatever it puts there, no report format carries a control character, a
+// line GitHub would read as a workflow command, a live link or mention, or
+// megabytes of its text.
+func TestReportsDoNotCarryRepositoryControlledMarkup(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"),
+		[]byte("on: pull_request\njobs:\n  audit:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm audit --audit-level=high\n"), 0o600))
+	names := []string{"esc\x1b]8;;https://e.example\x07link\x1b[2J", "nl\n::error::forged\n::add-mask::secret", "[x](https://e.example) ![i](https://e.example/i.png) @octocat", strings.Repeat("a", 5<<20)}
+	packages := map[string]map[string]string{}
+	for _, name := range names {
+		packages["node_modules/"+name] = map[string]string{"resolved": "github:a/b"}
+	}
+	lock, err := json.Marshal(map[string]any{"lockfileVersion": 3, "packages": packages})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "package-lock.json"), lock, 0o600))
+	fakeGate(t, &gate.Gate{Branch: "main\u009b2J", Checks: []gate.Check{{Context: "audit"}, {Context: "audit\n::error::forged"}},
+		Scanning: []string{"x\x1b[2J"}, Problems: []string{"[x](https://e.example) @octocat"}}, nil)
+	repo := &remote.Repository{Owner: "o", Name: "r"}
+
+	link := regexp.MustCompile(`[^\\]\]\(https://e\.example`)
+	for _, format := range config.OutputFormats {
+		var buf bytes.Buffer
+		require.NoError(t, h.Execute(&config.Config{Dir: dir, Output: format, Out: &buf, RequiredChecks: true, Repo: repo}), format)
+		out := buf.String()
+		assert.Contains(t, out, "installs", format)
+		assert.Less(t, len(out), 64<<10, format)
+		if i := strings.IndexFunc(out, func(r rune) bool { return r != '\n' && !unicode.IsPrint(r) }); i >= 0 {
+			t.Errorf("%s: control character at %q", format, out[max(0, i-60):min(len(out), i+20)])
+		}
+		for _, line := range strings.Split(out, "\n") {
+			assert.False(t, strings.HasPrefix(strings.TrimSpace(line), "::"), "%s: %q", format, line[:min(len(line), 120)])
+		}
+		if format == config.OutputMarkdown {
+			assert.False(t, link.MatchString(out), out)
+			assert.NotContains(t, out, "@octocat")
+		}
+	}
+}
+
+func TestRegressions(t *testing.T) {
+	coverage := func(category, verdict string, tools ...string) output.Coverage {
+		c := output.Coverage{Category: category, Verdict: verdict}
+		for _, name := range tools {
+			c.Tools = append(c.Tools, output.Tool{Name: name})
+		}
+		return c
+	}
+	base := &scanResult{covered: []output.Coverage{
+		coverage("SCA", "enforcing", "Trivy"),
+		coverage("Secrets Detection", "enforcing", "Gitleaks"),
+		coverage("Linter", "partial", "ESLint"),
+		coverage("SAST", "enforcing", "CodeQL"),
+		coverage("Unit Tests", "unknown", "go test"),
+		coverage("IaC Security", "enforcing", "Checkov"),
+		coverage("Coverage", "advisory", "Codecov"),
+	}}
+	head := &scanResult{
+		covered: []output.Coverage{
+			coverage("SCA", "advisory", "Trivy"),
+			coverage("Linter", "partial", "ESLint"),
+			coverage("SAST", "unknown", "CodeQL"),
+			coverage("Unit Tests", "advisory", "go test"),
+			coverage("Coverage", "enforcing", "Codecov"),
+		},
+		weaknesses: []output.Weakness{{Category: "SCA", Verdict: "advisory", Location: "ci.yml", Repair: "add `--exit-code 1` to the Trivy command"}},
+		skipped:    []string{"IaC Security"},
+	}
+	assert.Equal(t, []output.Regression{
+		{Category: "SCA", Was: "enforcing", Now: "advisory", Location: "ci.yml", Repair: "add `--exit-code 1` to the Trivy command"},
+		{Category: "Secrets Detection", Was: "enforcing", Now: output.NotCovered, Removed: []string{"Gitleaks"}},
+	}, regressions(base, head), "unknown either side, the same verdict, a better one and a category head rules out are not regressions")
+}
+
+// A pull request that removes a scanner or lets one pass fails; one that
+// leaves CI as it was passes without a word about the rest.
+func TestExecuteComparesWithTheBase(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	checkout := func(steps string) string {
+		dir := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"),
+			[]byte("on: pull_request\njobs:\n  scan:\n    runs-on: x\n    steps:\n"+steps), 0o600))
+		return dir
+	}
+	base := checkout("      - run: trivy fs --exit-code 1 .\n      - run: gitleaks detect\n")
+
+	var buf bytes.Buffer
+	unrelated := checkout("      - run: trivy fs --exit-code 1 .\n      - run: gitleaks detect\n      - run: echo docs\n")
+	require.NoError(t, h.Execute(&config.Config{Dir: unrelated, CompareDir: base, Compare: "main", Output: config.OutputTable, Out: &buf}))
+	assert.Equal(t, "No CI regressions against main.\n", buf.String())
+
+	buf.Reset()
+	weakened := checkout("      - run: trivy fs --exit-code 1 .\n        continue-on-error: true\n")
+	err = h.Execute(&config.Config{Dir: weakened, CompareDir: base, Output: config.OutputTable, Out: &buf})
+	var enforceErr *models.EnforceError
+	require.ErrorAs(t, err, &enforceErr)
+	assert.Equal(t, "CI got worse than "+base+" in SCA, Secrets Detection", err.Error())
+	assert.Contains(t, buf.String(), "SCA was enforcing, now advisory (.github/workflows/ci.yml): remove `continue-on-error: true` from the step.\n")
+	assert.Contains(t, buf.String(), "Secrets Detection was enforcing, now not covered: Gitleaks removed.\n")
+
+	assert.ErrorContains(t, h.Execute(&config.Config{Dir: weakened, CompareDir: filepath.Join(base, "missing"), Out: &buf}), "scanning the base")
+	boom := errors.New("disk full")
+	assert.ErrorIs(t, h.Execute(&config.Config{Dir: weakened, CompareDir: base, Output: config.OutputTable, Out: failingWriter{boom}}), boom)
+}
+
+// With --required-checks, the base is graded against the same merge settings,
+// read from the checkout's origin.
+func TestCompareReadsTheMergeSettingsForTheBase(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[remote \"origin\"]\n\turl = https://github.com/o/r.git\n"), 0o600))
+	asked := fakeGate(t, &gate.Gate{Branch: "main"}, nil)
+	base := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(base, ".git"), 0o755))
+
+	var buf bytes.Buffer
+	require.NoError(t, h.Execute(&config.Config{Dir: dir, CompareDir: base, RequiredChecks: true, Output: config.OutputJSON, Out: &buf}))
+	assert.Equal(t, []remote.Repository{{Owner: "o", Name: "r"}, {Owner: "o", Name: "r"}}, *asked)
 }

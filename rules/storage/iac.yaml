@@ -35,6 +35,18 @@ rules:
     categories: ["IaC Security"]
     regex: "(?i)\\bkics\\b|checkmarx/kics"
 
+  # Polaris audit reports findings but exits 0 unless an exit-code threshold
+  # is explicitly enabled. Other Polaris commands do not scan IaC in CI.
+  - id: "polaris-rule"
+    name: "Polaris"
+    applyOn: ["Job.Run"]
+    categories: ["IaC Security"]
+    regex: "(?im)(?:^(?:\\S*/)?|/)polaris(?::[\\w.-]+|@sha256:[0-9a-f]+)?\\s+(?:-[\\w-]+(?:[= ]\\S+)?\\s+)*audit(?:\\s|$)"
+    exitsZeroUnless:
+      failWith: "--set-exit-code-on-danger"
+      runMatches: "--set-exit-code-on-danger(?:=true)?(?:\\s|$)|--set-exit-code-below-score[= ]+(?:[1-9]|[1-9][0-9]|100)(?:\\s|$)"
+      unknownWhen: "--set-exit-code-below-score[= ]+(?:\\$\\{|\\$\\(|\\$[A-Za-z_])|--set-exit-code-on-danger=\\$"
+
   - id: "kubescape-rule"
     name: "Kubescape"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
@@ -43,6 +55,7 @@ rules:
     # kubescape fails only past a threshold. --fail-threshold (-t) gated in
     # old releases; current ones accept it and ignore it.
     exitsZeroUnless:
+      failWith: "--severity-threshold high"
       runMatches: "--severity-threshold\\b|--compliance-threshold[= ]+(?:0*[1-9]|0*\\.\\d*[1-9])"
       unknownWhen: "--fail-threshold\\b|(?:^|\\s)-t[= ]+\\S"
 
@@ -131,6 +144,7 @@ rules:
       - runMatches: "--exit-code[= ]+0+\\b|\\bTRIVY_EXIT_CODE=0+\\b"
         verdict: "advisory"
     exitsZeroUnless:
+      failWith: "--exit-code 1"
       runMatches: "--exit-code[= ]+0*[1-9]|\\bTRIVY_EXIT_CODE=0*[1-9]"
       unknownWhen: "(?:^|\\s)(?:-c|--config)(?:[= ]|$)|\\bTRIVY_CONFIG="
       configFiles: ["trivy.yaml"]

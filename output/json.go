@@ -61,6 +61,7 @@ type jsonWeakness struct {
 	Verdict  string `json:"verdict"`
 	Location string `json:"location,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	Repair   string `json:"repair,omitempty"`
 }
 
 func renderJSON(w io.Writer, report Report) error {
@@ -80,7 +81,8 @@ func renderJSON(w io.Writer, report Report) error {
 		out.Uncovered = append(out.Uncovered, jsonCategory{ID: category.ID, Name: category.Name, Description: category.Description, Suggestions: tools})
 	}
 	for _, weakness := range report.Weakened {
-		out.Weakened = append(out.Weakened, jsonWeakness(weakness))
+		out.Weakened = append(out.Weakened, jsonWeakness{Category: weakness.Category, Verdict: weakness.Verdict,
+			Location: weakness.Location, Reason: weakness.Reason, Repair: weakness.Repair})
 	}
 	for _, c := range report.Covered {
 		tools := []jsonFoundTool{}

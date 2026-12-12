@@ -11,6 +11,18 @@ rules:
     categories: ["Performance Testing"]
     regex: "(?i)\\bjmeter\\b"
 
+  # Locust runs a load test in CI only with --headless: without it, it serves
+  # its web UI and waits for someone to start the test. Installing it or
+  # printing its version runs nothing, and --list and --show-task-ratio print
+  # the User classes and exit, so those are excepted. Only a run command can
+  # carry --headless, so the rule reads Job.Run alone.
+  - id: "locust-rule"
+    name: "Locust"
+    applyOn: ["Job.Run"]
+    categories: ["Performance Testing"]
+    regex: "(?i)(?:^|[\\s/])locust\\s(?:.*\\s)?--headless(?:\\s|$)"
+    unless: "(?:^|[\\s/])locust\\s(?:.*\\s)?(?:-l|--list|--show-task-ratio(?:-json)?|-V|--version|-h|--help)(?:\\s|$)"
+
   - id: "gatling-rule"
     name: "Gatling"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
@@ -50,8 +62,19 @@ rules:
     categories: ["Performance Testing"]
     regex: "(?i)^(?:benchmark-action|rhysd)/github-action-benchmark(?:@|$)"
     exitsZeroUnless:
+      failWith: "true"
       input: "fail-on-alert"
       runMatches: "(?i)^true$"
+
+  # compressed-size-action only reports the size difference. It has no fail
+  # input (feature request #107), so the step is always advisory.
+  - id: "compressed-size-action-rule"
+    name: "compressed-size-action"
+    applyOn: ["Job.Package"]
+    categories: ["Performance Testing"]
+    regex: "(?i)^preactjs/compressed-size-action(?:@|$)"
+    exitsZeroUnless:
+      never: true
 
   # GitLab's own templates and CI/CD components, recorded by name from include:.
   - id: "gitlab-performance-template-rule"
@@ -82,3 +105,52 @@ rules:
     weakenedWhen:
       - runMatches: "(?:^|\\s)--why(?:\\s|=|$)"
         verdict: "advisory"
+
+  # bundlewatch exits 1 when a file is over its maxSize. update-max-sizes only
+  # rewrites the limits, so it is not a check.
+  - id: "bundlewatch-rule"
+    name: "bundlewatch"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Performance Testing"]
+    regex: "(?im)^jackyef/bundlewatch-gh-action(?:@|$)|^\\s*(?:(?:npx|bunx|pnpx|pnpm\\s+(?:dlx|exec)|pnpm|yarn\\s+(?:dlx|exec)|yarn|npm\\s+exec|bun\\s+x)(?:\\s+-\\S*)*\\s+)?(?:\\S*/)?bundlewatch(?:@\\S+)?(?:\\s|$)"
+    unless: "(?i)\\bbundlewatch(?:@\\S+)?\\s+update-max-sizes(?:\\s|$)"
+
+  # Lighthouse CI (lhci) fails only on an error-level assertion. assert always
+  # can; autorun asserts only with --assert.* flags or a lighthouserc file, so
+  # a bare autorun or one with --config may assert and is unknown. collect,
+  # upload and the other sub-commands check nothing. @lhci/cli is the package,
+  # so it has its own alternative.
+  - id: "lighthouse-ci-rule"
+    name: "Lighthouse CI"
+    applyOn: ["Job.Run"]
+    categories: ["Performance Testing"]
+    regex: "(?im)^\\s*(?:(?:npx|bunx|pnpx|pnpm\\s+(?:dlx|exec)|pnpm|yarn\\s+(?:dlx|exec)|yarn|npm\\s+exec|bun\\s+x)(?:\\s+(?:(?:-p|--package)\\s+\\S+|-\\S*))*\\s+)?(?:@lhci/cli(?:@\\S+)?|(?:\\S*/)?lhci)(?:\\s+-\\S*)*\\s+(?:autorun|assert)(?:\\s|$)"
+    exitsZeroUnless:
+      runMatches: "(?:^|\\s)(?:assert(?:\\s|$)|--assert\\.)"
+      unknownWhen: "(?:^|\\s)--config(?:[= ]|$)|(?:^|\\s)autorun(?:\\s+--collect\\.[^\\s=]+(?:=(?:'[^']*'|\"[^\"]*\"|\\S*)|\\s+(?:'[^']*'|\"[^\"]*\"|[^-\\s]\\S*))?)*\\s*$"
+      configFiles: [".lighthouserc.cjs", "lighthouserc.cjs", ".lighthouserc.mjs", "lighthouserc.mjs", ".lighthouserc.js", "lighthouserc.js", ".lighthouserc.json", "lighthouserc.json", ".lighthouserc.yml", "lighthouserc.yml", ".lighthouserc.yaml", "lighthouserc.yaml"]
+
+  # treosh/lighthouse-ci-action always collects and uploads, and asserts only
+  # when budgetPath is set (or configPath names a file with assertions, which
+  # the root lighthouserc files stand in for). Matched by full name, so
+  # Shopify/lighthouse-ci-action is not this rule.
+  - id: "lighthouse-ci-action-rule"
+    name: "Lighthouse CI"
+    applyOn: ["Job.Package"]
+    categories: ["Performance Testing"]
+    regex: "(?i)^treosh/lighthouse-ci-action(?:@|$)"
+    exitsZeroUnless:
+      failWith: "./budget.json"
+      input: "budgetPath"
+      runMatches: "\\S"
+      configFiles: [".lighthouserc.cjs", "lighthouserc.cjs", ".lighthouserc.mjs", "lighthouserc.mjs", ".lighthouserc.js", "lighthouserc.js", ".lighthouserc.json", "lighthouserc.json", ".lighthouserc.yml", "lighthouserc.yml", ".lighthouserc.yaml", "lighthouserc.yaml"]
+
+  # CodSpeed runs benchmarks through CodSpeedHQ/action or the codspeed CLI
+  # (`codspeed run` / `codspeed exec`). Bare runner commands such as
+  # `cargo codspeed run` or `pytest --codspeed` do not upload results on their
+  # own, so the CLI form is anchored to the start of the command.
+  - id: "codspeed-rule"
+    name: "CodSpeed"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Performance Testing"]
+    regex: "(?im)^codspeedhq/action(?:@|$)|^\\s*(?:\\S*/)?codspeed(?:\\s+-\\S+(?:\\s+[^-\\s]\\S*)?)*\\s+(?:run|exec)(?:\\s|$)"

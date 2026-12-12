@@ -12,7 +12,9 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/MustacheCase/zanadir/agenthook"
 	"github.com/MustacheCase/zanadir/config"
+	"github.com/MustacheCase/zanadir/gate"
 	"github.com/MustacheCase/zanadir/handler"
 	"github.com/MustacheCase/zanadir/mcpserver"
 	"github.com/MustacheCase/zanadir/models"
@@ -47,6 +49,18 @@ var mcpCmd = &cobra.Command{
 	},
 }
 
+var hookCmd = &cobra.Command{
+	Use:   "hook",
+	Args:  noArgs,
+	Short: "Checks a coding agent's edit and reports only what it makes CI worse at",
+	Long:  "The hook command reads a Claude Code PostToolUse hook's input on stdin. When the edited file is one a scan reads, it compares the working tree with the last commit and, if the edit weakens CI, prints a decision that tells the coding agent why. It prints nothing otherwise, and always exits 0.",
+	Run: func(cmd *cobra.Command, _ []string) {
+		if err := runHook(cmd.Context(), hookInput, stdout); err != nil {
+			_, _ = fmt.Fprintf(stderr, "zanadir hook: %v\n", err)
+		}
+	},
+}
+
 var fixCmd = &cobra.Command{
 	Use:   "fix",
 	Args:  noArgs,
@@ -63,13 +77,15 @@ var skillsCmd = &cobra.Command{
 	Run:   run(config.CreateSkillsConfig, checkSkills),
 }
 
-// exit, stderr, fetchRepository and interrupts are replaced in tests.
+// exit, stderr, fetchRepository, interrupts and the hook are replaced in tests.
 var (
 	exit                      = os.Exit
 	stdout          io.Writer = os.Stdout
 	stderr          io.Writer = os.Stderr
 	fetchRepository           = remote.FetchWith
 	serveMCP                  = mcpserver.Run
+	runHook                   = agenthook.Run
+	hookInput       io.Reader = os.Stdin
 	interrupts                = defaultInterrupts
 )
 
@@ -132,6 +148,16 @@ func run(build func(*cobra.Command) (*config.Config, error), do func(*config.Con
 				mu.Unlock()
 			}
 		}
+		if err == nil && cfg.Compare != "" {
+			var remove func()
+			cfg.CompareDir, remove, err = fetchBase(ctx, cfg)
+			if err == nil {
+				mu.Lock()
+				head := cleanup
+				cleanup = func() { head(); remove() }
+				mu.Unlock()
+			}
+		}
 		close(fetched)
 		if interrupted() {
 			return
@@ -163,6 +189,27 @@ func noArgs(cmd *cobra.Command, args []string) error {
 	return cobra.NoArgs(cmd, slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "" }))
 }
 
+// fetchBase downloads the ref --compare names, of the repository --repo
+// names or the checkout's GitHub origin.
+func fetchBase(ctx context.Context, cfg *config.Config) (string, func(), error) {
+	var repo remote.Repository
+	if cfg.Repo != nil {
+		repo = *cfg.Repo
+	} else {
+		origin, err := gate.Origin(cfg.Dir)
+		if err != nil {
+			return "", nil, fmt.Errorf("--compare reads the base from GitHub, and %s has no GitHub origin (%w); check the base out and use --compare-dir", cfg.Dir, err)
+		}
+		repo = origin
+	}
+	repo.Ref = cfg.Compare
+	dir, remove, err := fetchRepository(ctx, repo, remote.Token(), remote.Options{})
+	if err != nil {
+		return "", nil, fmt.Errorf("fetching the base %s: %w", cfg.Compare, err)
+	}
+	return dir, remove, nil
+}
+
 func signalNumber(sig os.Signal) int {
 	if number, ok := sig.(syscall.Signal); ok {
 		return int(number)
@@ -181,7 +228,7 @@ func addSharedFlags(cmd *cobra.Command) {
 
 // NewApp initializes the CLI application
 func NewApp() *cobra.Command {
-	rootCmd.AddCommand(scanCmd, fixCmd, mcpCmd, skillsCmd)
+	rootCmd.AddCommand(scanCmd, fixCmd, mcpCmd, skillsCmd, hookCmd)
 	mcpCmd.Flags().StringP("dir", "d", "", "Repository the tools read when a call names none, and the directory a call's dir must stay inside (optional; default: the working directory)")
 	mcpCmd.Flags().Bool("repo-token", false, "Let repo fetches use GITHUB_TOKEN or GH_TOKEN, so the tools can read private repositories (optional; default: anonymous)")
 	rootCmd.Version = Version()
@@ -196,6 +243,8 @@ func NewApp() *cobra.Command {
 	scanCmd.Flags().StringP("output", "o", "table", "Output format of the tool (table, json, sarif, markdown) (optional)")
 	scanCmd.Flags().String("output-file", "", "Write the report to this file instead of stdout (optional)")
 	scanCmd.Flags().String("badge", "", "Write a shields.io endpoint badge of the coverage score to this path (optional)")
+	scanCmd.Flags().String("compare", "", "Report only what got worse than this ref of the repository on GitHub, such as a pull request's base, and fail on that alone; uses GITHUB_TOKEN if set (optional)")
+	scanCmd.Flags().String("compare-dir", "", "As --compare, against a checkout of the base in this directory (optional)")
 
 	addSharedFlags(fixCmd)
 	fixCmd.Flags().Bool("write", false, "Generate .github/workflows/zanadir-suggested.yml instead of printing (optional)")
@@ -204,7 +253,7 @@ func NewApp() *cobra.Command {
 	skillsCmd.Flags().String("repo", "", "Check a GitHub repository's skills without cloning it: github.com/owner/name[@ref]; uses GITHUB_TOKEN if set (optional)")
 	skillsCmd.Flags().StringP("output", "o", "table", "Output format of the tool (table, json, sarif, markdown) (optional)")
 	skillsCmd.Flags().Bool("enforce", false, "Fails when any skill has an error-level problem (optional)")
-	skillsCmd.Flags().Bool("home", false, "Check your own skills instead of a repository's: those in ~/.claude/skills, ~/.agents/skills, ~/.codex/skills and ~/.cursor/skills (optional)")
+	skillsCmd.Flags().Bool("home", false, "Check your own skills instead of a repository's: those in ~/.claude/skills, enabled Claude Code plugins, ~/.agents/skills, ~/.codex/skills and ~/.cursor/skills (optional)")
 
 	return rootCmd
 }

@@ -150,8 +150,10 @@ func graded(excluded []string, dir string, languages []string, findings []*match
 		list = append(list, output.Weakness{
 			Category: category,
 			Verdict:  string(assessment.Verdict),
-			Location: repoRelative(dir, assessment.Location),
-			Reason:   assessment.Reason,
+			Location: utils.Printable(repoRelative(dir, assessment.Location)),
+			Reason:   utils.Printable(assessment.Reason),
+			Repair:   utils.Printable(assessment.Repair),
+			AddTool:  assessment.AddTool,
 		})
 	}
 
@@ -165,11 +167,11 @@ func coverage(category string, assessment grading.Assessment, dir string) output
 	for _, tool := range assessment.Tools {
 		var locations []string
 		for _, location := range tool.Locations {
-			if rel := repoRelative(dir, location); rel != "" && !slices.Contains(locations, rel) {
+			if rel := utils.Printable(repoRelative(dir, location)); rel != "" && !slices.Contains(locations, rel) {
 				locations = append(locations, rel)
 			}
 		}
-		tools = append(tools, output.Tool{Name: tool.Name, Verdict: string(tool.Verdict), Locations: locations})
+		tools = append(tools, output.Tool{Name: utils.Printable(tool.Name), Verdict: string(tool.Verdict), Locations: locations})
 	}
 	return output.Coverage{Category: category, Verdict: string(assessment.Verdict), Tools: tools}
 }
@@ -182,6 +184,7 @@ type scanResult struct {
 	notApplicable []string
 	covered       []output.Coverage
 	platforms     []string
+	languages     []string
 	gate          *gate.Gate
 	// skipped is every category left out of the score: excluded by the
 	// operator or not applicable to the repository.
@@ -222,7 +225,9 @@ func (h *Handler) analyse(cfg *config.Config, debugf debugFunc, ignore func(stri
 	}
 	debugf("Total findings: %d", len(findings))
 
-	languages := language.Detect(cfg.Dir)
+	// Suggestions and fix use every detected language; grading reports what
+	// the manifests declare, so it never sees the source file fallback.
+	languages, manifests := language.Detect(cfg.Dir), language.Manifests(cfg.Dir)
 	debugf("Detected languages: %v", languages)
 
 	// A category the operator excluded is out of the report already.
@@ -248,7 +253,7 @@ func (h *Handler) analyse(cfg *config.Config, debugf debugFunc, ignore func(stri
 	debugf("Default branch: %q", defaultBranch)
 	configs := toolConfigs(cfg.Dir, h.RulesService)
 	for _, a := range artifacts {
-		a.DefaultBranch, a.ToolConfigs, a.Languages = defaultBranch, configs, languages
+		a.DefaultBranch, a.ToolConfigs, a.Languages = defaultBranch, configs, manifests
 	}
 	// Suggestions follow every language; dependency scanning only those with dependencies.
 	weaknesses, covered := graded(skipped, cfg.Dir, language.WithDependencies(cfg.Dir), findings, waits, debugf)
@@ -261,6 +266,7 @@ func (h *Handler) analyse(cfg *config.Config, debugf debugFunc, ignore func(stri
 		notApplicable: notApplicable,
 		covered:       covered,
 		platforms:     platforms,
+		languages:     languages,
 		gate:          merge,
 		skipped:       skipped,
 	}, nil
@@ -316,7 +322,19 @@ func (h *Handler) Fix(cfg *config.Config, w io.Writer) error {
 	platform := parser.Detect(cfg.Dir)
 	debugf("Detected platform: %s", platform.ID)
 
-	plan := fixService.Plan(suggestions, platform.ID, cfg.Dir)
+	plan := fixService.Plan(suggestions, platform.ID, cfg.Dir, result.languages)
+	for _, weakness := range result.weaknesses {
+		if weakness.AddTool {
+			if snippet := botOnlySnippet(fixService, weakness.Category, result, platform.ID, cfg.Dir); snippet != nil {
+				plan.Snippets = append(plan.Snippets, *snippet)
+				continue
+			}
+		}
+		plan.Repairs = append(plan.Repairs, fixer.Repair{
+			Category: weakness.Category, Verdict: weakness.Verdict, Location: weakness.Location,
+			Change: weakness.Repair, Reason: weakness.Reason,
+		})
+	}
 
 	if !cfg.Write {
 		return fixer.Render(w, plan, platform)
@@ -329,7 +347,7 @@ func (h *Handler) Fix(cfg *config.Config, w io.Writer) error {
 		if _, err := fmt.Fprintln(w, "Nothing to write: no uncovered category has a snippet that fits."); err != nil {
 			return err
 		}
-		return fixer.RenderGaps(w, plan.Gaps)
+		return renderUnwritten(w, plan)
 	}
 
 	path, err := fixer.WriteWorkflow(cfg.Dir, plan)
@@ -337,6 +355,34 @@ func (h *Handler) Fix(cfg *config.Config, w io.Writer) error {
 		return err
 	}
 	if _, err := fmt.Fprintf(w, "Wrote %s (%d categories).\nIt runs as its own job, so it repeats checkout and adds a check to pull requests.\n", path, len(plan.Snippets)); err != nil {
+		return err
+	}
+	return renderUnwritten(w, plan)
+}
+
+// botOnlySnippet is a snippet for a category only a dependency bot covers: a
+// scanner that runs on pull requests, which the bot is not.
+func botOnlySnippet(fixService fixer.Fixer, category string, result *scanResult, platform, dir string) *fixer.Snippet {
+	snippet := fixService.Snippet(category, platform, dir, result.languages)
+	if snippet == nil {
+		return nil
+	}
+	var bots []string
+	for _, c := range result.covered {
+		if c.Category == category {
+			for _, tool := range c.Tools {
+				bots = append(bots, tool.Name)
+			}
+		}
+	}
+	snippet.Why = fmt.Sprintf("is covered only by %s, which cannot block a merge", strings.Join(bots, " and "))
+	return snippet
+}
+
+// renderUnwritten prints what --write leaves to the user: repairs to existing
+// workflows, which it never edits, and the gaps.
+func renderUnwritten(w io.Writer, plan fixer.Plan) error {
+	if err := fixer.RenderRepairs(w, plan.Repairs); err != nil {
 		return err
 	}
 	return fixer.RenderGaps(w, plan.Gaps)
@@ -355,6 +401,9 @@ func (h *Handler) Execute(cfg *config.Config) error {
 	result, err := h.analyse(cfg, debugf, nil)
 	if err != nil {
 		return err
+	}
+	if cfg.CompareDir != "" {
+		return h.compare(cfg, result, debugf)
 	}
 	suggestions := result.suggestions
 
@@ -415,6 +464,78 @@ func (h *Handler) Execute(cfg *config.Config) error {
 
 	debugf("Scan completed successfully")
 	return nil
+}
+
+// compare reports what the scanned change made worse than its base, and
+// fails on that alone.
+func (h *Handler) compare(cfg *config.Config, head *scanResult, debugf debugFunc) error {
+	baseCfg := *cfg
+	baseCfg.Dir, baseCfg.Out = cfg.CompareDir, nil
+	if cfg.RequiredChecks && cfg.Repo == nil {
+		if repo, err := gate.Origin(cfg.Dir); err == nil {
+			baseCfg.Repo = &repo
+		}
+	}
+	debugf("Comparing with %s", cfg.CompareDir)
+	base, err := h.analyse(&baseCfg, debugf, nil)
+	if err != nil {
+		return fmt.Errorf("scanning the base: %w", err)
+	}
+	found := regressions(base, head)
+	err = h.OutputService.Response(output.Report{
+		Format:   cfg.Output,
+		DestPath: cfg.OutputFile,
+		Writer:   cfg.Out,
+		Compare:  &output.Comparison{Base: cmp.Or(cfg.Compare, cfg.CompareDir), Regressions: found},
+	})
+	if err != nil || len(found) == 0 {
+		return err
+	}
+	categories := make([]string, 0, len(found))
+	for _, r := range found {
+		categories = append(categories, r.Category)
+	}
+	return models.NewEnforceError(fmt.Sprintf("CI got worse than %s in %s", cmp.Or(cfg.Compare, cfg.CompareDir), strings.Join(categories, ", ")))
+}
+
+// regressions lists the categories head protects less than base: one that
+// lost every tool, or whose verdict fell. Unknown is no evidence either way,
+// and a category head excludes or has nothing for is not lost.
+func regressions(base, head *scanResult) []output.Regression {
+	headCoverage := make(map[string]output.Coverage, len(head.covered))
+	for _, c := range head.covered {
+		headCoverage[c.Category] = c
+	}
+	var found []output.Regression
+	for _, was := range base.covered {
+		if slices.Contains(head.skipped, was.Category) {
+			continue
+		}
+		now, covered := headCoverage[was.Category]
+		if !covered {
+			found = append(found, output.Regression{Category: was.Category, Was: was.Verdict, Now: output.NotCovered, Removed: toolNames(was.Tools)})
+			continue
+		}
+		before, after := grading.Verdict(was.Verdict), grading.Verdict(now.Verdict)
+		if before == grading.Unknown || after == grading.Unknown || !grading.Worse(after, before) {
+			continue
+		}
+		regression := output.Regression{Category: was.Category, Was: was.Verdict, Now: now.Verdict}
+		if i := slices.IndexFunc(head.weaknesses, func(w output.Weakness) bool { return w.Category == was.Category }); i >= 0 {
+			w := head.weaknesses[i]
+			regression.Location, regression.Reason, regression.Repair = w.Location, w.Reason, w.Repair
+		}
+		found = append(found, regression)
+	}
+	return found
+}
+
+func toolNames(tools []output.Tool) []string {
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		names = append(names, tool.Name)
+	}
+	return names
 }
 
 // enforcement is what should fail the scan. The two are kept apart because a
@@ -538,9 +659,17 @@ func reportGate(merge *gate.Gate) *output.Gate {
 	}
 	required := make([]string, 0, len(merge.Checks))
 	for _, check := range merge.Checks {
-		if !slices.Contains(required, check.Context) {
-			required = append(required, check.Context)
+		if context := utils.Printable(check.Context); !slices.Contains(required, context) {
+			required = append(required, context)
 		}
 	}
-	return &output.Gate{Branch: merge.Branch, Required: required, Scanning: merge.Scanning, Problems: merge.Problems}
+	return &output.Gate{Branch: utils.Printable(merge.Branch), Required: required, Scanning: printable(merge.Scanning), Problems: printable(merge.Problems)}
+}
+
+func printable(values []string) []string {
+	var escaped []string
+	for _, value := range values {
+		escaped = append(escaped, utils.Printable(value))
+	}
+	return escaped
 }

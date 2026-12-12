@@ -22,9 +22,46 @@ type workflowDef struct {
 	Name string
 	// yaml.v3 keeps "on" a string key rather than folding it to a boolean the
 	// way YAML 1.1 would, so the field needs no alias.
-	On   yaml.Node                 `yaml:"on"`
-	Env  envMap                    `yaml:"env"`
-	Jobs map[string]workflowJobDef `yaml:"jobs"`
+	On       yaml.Node                 `yaml:"on"`
+	Env      envMap                    `yaml:"env"`
+	Defaults defaultsDef               `yaml:"defaults"`
+	Jobs     map[string]workflowJobDef `yaml:"jobs"`
+}
+
+// defaultsDef is a defaults: block. Its working-directory is where run: steps
+// start unless they name their own. One that cannot be read is left out.
+type defaultsDef struct {
+	workingDirectory string
+}
+
+func (d *defaultsDef) UnmarshalYAML(node *yaml.Node) error {
+	var defaults struct {
+		Run struct {
+			WorkingDirectory string `yaml:"working-directory"`
+		} `yaml:"run"`
+	}
+	if node.Decode(&defaults) == nil {
+		d.workingDirectory = defaults.Run.WorkingDirectory
+	}
+	return nil
+}
+
+var wholeEnvRef = regexp.MustCompile(`\$\{\{\s*env\.([A-Za-z_][\w-]*)\s*\}\}`)
+
+// workingDirectory is where a run: step starts, its own or the defaults'.
+// ${{ env.NAME }} is put in from env; any other expression cannot be read,
+// so the step is taken to start in the root.
+func workingDirectory(dir string, env map[string]string) string {
+	dir = wholeEnvRef.ReplaceAllStringFunc(dir, func(ref string) string {
+		if value, ok := env[wholeEnvRef.FindStringSubmatch(ref)[1]]; ok {
+			return value
+		}
+		return ref
+	})
+	if strings.Contains(dir, "${{") {
+		return ""
+	}
+	return dir
 }
 
 type workflowJobDef struct {
@@ -35,19 +72,42 @@ type workflowJobDef struct {
 	Needs           stringList      `yaml:"needs"`
 	With            map[string]any  `yaml:"with"`
 	Env             envMap          `yaml:"env"`
+	Defaults        defaultsDef     `yaml:"defaults"`
 	Steps           []stepDef       `yaml:"steps"`
 }
 
 type stepDef struct {
-	ID              string          `yaml:"id"`
-	Name            string          `yaml:"name"`
-	Uses            usesRef         `yaml:"uses"`
-	Run             string          `yaml:"run"`
-	If              string          `yaml:"if"`
-	ContinueOnError continueOnError `yaml:"continue-on-error"`
-	With            map[string]any  `yaml:"with"`
-	Env             envMap          `yaml:"env"`
-	Parallel        []stepDef       `yaml:"parallel"`
+	ID               string          `yaml:"id"`
+	Name             string          `yaml:"name"`
+	Uses             usesRef         `yaml:"uses"`
+	Run              string          `yaml:"run"`
+	Shell            string          `yaml:"shell"`
+	WorkingDirectory string          `yaml:"working-directory"`
+	If               string          `yaml:"if"`
+	ContinueOnError  continueOnError `yaml:"continue-on-error"`
+	With             map[string]any  `yaml:"with"`
+	Env              envMap          `yaml:"env"`
+	Parallel         []stepDef       `yaml:"parallel"`
+}
+
+// stepRun returns step.Run as a shell command string. When shell: invokes Julia
+// or Rscript directly (`shell: julia --color=yes {0}`, `shell: Rscript {0}`),
+// the body is wrapped in `<tool> -e '...'` so multi-line code stays one command
+// rather than splitting as shell.
+func stepRun(step stepDef) string {
+	if step.Run == "" {
+		return ""
+	}
+	fields := strings.Fields(step.Shell)
+	if len(fields) > 0 {
+		switch filepath.Base(fields[0]) {
+		case "julia", "julia.exe":
+			return "julia -e '" + strings.ReplaceAll(step.Run, "'", `'\''`) + "'"
+		case "Rscript", "Rscript.exe":
+			return "Rscript -e '" + strings.ReplaceAll(step.Run, "'", `'\''`) + "'"
+		}
+	}
+	return step.Run
 }
 
 // flatSteps lists the steps of parallel: groups in place of the group. Each
@@ -486,7 +546,9 @@ func (g *GithubParser) parseGithubWorkflow(root, filePath string) (*models.Artif
 
 			// Tools invoked directly, e.g. "trivy fs .", only appear in Run.
 			if step.Run != "" {
-				record.Run = step.Run
+				record.Run = stepRun(step)
+				record.WorkingDirectory = workingDirectory(cmp.Or(step.WorkingDirectory,
+					job.Defaults.workingDirectory, wf.Defaults.workingDirectory), jobEnv)
 				jobs = append(jobs, record)
 				continue
 			}
@@ -520,6 +582,17 @@ func (g *GithubParser) parseGithubWorkflow(root, filePath string) (*models.Artif
 					record.Run = trivyCommand(scanType(with["scan-type"], "image"), with["scanners"], with["exit-code"], with["format"], config)
 				case "github/codeql-action/init":
 					record.Run = codeqlCommand(record.With["languages"])
+				case "pypa/gh-action-pypi-publish":
+					record.Run = pypiUpload(record.With)
+				case "psf/black":
+					record.Run = blackCommand(record.With)
+				case "r-lib/actions/check-r-package":
+					// args replaces the action's default when it is set, even to nothing.
+					args, set := record.With["args"]
+					if !set {
+						args = `c("--no-manual", "--as-cran")`
+					}
+					record.Run = "R CMD check " + args
 				}
 				jobs = append(jobs, record)
 			}
@@ -602,7 +675,7 @@ func (c *composites) steps(uses string, caller *models.Job, depth int) []*models
 		record.If = joinConditions(caller.If, joinConditions(step.If, step.ContinueOnError.condition()))
 		record.With = stepInputs(step.With)
 		record.Env = withEnv(caller.Env, step.Env)
-		record.Package, record.Version, record.Run = "", "", step.Run
+		record.Package, record.Version, record.Run = "", "", stepRun(step)
 		switch {
 		case step.Run != "":
 		case strings.HasPrefix(string(step.Uses), "./"):
@@ -662,6 +735,46 @@ func codeqlCommand(languages string) string {
 		return "codeql database create"
 	}
 	return "codeql database create --language=" + strings.Join(fields, ",")
+}
+
+// blackCommand is the command the psf/black action runs. options replaces its
+// --check --diff default, so options set without --check only reformats, and
+// the deprecated black_args replaces both options and src.
+func blackCommand(with map[string]string) string {
+	if with["black_args"] != "" {
+		return "black " + with["black_args"]
+	}
+	options, ok := with["options"]
+	if !ok {
+		options = "--check --diff"
+	}
+	src, ok := with["src"]
+	if !ok {
+		src = "."
+	}
+	command := "black"
+	for _, part := range []string{options, src} {
+		if part != "" {
+			command += " " + part
+		}
+	}
+	return command
+}
+
+// pypiUpload is the twine command gh-action-pypi-publish runs. It attests only
+// through trusted publishing, which a password turns off, and only to pypi.org.
+func pypiUpload(with map[string]string) string {
+	command := "twine upload"
+	url := cmp.Or(with["repository-url"], with["repository_url"])
+	if url != "" {
+		command += " --repository-url " + url
+	}
+	attest := with["attestations"] == "" || strings.EqualFold(with["attestations"], "true")
+	if attest && cmp.Or(with["user"], "__token__") == "__token__" && with["password"] == "" &&
+		(url == "" || strings.Contains(url, "pypi.org")) {
+		command += " --attestations"
+	}
+	return command
 }
 
 // trivyCommand is the command a trivy action or task runs, so one set of

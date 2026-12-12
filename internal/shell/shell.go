@@ -770,7 +770,6 @@ func Reraises(script string) bool {
 }
 
 // lastReraise returns where the last re-raise in text starts, or -1.
-
 func lastReraise(text string) int {
 	matches := reraise.FindAllStringIndex(text, -1)
 	if len(matches) == 0 {

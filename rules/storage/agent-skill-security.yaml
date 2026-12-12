@@ -53,6 +53,30 @@ rules:
     exitsZeroUnless:
       never: true
 
+  # HOL AI Plugin Scanner exits 0 on findings unless min_score or
+  # fail_on_severity is set (both default to off). A rule checks one input,
+  # so each input has a rule of its own under the same name, and the tool
+  # keeps the stronger verdict: either input set to fail makes it enforcing.
+  - id: "hol-plugin-scanner-score-rule"
+    name: "HOL AI Plugin Scanner"
+    applyOn: ["Job.Package"]
+    categories: ["Agent Skill Security"]
+    regex: "(?i)^hashgraph-online/ai-plugin-scanner-action$"
+    exitsZeroUnless:
+      input: "min_score"
+      runMatches: "^0*[1-9][0-9]*$"
+      failWith: "80"
+
+  - id: "hol-plugin-scanner-severity-rule"
+    name: "HOL AI Plugin Scanner"
+    applyOn: ["Job.Package"]
+    categories: ["Agent Skill Security"]
+    regex: "(?i)^hashgraph-online/ai-plugin-scanner-action$"
+    exitsZeroUnless:
+      input: "fail_on_severity"
+      runMatches: "(?i)^(?:critical|high|medium|low|info)$"
+      failWith: "high"
+
   # Ironheights (npm ironheights, bins ironheights and ih) grades the skills in
   # a path and exits 1 on review, 2 on block and 3 when a file was skipped.
   # --fail-on only raises the severity that fails; its highest value,

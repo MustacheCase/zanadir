@@ -1503,6 +1503,39 @@ jobs:
 	}
 }
 
+// HOL AI Plugin Scanner's action exits 0 on findings unless min_score or
+// fail_on_severity can fail the job. Each input has its own rule, and both
+// rules name one tool, so setting either input is enough.
+func TestHOLPluginScannerGradesByInputs(t *testing.T) {
+	for step, expected := range map[string]Verdict{
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1":                                                        Advisory,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: 80":                Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: \"0\"":             Advisory,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          fail_on_severity: high":       Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          fail_on_severity: none":       Advisory,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          fail_on_severity: medium":     Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          fail_on_severity: HIGH":       Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: ${{ inputs.min }}": Unknown,
+		// One input left off and the other set to fail.
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: \"0\"\n          fail_on_severity: high": Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: 80\n          fail_on_severity: none":    Enforcing,
+	} {
+		t.Run(step, func(t *testing.T) {
+			assessment := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - `+step+`
+`)["Agent Skill Security"]
+			assert.Equal(t, expected, assessment.Verdict)
+			require.Len(t, assessment.Tools, 1)
+			assert.Equal(t, "HOL AI Plugin Scanner", assessment.Tools[0].Name)
+			assert.Equal(t, expected, assessment.Tools[0].Verdict)
+		})
+	}
+}
+
 // Coverity Scan analyses the upload on its own server, so findings never fail the job.
 func TestCoverityIsAdvisory(t *testing.T) {
 	grade := func(t *testing.T, trigger, step string) Verdict {

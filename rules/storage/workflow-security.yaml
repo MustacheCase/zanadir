@@ -89,6 +89,17 @@ rules:
       - input: "egress-policy"
         equals: "audit"
         verdict: "advisory"
+
+  # Cimon only detects unless prevent is true (it defaults to false).
+  - id: "cimon-rule"
+    name: "Cimon"
+    applyOn: ["Job.Package"]
+    categories: ["Workflow Security"]
+    regex: "(?i)^cycodelabs/cimon-action$"
+    exitsZeroUnless:
+      failWith: "true"
+      input: "prevent"
+      runMatches: "(?i)^true$"
   # ghalint checks GitHub Actions workflows for security best practices.
   - id: "ghalint-rule"
     name: "ghalint"

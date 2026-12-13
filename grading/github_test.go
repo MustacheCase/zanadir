@@ -2156,6 +2156,36 @@ jobs:
 	}
 }
 
+// Cimon watches the runner at runtime; prevent defaults to false, which
+// only detects, and prevent: true blocks calls outside the allow list.
+func TestCimonPreventGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		input    string
+		expected Verdict
+		repair   string
+	}{
+		{name: "default prevent is false", expected: Advisory, repair: "set `prevent: true` on the step"},
+		{name: "prevent true is enforcing", input: "prevent: true", expected: Enforcing},
+		{name: "prevent false is advisory", input: "prevent: false", expected: Advisory, repair: "set `prevent: true` on the step"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  build:
+    steps:
+      - uses: cycodelabs/cimon-action@v0
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			assessment := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)["Workflow Security"]
+			assert.Equal(t, tc.expected, assessment.Verdict)
+			assert.Equal(t, tc.repair, assessment.Repair)
+		})
+	}
+}
+
 // Cypress's action installs dependencies and runs the tests; with runTests
 // off it only installs, builds and starts servers.
 func TestCypressRunTestsInputGradesCorrectly(t *testing.T) {

@@ -482,6 +482,11 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID:         "cimon-rule",
+			shouldMatch:    []string{"cycodelabs/cimon-action", "CycodeLabs/cimon-action"},
+			shouldNotMatch: []string{"cycodelabs/cimon", "cycodelabs/cimon-action-extra", "other/cimon-action"},
+		},
+		{
 			ruleID: "glsec-rule",
 			shouldMatch: []string{
 				"ghcr.io/glsec/glsec",

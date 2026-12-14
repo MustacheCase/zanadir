@@ -855,6 +855,31 @@ jobs:
 	}
 }
 
+// Android Lint is the linter built into the Android Gradle plugin; a step
+// that runs a lint task fails the build on findings unless continue-on-error.
+func TestAndroidLintGradesEnforcing(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		run  string
+		want Verdict
+	}{
+		{"lint", "./gradlew lint", Enforcing},
+		{"lintDebug", "./gradlew lintDebug", Enforcing},
+		{"lintDebug continue-on-error", "./gradlew lintDebug\n        continue-on-error: true", Advisory},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+tt.run+`
+`)
+			assert.Equal(t, tt.want, verdicts["Linter"])
+		})
+	}
+}
+
 func TestMarkdownLinkCheckGradesEnforcing(t *testing.T) {
 	for _, tt := range []struct {
 		name, step string

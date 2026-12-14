@@ -150,6 +150,13 @@ rules:
     categories: ["Linter"]
     regex: "(?:^|[\\s/])cargo\\s+(?:\\+\\S+\\s+)?machete(?:\\s|$)|(?:^|[\\s/])cargo-machete(?:[\\s:@]|$)"
 
+  # deptry exits 1 on missing, unused or transitive Python dependencies.
+  - id: "deptry-rule"
+    name: "deptry"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])deptry(?:\\s|$)"
+
   # cargo-udeps reports dependencies the build never uses. It exits 1 on
   # findings, and on a stable toolchain it stops with an error, so it fails
   # the step as it is. Match the cargo sub-command (with an optional

@@ -3019,6 +3019,26 @@ jobs:
 	}
 }
 
+func TestCoverageCommentActionsGradeEnforcing(t *testing.T) {
+	for _, action := range []string{
+		"py-cov-action/python-coverage-comment-action",
+		"ewjoachim/python-coverage-comment-action",
+		"MishaKav/pytest-coverage-comment",
+		"davelosert/vitest-coverage-report-action",
+		"romeovs/lcov-reporter-action",
+		"zgosalvez/github-actions-report-lcov",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  coverage:
+    steps:
+      - uses: `+action+`@v1
+`)
+		assert.Equal(t, Enforcing, verdicts["Coverage"], action)
+	}
+}
+
 func TestSbtMillScalaCliGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"sbt +test":                     Enforcing,

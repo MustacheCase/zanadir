@@ -799,10 +799,17 @@ var (
 	buildTools = set("sbt", "sbtn", "sbt.bat", "mill", "millw", "mill.bat")
 )
 
+// plainToken matches a quoted flag value that is a single plain token, with
+// no whitespace, glob, expansion or inline code in it.
+var plainToken = regexp.MustCompile(`^[\w.:/@+=,-]+$`)
+
 // Invoked keeps the words that can name what a command runs. A quoted
 // argument to a flag is text, a commit message or a licence holder, unless
 // the command is a shell running it as a script or a build tool running each
-// argument as a task; a naming flag's value names a thing rather than running it.
+// argument as a task; a naming flag's value names a thing rather than running
+// it. A quoted value that is a plain token is kept unquoted: it is usually
+// a value that happens to be quoted, like --log-level "debug", rather than
+// prose, a glob, inline code or an expansion.
 func Invoked(words []string) []string {
 	if len(words) == 0 {
 		return nil
@@ -813,10 +820,18 @@ func Invoked(words []string) []string {
 	for i := 1; i < len(words); i++ {
 		flag := strings.HasPrefix(words[i-1], "-")
 		quoted := strings.ContainsAny(words[i][:1], `"'`)
-		if flag && (namingFlags[words[i-1]] || quoted && !keepQuoted) {
+		if flag && namingFlags[words[i-1]] {
 			continue
 		}
-		kept = append(kept, words[i])
+		if !flag || !quoted || keepQuoted {
+			kept = append(kept, words[i])
+			continue
+		}
+		value := strings.Trim(words[i], `"'`)
+		if !plainToken.MatchString(value) {
+			continue
+		}
+		kept = append(kept, value)
 	}
 	return kept
 }

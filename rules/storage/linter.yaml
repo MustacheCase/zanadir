@@ -867,6 +867,21 @@ rules:
     categories: ["Linter"]
     regex: "(?i)(?:^|[\\s/])(?:tsc|vue-tsc|tsgo)[^\\S\\n](?:[^\\n]*[^\\S\\n])?--noemit\\b"
 
+  # svelte-check and astro check type-check what tsc cannot read (.svelte,
+  # .astro) and exit 1 on errors. Keep package-install commands out of coverage.
+  - id: "svelte-check-rule"
+    name: "svelte-check"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])svelte-check(?:\\s|$)"
+    unless: "(?i)\\b(?:npm\\s+(?:install|i|add)|pnpm\\s+(?:add|install|i)|yarn\\s+add|bun\\s+add)\\b[^\\n]*\\bsvelte-check\\b"
+
+  - id: "astro-check-rule"
+    name: "astro check"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])astro\\s+check(?:\\s|$)"
+
   # typos (crate-ci) exits 2 on a spelling error. "typos" is an ordinary word,
   # so the regex keeps it only where it is run: at the start of a command or
   # after a space, or after a "/", which covers a path (./bin/typos) and the

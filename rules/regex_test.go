@@ -45,6 +45,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"mix credo", "mix deps.audit", "mix test", "my-sobelow-wrapper", "mysobelow"},
 		},
 		{
+			ruleID:      "svelte-check-rule",
+			shouldMatch: []string{"svelte-check --tsconfig ./tsconfig.json", "npx svelte-check --fail-on-warnings", "svelte-kit sync && svelte-check --threshold error", "pnpm exec svelte-check"},
+			shouldNotMatch: []string{
+				"svelte-check-action", "@sveltejs/svelte-check-utils",
+			},
+		},
+		{
+			ruleID:      "astro-check-rule",
+			shouldMatch: []string{"npx astro check", "pnpm astro check", "astro check --minimumSeverity error"},
+			shouldNotMatch: []string{
+				"astro build", "npx astro add react", "astro checkout",
+			},
+		},
+		{
 			ruleID: "kingfisher-rule",
 			shouldMatch: []string{
 				"kingfisher scan .", "kingfisher scan --git-history full .",
@@ -3575,6 +3589,12 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 	assert.NoError(t, err)
 
 	for id, excepted := range map[string][]string{
+		"svelte-check-rule": {
+			"pnpm add -D svelte-check",
+			"npm install --save-dev svelte-check",
+			"yarn add --dev svelte-check",
+			"bun add -d svelte-check",
+		},
 		"android-lint-rule": {
 			"./gradlew lintFix",
 			"./gradlew lintAnalyzeDebug",

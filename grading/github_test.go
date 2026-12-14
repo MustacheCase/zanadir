@@ -79,6 +79,29 @@ jobs:
 	assert.Equal(t, Enforcing, verdicts["License Compliance"])
 }
 
+func TestSvelteAndAstroTypeCheckersGradeOnPullRequests(t *testing.T) {
+	for _, tt := range []struct {
+		name, run string
+		want      Verdict
+	}{
+		{"svelte-check enforces", "svelte-check --tsconfig ./tsconfig.json", Enforcing},
+		{"astro check enforces", "npx astro check", Enforcing},
+		{"swallowed svelte-check is advisory", "svelte-check || true", Advisory},
+		{"installing svelte-check is not covered", "pnpm add -D svelte-check", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    steps:
+      - run: `+tt.run+`
+`)
+			assert.Equal(t, tt.want, verdicts["Linter"])
+		})
+	}
+}
+
 // A continue-on-error expression may or may not let the step fail, so the
 // control is unknown - neither enforcing nor advisory.
 func TestContinueOnErrorExpressionGradesUnknown(t *testing.T) {

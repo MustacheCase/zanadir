@@ -2584,6 +2584,15 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"trivy fs .", "trivy fs --scanners vuln ."},
 		},
 		{
+			ruleID: "semgrep-secrets-rule",
+			shouldMatch: []string{
+				"semgrep scan --config p/secrets --error", "semgrep scan --config=p/secrets",
+				"semgrep --config p/gitleaks .", "semgrep scan -c p/secrets --error",
+				"semgrep ci --config p/secrets",
+			},
+			shouldNotMatch: []string{"semgrep scan --config p/python --error", "semgrep ci", "echo p/secrets"},
+		},
+		{
 			ruleID:         "buf-lint-rule",
 			shouldMatch:    []string{"buf lint", "buf lint proto/ --error-format=github-actions", "bufbuild/buf-action@v1", "bufbuild/buf-lint-action@v1"},
 			shouldNotMatch: []string{"buf generate", "buf push", "buf format -w", "buf config ls-lint-rules", "bufbuild/buf-setup-action@v1"},

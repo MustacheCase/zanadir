@@ -8,6 +8,7 @@
   <a href="https://codecov.io/gh/MustacheCase/zanadir"><img src="https://codecov.io/gh/MustacheCase/zanadir/branch/main/graph/badge.svg" alt="Test coverage"></a>
   <a href="https://github.com/MustacheCase/zanadir/releases/latest"><img src="https://img.shields.io/github/v/release/MustacheCase/zanadir" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MustacheCase/zanadir" alt="License: MIT"></a>
+  <a href="https://github.com/marketplace/actions/zanadir-action"><img src="https://img.shields.io/badge/GitHub%20Marketplace-zanadir--action-blue?logo=github" alt="zanadir-action on GitHub Marketplace"></a>
   <a href="https://github.com/avelino/awesome-go#continuous-integration"><img src="https://awesome.re/mentioned-badge.svg" alt="Mentioned in Awesome Go"></a>
 </p>
 
@@ -152,7 +153,8 @@ go install github.com/MustacheCase/zanadir@latest
 ```
 
 When you want it on every pull request, use [zanadir-action](https://github.com/MustacheCase/zanadir-action)
-in GitHub Actions. This workflow reports without failing anything:
+in GitHub Actions (also on the [GitHub Marketplace](https://github.com/marketplace/actions/zanadir-action)).
+This workflow reports without failing anything:
 
 ```yaml
 # .github/workflows/zanadir.yml

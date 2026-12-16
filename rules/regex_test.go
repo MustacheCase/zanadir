@@ -3561,7 +3561,7 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
-			ruleID: "codecoveragesummary-rule",
+			ruleID:         "codecoveragesummary-rule",
 			shouldMatch:    []string{"irongut/CodeCoverageSummary"},
 			shouldNotMatch: []string{"irongut/CodeCoverageSummary-extra", "actions/checkout"},
 		},

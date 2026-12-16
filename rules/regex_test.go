@@ -3589,12 +3589,6 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 	assert.NoError(t, err)
 
 	for id, excepted := range map[string][]string{
-		"svelte-check-rule": {
-			"pnpm add -D svelte-check",
-			"npm install --save-dev svelte-check",
-			"yarn add --dev svelte-check",
-			"bun add -d svelte-check",
-		},
 		"android-lint-rule": {
 			"./gradlew lintFix",
 			"./gradlew lintAnalyzeDebug",

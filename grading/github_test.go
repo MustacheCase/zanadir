@@ -3140,6 +3140,26 @@ jobs:
 	}
 }
 
+// molecule test exits non-zero if any stage fails (#882); installing Molecule
+// runs nothing.
+func TestMoleculeTestGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"molecule test":            Enforcing,
+		"molecule test -s default": Enforcing,
+		"molecule test || true":    Advisory,
+		"pip3 install ansible molecule molecule-plugins[docker] docker": "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  molecule:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
 // typos exits 2 when it finds a typo; -w / --write-changes fixes every typo
 // that has a single correction and only fails on the rest, so it is a fixer,
 // not a check.

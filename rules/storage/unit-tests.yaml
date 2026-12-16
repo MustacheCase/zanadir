@@ -150,3 +150,11 @@ rules:
     weakenedWhen:
       - runMatches: "(?:^|\\s)--no-exit(?:\\s|$)"
         verdict: "advisory"
+  # Molecule tests Ansible roles: `molecule test` runs the whole sequence and
+  # exits non-zero if any stage fails. Global options may come first
+  # (molecule --debug test).
+  - id: "molecule-rule"
+    name: "Molecule"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?:^|[\\s/])molecule\\s+(?:-\\S+\\s+)*test(?:\\s|$)"

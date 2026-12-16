@@ -3133,6 +3133,27 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "molecule-rule",
+			shouldMatch: []string{
+				"molecule test",
+				"molecule test -s default",
+				`molecule test --scenario-name "${{ matrix.scenario }}"`,
+				"molecule --debug test",
+				"uv run molecule test --all",
+				"python -m molecule test",
+				".venv/bin/molecule test",
+			},
+			shouldNotMatch: []string{
+				"molecule converge",
+				"molecule lint",
+				"molecule --version",
+				"pip install molecule molecule-plugins[docker]",
+				"molecule matrix test",
+				"molecule testing",
+				"mymolecule test",
+			},
+		},
+		{
 			// The module name shows up in Install-Module and settings paths
 			// without running the checker. Only Invoke-ScriptAnalyzer does.
 			ruleID: "psscriptanalyzer-rule",

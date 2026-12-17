@@ -32,6 +32,37 @@ rules:
     categories: ["Coverage"]
     regex: "(?i)\\bcoveralls(app)?\\b"
 
+  # Coverage comment actions: each posts coverage measured earlier in the job.
+  - id: "python-coverage-comment-rule"
+    name: "python-coverage-comment-action"
+    applyOn: ["Job.Package"]
+    categories: ["Coverage"]
+    regex: "(?i)^(?:py-cov-action|ewjoachim)/python-coverage-comment-action$"
+
+  - id: "pytest-coverage-comment-rule"
+    name: "pytest-coverage-comment"
+    applyOn: ["Job.Package"]
+    categories: ["Coverage"]
+    regex: "(?i)^mishakav/pytest-coverage-comment$"
+
+  - id: "vitest-coverage-report-rule"
+    name: "vitest-coverage-report-action"
+    applyOn: ["Job.Package"]
+    categories: ["Coverage"]
+    regex: "(?i)^davelosert/vitest-coverage-report-action$"
+
+  - id: "lcov-reporter-rule"
+    name: "lcov-reporter-action"
+    applyOn: ["Job.Package"]
+    categories: ["Coverage"]
+    regex: "(?i)^romeovs/lcov-reporter-action$"
+
+  - id: "report-lcov-rule"
+    name: "github-actions-report-lcov"
+    applyOn: ["Job.Package"]
+    categories: ["Coverage"]
+    regex: "(?i)^zgosalvez/github-actions-report-lcov$"
+
   # Azure's task and the Jenkins coverage plugins' steps.
   - id: "coverage-results-step-rule"
     applyOn: ["Job.Package"]

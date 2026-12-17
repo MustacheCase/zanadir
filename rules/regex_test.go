@@ -1187,6 +1187,35 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"mycodecovx"},
 		},
 		{
+			ruleID: "python-coverage-comment-rule",
+			shouldMatch: []string{
+				"py-cov-action/python-coverage-comment-action",
+				"Py-Cov-Action/python-coverage-comment-action",
+				"ewjoachim/python-coverage-comment-action",
+			},
+			shouldNotMatch: []string{"py-cov-action/python-coverage-comment-action-extra", "actions/checkout"},
+		},
+		{
+			ruleID:         "pytest-coverage-comment-rule",
+			shouldMatch:    []string{"MishaKav/pytest-coverage-comment", "mishakav/pytest-coverage-comment"},
+			shouldNotMatch: []string{"MishaKav/pytest-coverage-comment-extra", "actions/checkout"},
+		},
+		{
+			ruleID:         "vitest-coverage-report-rule",
+			shouldMatch:    []string{"davelosert/vitest-coverage-report-action", "DaveLosert/vitest-coverage-report-action"},
+			shouldNotMatch: []string{"davelosert/vitest-coverage-report-action-extra", "actions/checkout"},
+		},
+		{
+			ruleID:         "lcov-reporter-rule",
+			shouldMatch:    []string{"romeovs/lcov-reporter-action", "RomeoVS/lcov-reporter-action"},
+			shouldNotMatch: []string{"romeovs/lcov-reporter-action-extra", "actions/checkout"},
+		},
+		{
+			ruleID:         "report-lcov-rule",
+			shouldMatch:    []string{"zgosalvez/github-actions-report-lcov", "ZGosalvez/github-actions-report-lcov"},
+			shouldNotMatch: []string{"zgosalvez/github-actions-report-lcov-extra", "actions/checkout"},
+		},
+		{
 			// A bare \btests?\b would count `if test -f` as coverage.
 			ruleID: "unit-test-command-rule",
 			shouldMatch: []string{

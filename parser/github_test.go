@@ -598,6 +598,29 @@ jobs:
 	assert.Equal(t, "echo ok", artifact.Jobs[1].Run)
 }
 
+func TestGithubParserWrapsRscriptShellSteps(t *testing.T) {
+	artifact := parseOne(t, `on: pull_request
+jobs:
+  rcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: Rscript {0}
+        run: lintr::lint_package()
+      - shell: Rscript {0}
+        run: |
+          tests <- testthat::test_local(reporter = 'summary')
+      - shell: Rscript.exe {0}
+        run: lintr::lint_dir()
+      - shell: bash
+        run: echo ok
+`)
+	require.Len(t, artifact.Jobs, 4)
+	assert.Equal(t, "Rscript -e 'lintr::lint_package()'", artifact.Jobs[0].Run)
+	assert.Equal(t, "Rscript -e 'tests <- testthat::test_local(reporter = '\\''summary'\\'')\n'", artifact.Jobs[1].Run)
+	assert.Equal(t, "Rscript -e 'lintr::lint_dir()'", artifact.Jobs[2].Run)
+	assert.Equal(t, "echo ok", artifact.Jobs[3].Run)
+}
+
 func TestGithubParserReadsGoreleaserActionArgs(t *testing.T) {
 	artifact := parseOne(t, "on: {push: {tags: ['v*']}}\njobs:\n  release:\n    runs-on: x\n    steps:\n      - uses: goreleaser/goreleaser-action@v6\n        with:\n          args: release --clean\n      - uses: goreleaser/goreleaser-action@v6\n")
 	var runs []string

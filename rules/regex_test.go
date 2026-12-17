@@ -103,6 +103,19 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "dockle-rule",
+			shouldMatch: []string{
+				"dockle --exit-code 1 myapp:latest", "dockle --input image.tar",
+				"./bin/dockle -c 1 image.tar", "docker run --rm goodwithtech/dockle -c 1 myapp:latest",
+				"docker run goodwithtech/dockle:v0.4.15 -c 1 image:latest",
+				"goodwithtech/dockle-action@main",
+			},
+			shouldNotMatch: []string{
+				"docker build -t myapp .", "hadolint Dockerfile", "dockless",
+				"echo dockle --input image.tar", "goodwithtech/dockle-action-extra@main",
+			},
+		},
+		{
 			ruleID: "pinact-rule",
 			shouldMatch: []string{
 				"pinact run --check",
@@ -469,6 +482,11 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID:         "cimon-rule",
+			shouldMatch:    []string{"cycodelabs/cimon-action", "CycodeLabs/cimon-action"},
+			shouldNotMatch: []string{"cycodelabs/cimon", "cycodelabs/cimon-action-extra", "other/cimon-action"},
+		},
+		{
 			ruleID: "glsec-rule",
 			shouldMatch: []string{
 				"ghcr.io/glsec/glsec",
@@ -579,6 +597,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 			ruleID:         "stroq-vet-rule",
 			shouldMatch:    []string{"stroq vet --from .claude/skills/deploy --json", "npx -y @stroq/cli@0.32.0 vet --online npm:some-mcp"},
 			shouldNotMatch: []string{"stroq inspect .", "stroq veto", "go vet ./...", "cargo vet", "npm i -g @stroq/cli"},
+		},
+		{
+			ruleID:      "hol-plugin-scanner-score-rule",
+			shouldMatch: []string{"hashgraph-online/ai-plugin-scanner-action", "Hashgraph-Online/AI-Plugin-Scanner-Action"},
+			shouldNotMatch: []string{
+				"hashgraph-online/ai-plugin-scanner", "hashgraph-online/ai-plugin-scanner-action-extra", "actions/checkout",
+			},
+		},
+		{
+			ruleID:      "hol-plugin-scanner-severity-rule",
+			shouldMatch: []string{"hashgraph-online/ai-plugin-scanner-action", "Hashgraph-Online/AI-Plugin-Scanner-Action"},
+			shouldNotMatch: []string{
+				"hashgraph-online/ai-plugin-scanner", "hashgraph-online/ai-plugin-scanner-action-extra", "actions/checkout",
+			},
 		},
 		{
 			ruleID: "ironheights-rule",
@@ -886,6 +918,12 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"cppcheck src/", "./scripts/find-flaws.sh", "flawfinders"},
 		},
 		{
+			ruleID: "mobsfscan-rule",
+			shouldMatch: []string{"mobsfscan .", "mobsfscan src/ --sarif -o results.sarif",
+				".venv/bin/mobsfscan .", "MobSF/mobsfscan"},
+			shouldNotMatch: []string{"mobsfscanner .", "cat mobsfscan.json", "./mobsfscan-report.sh"},
+		},
+		{
 			ruleID: "codeql-rule",
 			shouldMatch: []string{"codeql database create --language=go,actions", "codeql database create",
 				"codeql database analyze db --format=sarif-latest", "AdvancedSecurity-Codeql-Init@1"},
@@ -1168,6 +1206,22 @@ func TestRuleRegexPrecision(t *testing.T) {
 
 				"bun test", "deno test -A", "swift test --parallel",
 				"mix test", "mix test --cover --warnings-as-errors", "flutter test --coverage", "dart test", "dart test test/unit",
+				"cabal test", "cabal test all", "cabal v2-test all", "cabal new-test", "cabal v1-test", "cabal test all --enable-tests",
+				"cabal test tests:tasty --test-show-details=streaming", "cabal test --project-file ghc9.6.cabal.project all",
+				"cabal test -w ghc-9.8", "$CABAL v2-test $ARG_COMPILER $ARG_TESTS $ARG_BENCH all --test-show-details=direct",
+				"nix develop -c cabal test", "stack test", "stack test --system-ghc", "stack test --fast --no-terminal --system-ghc",
+				"stack test ihaskell --stack-yaml stack-9.8.yaml", "stack --allow-different-user test",
+				"stack --stack-yaml stack-macos.yaml test codegen", "stack --resolver lts-22.43 test", "stack build --test",
+				"stack build --test --bench --no-run-benchmarks", "stack --no-terminal build --fast --test", "dune test", "dune runtest",
+				"dune runtest -p reason,rtop", "opam exec -- dune runtest", "opam exec -- dune runtest --profile=static", "esy dune runtest",
+				"dune runtest --auto-promote", "dune test src", "dune build @runtest", "dune build @src/runtest", "dune build @@runtest",
+				"dune build @install @runtest", "dune build @runtest @fmt", "gleam test", "gleam test --target erlang",
+				"gleam test --target javascript --runtime node", "busted", "busted -o utfTerminal",
+				"busted --coverage --lpath= --cpath= -Xoutput --color", "busted test/opendal_test.lua",
+				"bin/busted spec/06-third-party/01-deck -o hjtest -v", "$HOME/.luarocks/bin/busted builtin", "busted --exclude-tags=manual",
+				"luarocks test", "luarocks test --local", "luarocks --lua-version=5.4 test", "luarocks test my-1.0-1.rockspec",
+				"luarocks --lua-version 5.4 test", "luarocks --tree lua_modules --server https://example.org test", "luarocks test -- --prepare", "luarocks test -- --list",
+				"luajit ./bin/busted spec", "lua5.4 busted", "lua busted -o utfTerminal", "time luajit busted spec", "stack --resolver lts-22.43 build --test",
 				"cargo nextest run --workspace", "cargo nextest run --profile ci --no-fail-fast", "cargo nextest r --workspace",
 				"bats test/", "./test/bats/bin/bats --tap test", "npx bats tests",
 				"time bats test", "(bats tests | tee out.txt)", "xargs bats", "make lint\nbats --tap test",
@@ -1184,6 +1238,9 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"gotestsum --junitfile results.xml --packages ./integration -- -v",
 				"./bin/gotestsum --format testname",
 				"go run gotest.tools/gotestsum@v1.13.0 --rerun-fails=2 --packages=./... -- -v",
+				"cargo miri test", "cargo miri test -p bevy_ecs --features bevy_utils/debug",
+				"cargo miri test -p typst-library test_miri", "cargo -q miri test -p scheduler",
+				"cargo miri nextest run -j4", "cargo miri test --target s390x-unknown-linux-gnu",
 				"sbt test", "./sbt test", "sbt +test", `sbt "testOnly foo.BarSpec"`,
 				`sbt 'testOnly -- -l com.dataintuitive.tags.IOtag'`, `sbt "partestSuite2_12/testOnly -- --fastOpt run/option-fold.scala"`,
 				"sbt clean coverage test coverageReport", "sbt coverage test coverageAggregate",
@@ -1244,11 +1301,21 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 			shouldNotMatch: []string{
 				"MIX_ENV=test mix compile", "flutter analyze", "dart analyze", "flutter build apk",
+				"cabal build all", "cabal build --enable-tests", "cabal configure --enable-tests --test-show-details=direct",
+				"cabal freeze --enable-tests", "$CABAL v2-build $ARG_COMPILER --disable-tests --disable-benchmarks all", "cabal haddock all",
+				"cabal update", "cabal-docspec", "stack build", "stack exec build -- --test", "stack exec -- build --test", "stack build --only-dependencies", "stack setup", "stack exec -- hlint .",
+				"pulumi stack select test", "pulumi stack init test", "cdk deploy --stack test", "aws cloudformation deploy --stack-name test",
+				"dune build", "dune build @install", "dune build @fmt", "dune build @doc", "dune build test", "dune exec -- test/main.exe",
+				"opam install . --deps-only --with-test", "gleam build", "gleam format --check src test", "gleam run",
+				"luarocks install busted", "luarocks make", "luarocks install --only-deps my-1.0-1.rockspec",
+				`CI/fetch-wasm-busted.sh "$RUNNER_TEMP/wasm-busted"`, "luacheck --std max+busted spec", "stylua --check .busted",
 				"if test -f go.mod; then echo yes; fi", `test -z "$VAR" && exit 1`,
 				"curl https://test.example.com", `echo "testing the build"`,
 				"go build ./...", "go vet ./...", "npm run build", "docker build -t app:test .",
 				"meson setup _build", "./rerun-tests.shx",
 				"cargo nextest archive --archive-file tests.tar.zst", "cargo nextest list",
+				"cargo miri setup", "cargo miri clean", "cargo miri run",
+				"rustup component add miri", "rustup toolchain install nightly --component miri",
 				"git clone https://github.com/bats-core/bats-core.git", "npm run combats",
 				"shellcheck --shell bats test/*.bats", "shfmt --language-dialect bats -d test", `print_info "Running Bats in test"`,
 				"php artisan migrate --force", "php artisan route:cache",
@@ -1290,7 +1357,7 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"nox -s lint", "uvx nox -s lint", "nox -s docs", "nox -s build -- --sdist",
 				"pipx run nox -s docs", "nox -s lint format mypy", "uvx nox -vs codegen-check",
 				"uvx nox -vt proto-check", "nox -t pr_check", "nox -s coverage -- --coverage 97",
-				"nox -s bench", "nox -s release_notes -- --version=1.0", "nox -s lint -- tests/",
+				"nox -s bench", "nox -s release_notes -- --version=1.0", "nox -s lint -- tests/", "nox -s lint -- -s tests", "nox -s lint -- --session tests", "nox -s docs -- -e tests",
 				"nox -s ${{ matrix.session }}", "nox -s", "nox --usage tests",
 				"nox -s check --no-error-on-missing-interpreters -db venv",
 				"rm -rf .nox", "ls .nox/tests",
@@ -1323,6 +1390,45 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{
 				"R CMD build .", "R CMD build --no-build-vignettes .", "R CMD INSTALL .", "R CMD Rd2pdf .",
 				`Rscript -e 'rcmdcheck::rcmdcheck()'`, `R -e 'devtools::check()'`,
+			},
+		},
+		{
+			ruleID: "testthat-rule",
+			shouldMatch: []string{
+				`R -e 'testthat::test_local()'`,
+				"testthat::test_local()",
+				`Rscript -e 'testthat::test_dir("tests/testthat")'`,
+				`R -d "valgrind --tool=memcheck --leak-check=full" -e "testthat::test_local()"`,
+				`Rscript -e 'testthat::test_local(reporter = c("location", "summary"), load_package = "installed")'`,
+				`Rscript -e 'testthat::test_package("mypkg")'`,
+				`Rscript -e 'testthat::test_check("mypkg")'`,
+				`Rscript -e 'tests <- testthat::test_local()'`,
+				`Rscript -e 'testthat::test_local(stop_on_failure = FALSE)'`,
+			},
+			shouldNotMatch: []string{
+				`Rscript -e 'install.packages("testthat")'`,
+				`Rscript -e 'usethis::use_testthat()'`,
+				`Rscript -e 'testthat::test_file("tests/testthat/test-a.R")'`,
+				`Rscript -e 'library(testthat); test_dir("tests/testthat")'`,
+				`Rscript -e 'testthat::snapshot_accept()'`,
+				`Rscript -e 'devtools::test()'`,
+				`Rscript -e 'covr::package_coverage()'`,
+			},
+		},
+		{
+			ruleID: "devtools-test-rule",
+			shouldMatch: []string{
+				`Rscript -e 'devtools::test()'`,
+				`Rscript -e "devtools::test(stop_on_failure = TRUE)"`,
+				`R -q -e 'devtools::test(reporter = "summary")'`,
+			},
+			shouldNotMatch: []string{
+				`Rscript -e 'devtools::test_active_file()'`,
+				`Rscript -e 'devtools::test_coverage()'`,
+				`Rscript -e 'devtools::check()'`,
+				`Rscript -e 'devtools::install()'`,
+				`Rscript -e 'devtools::load_all()'`,
+				`Rscript -e 'testthat::test_local()'`,
 			},
 		},
 		{
@@ -1389,6 +1495,25 @@ func TestRuleRegexPrecision(t *testing.T) {
 			ruleID:         "trivy-sbom-rule",
 			shouldMatch:    []string{"trivy fs --format cyclonedx --output sbom.json .", "trivy image -f spdx-json alpine"},
 			shouldNotMatch: []string{"trivy fs .", "trivy image alpine", "trivy config .", "trivy sbom sbom.json", "trivy fs --format sarif ."},
+		},
+		{
+			// Case-sensitive: Gradle task names are camelCase.
+			ruleID: "kover-rule",
+			shouldMatch: []string{
+				"./gradlew koverXmlReport",
+				"./gradlew :app:koverXmlReportDebug",
+				"./gradlew koverVerify",
+				"gradle koverHtmlReport koverLog",
+				"./gradlew test koverBinaryReport",
+				`./gradlew "koverXmlReport"`,
+				`bash -c './gradlew koverXmlReport'`,
+			},
+			shouldNotMatch: []string{
+				"./gradlew assembleDebug",
+				"./gradlew kover",
+				"echo kovered",
+				"./gradlew koverxmlreport",
+			},
 		},
 		{
 			ruleID:         "cobertura-rule",
@@ -1496,6 +1621,31 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			// pmd:pmd only writes a report, like spotbugs:spotbugs, so it does not match.
+			ruleID: "pmd-rule",
+			shouldMatch: []string{
+				"pmd check -d src -R rulesets/java/quickstart.xml",
+				"mvn pmd:check",
+				"./mvnw -B pmd:check",
+				"mvn -B verify pmd:check@validate",
+				"mvn pmd:cpd-check",
+				"./gradlew pmdMain",
+				"./gradlew pmdTest",
+			},
+			shouldNotMatch: []string{
+				"mvn package",
+				"mvn pmd:pmd",
+				"mvn pmd:cpd",
+				"cpd",
+				"npm i pmd-reporter",
+				"pmdx",
+				"rpmdb",
+				"./pmd-report.sh",
+				"pmd checkstyle",
+				"mypmdMain",
+			},
+		},
+		{
 			ruleID:         "swiftlint-rule",
 			shouldMatch:    []string{"swiftlint --strict", "norio-nomura/action-swiftlint"},
 			shouldNotMatch: []string{"swiftlinter"},
@@ -1518,6 +1668,64 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"periphery version",
 				"periphery clear-cache",
 				"echo periphery",
+			},
+		},
+		{
+			// swift-format and SwiftFormat differ by a hyphen, so neither regex may cross over.
+			ruleID: "swift-format-rule",
+			shouldMatch: []string{
+				"swift-format lint --recursive .",
+				"swift-format lint --strict -r Sources",
+				"swift-format lint --recursive . --strict",
+				"xcrun swift-format lint --strict --recursive QM QMTests",
+				"xcrun swift-format lint -r .",
+				"/opt/homebrew/bin/swift-format lint -s -p -r ./",
+				"swift-format lint --configuration .swift-format --recursive --strict Sources Tests Package.swift",
+				"swift-format lint -r --configuration .swift-format.json -p Sources Tests Package.swift",
+				"swift format lint --strict -r .",
+				"swift format lint . --recursive --strict --configuration .swift-format.json",
+				"swift format lint --recursive --configuration .swift-format Sources/ Tests/ Examples/",
+			},
+			shouldNotMatch: []string{
+				"swift-format format --recursive --in-place .",
+				"swift-format -i -r .",
+				"swift format --in-place --recursive .",
+				"swift format . --recursive --in-place --configuration .swift-format.json",
+				"swift-format dump-configuration",
+				"swift package lint-source-code",
+				"swift-format linter",
+				"swiftformat --lint .",
+				"swiftlint lint --strict",
+				"swift build",
+			},
+		},
+		{
+			ruleID: "swiftformat-rule",
+			shouldMatch: []string{
+				"swiftformat --lint .",
+				"swiftformat --lint . --reporter github-actions-log",
+				"swiftformat --lint --config .swiftformat --reporter github-actions-log FlashSpace",
+				"swiftformat --lint --lenient .",
+				"swiftformat . --strict",
+				"mint run swiftformat --lint .",
+				"mint run nicklockwood/SwiftFormat@0.54.0 swiftformat --lint .",
+				"swift run -c release --package-path BuildTools swiftformat --lint . --reporter github-actions-log",
+				"swift run swiftformat --lint --dryrun .",
+				"./swiftformat_linux --lint .",
+				"Pods/SwiftFormat/CommandLineTool/swiftformat --lint .",
+				"docker run --rm -v $PWD:/work ghcr.io/nicklockwood/swiftformat:latest /work --lint",
+			},
+			shouldNotMatch: []string{
+				"swiftformat .",
+				"swiftformat --dryrun .",
+				"swiftformat . --lintonly trailingClosures",
+				"swiftformat --lint-only trailingClosures .",
+				"swiftformat --version",
+				"swift-format lint --strict -r .",
+				"swiftlint --strict",
+				"swiftlint lint --config .swiftformat --strict",
+				"unzip -q swiftformat_linux.zip",
+				"brew install swiftformat",
 			},
 		},
 		{
@@ -1547,6 +1755,33 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"test -f config/knip.config.ts", "cp knip.json /tmp/",
 				"knip_json_exit_code=$?", "npm init @knip/config", "pnpm update knip",
 				"Studio Dead Code (knip)",
+			},
+		},
+		{
+			// "vale" is a short word, so only the program run or the Docker
+			// image. The sync and ls-* sub-commands match here but are excepted
+			// by unless (see TestRuleUnlessExceptsLookalikeCommands).
+			ruleID: "vale-rule",
+			shouldMatch: []string{
+				"vale docs/",
+				"vale --config .config/vale/.vale.ini --minAlertLevel=error --glob='*.md' README.md docs/",
+				"vale --config .lintrc/docs/vale.ini --output=line --glob='*.{md,rst,adoc,txt}' .",
+				"./bin/vale README.md", "vale --no-exit --output=JSON docs > vale.json",
+				"docker run --rm -v $(pwd):/docs -w /docs jdkato/vale .", "jdkato/vale:latest",
+			},
+			shouldNotMatch: []string{
+				"vale-cli/vale-action", "errata-ai/vale-action", "grafana/writers-toolkit/vale-action",
+				"tar xz -C /usr/local/bin vale", "cp .vale.ini /tmp/", "rm -f vale.zip", "valet install",
+				`node -p "require('./.vale-version.json').version"`,
+			},
+		},
+		{
+			ruleID: "vale-action-rule",
+			shouldMatch: []string{
+				"vale-cli/vale-action", "errata-ai/vale-action", "grafana/writers-toolkit/vale-action",
+			},
+			shouldNotMatch: []string{
+				"vale-cli/vale", "vale-cli/vale-action-extra", "reviewdog/action-actionlint",
 			},
 		},
 		{
@@ -1757,6 +1992,24 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "statix-rule",
+			shouldMatch: []string{
+				"statix check", "statix check .", "statix check --ignore ci/ios/test-router", "statix check -o json .", "nix run nixpkgs#statix -- check", "nix run nixpkgs#statix -- check .", "nix run nixpkgs#statix check", "nix run --no-update-lock-file --inputs-from . nixpkgs#statix -- check .", "nix shell nixpkgs#statix --command statix check --ignore ci/ios/test-router", "nix develop .#ci --command statix check",
+			},
+			shouldNotMatch: []string{
+				"statix fix", "statix fix --dry-run .", "statix single flake.nix", "statix explain W04", "statix list", "statix checks", "nix profile install nixpkgs#statix", "nix flake check",
+			},
+		},
+		{
+			ruleID: "deadnix-rule",
+			shouldMatch: []string{
+				"deadnix --fail", "deadnix -f .", "deadnix", "deadnix --edit", "nix run nixpkgs#deadnix -- --fail", "nix run nixpkgs#deadnix -- -f", "nix run nixpkgs#deadnix -- --fail --no-lambda-arg .", "nix shell nixpkgs#deadnix --command deadnix --fail --exclude ci/ios/test-router", "nix develop .#ci --command deadnix", "nix run github:astro/deadnix -- --edit --no-lambda-pattern-names --exclude materialized", "astro/deadnix-action",
+			},
+			shouldNotMatch: []string{
+				"astro/deadnix-action-fork", "acme/deadnix-action", "deadnix-hook", "./scripts/deadnix.sh", "nix flake check",
+			},
+		},
+		{
 			ruleID: "stylua-rule",
 			shouldMatch: []string{
 				"stylua --check .",
@@ -1948,6 +2201,26 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "deptry-rule",
+			shouldMatch: []string{
+				"deptry .",
+				"deptry src",
+				"uvx deptry .",
+				"uv run deptry .",
+				"poetry run deptry .",
+				"pdm run deptry .",
+				"python -m deptry .",
+				"hatch run deptry .",
+				".venv/bin/deptry",
+			},
+			shouldNotMatch: []string{
+				"deptryx .",
+				"mydeptry .",
+				"./deptry-report.sh",
+				"cat deptry.json",
+			},
+		},
+		{
 			ruleID: "cargo-udeps-rule",
 			shouldMatch: []string{
 				"cargo udeps",
@@ -2094,6 +2367,30 @@ func TestRuleRegexPrecision(t *testing.T) {
 			ruleID:         "haskell-lua-linter-rule",
 			shouldMatch:    []string{"hlint src", "luacheck ."},
 			shouldNotMatch: []string{"hlinter"},
+		},
+		{
+			ruleID: "lintr-rule",
+			shouldMatch: []string{
+				`Rscript -e 'lintr::lint_package()'`,
+				`lintr::lint_package(pattern = "(?i)[.](r|rmd)$")`,
+				`lintr::lint_package(exclusions = list("data-raw"))`,
+				"lintr::lint_dir()",
+				`Rscript -e "lintr::lint_dir('R')"`,
+				`R -e 'lintr::lint("R/utils.R")'`,
+				`Rscript -e 'library(lintr); lint_package()'`,
+				`Rscript -e 'library(lintr); lint_dir("R")'`,
+				`Rscript -e 'out <- lintr::lint_package(); print(out); if (length(out)) stop("lints found")'`,
+			},
+			shouldNotMatch: []string{
+				`Rscript -e 'install.packages("lintr")'`,
+				`Rscript -e 'remotes::install_github("r-lib/lintr")'`,
+				`Rscript -e 'lintr::use_lintr(type = "tidyverse")'`,
+				`Rscript -e 'lintr::linters_with_defaults(line_length_linter(120))'`,
+				`Rscript -e 'styler::style_pkg()'`,
+				`Rscript -e 'my_lint_package()'`,
+				"npm run lint",
+				"golangci-lint run",
+			},
 		},
 		{
 			ruleID:         "vite-plus-lint-rule",
@@ -2313,6 +2610,15 @@ func TestRuleRegexPrecision(t *testing.T) {
 			ruleID:         "trivy-secret-rule",
 			shouldMatch:    []string{"trivy fs --scanners secret .", "trivy repo --scanners vuln,secret ."},
 			shouldNotMatch: []string{"trivy fs .", "trivy fs --scanners vuln ."},
+		},
+		{
+			ruleID: "semgrep-secrets-rule",
+			shouldMatch: []string{
+				"semgrep scan --config p/secrets --error", "semgrep scan --config=p/secrets",
+				"semgrep --config p/gitleaks .", "semgrep scan -c p/secrets --error",
+				"semgrep ci --config p/secrets",
+			},
+			shouldNotMatch: []string{"semgrep scan --config p/python --error", "semgrep ci", "echo p/secrets"},
 		},
 		{
 			ruleID:         "buf-lint-rule",
@@ -2613,6 +2919,36 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "cpplint-rule",
+			shouldMatch: []string{
+				"cpplint --recursive src", "cpplint --filter=-build/include src/*.cc", "python -m cpplint --recursive .",
+				"pipx run cpplint --recursive .", "pipx run cpplint --quiet --filter=-build/c++11,-legal --recursive src",
+				"uvx cpplint --recursive .",
+				"cpplint --repository=. --recursive --filter=-whitespace/line_length,-build/include ./src",
+				"cpplint --extensions=c,cc,cpp,ino --headers=h,hpp {src,test}/*.{h,c,cc,cpp,hpp,ino}",
+				"cpplint --quiet --repository=. $(git ls-files '*.*pp')",
+				"cpplint --root=./include --filter=-build/include_what_you_use,-legal/copyright $file",
+				"cpplint --output=junit --recursive src 2> cpplint.xml",
+				"python3 scripts/cpplint/cpplint.py --recursive --output=junit . 2> cpplint_errors.xml",
+				"python cpplint.py src/main.cc", "./tools/cpplint.py --linelength=120 src/*.cc",
+				"~/.local/bin/cpplint --recursive src", "make cpplint", "npm run cpplint",
+			},
+			shouldNotMatch: []string{
+				"ament_cpplint src/", "./scripts/check_style_cpplint.sh", "./scripts/git/cpplint_repo.py .",
+				"cmake -P cmake/cpplint.cmake", "cmake -DSQLITECPP_RUN_CPPLINT=OFF ..", "cp CPPLINT.cfg build/",
+				"python3 cpplint_unittest.py", "cpplint-wrapper src", "cppcheck --enable=all src",
+				"clang-tidy -p build src/a.cc", "reviewdog/action-cpplint",
+			},
+		},
+		{
+			ruleID:      "cpplint-action-rule",
+			shouldMatch: []string{"reviewdog/action-cpplint"},
+			shouldNotMatch: []string{
+				"reviewdog/action-cpplint-extra", "acme/action-cpplint", "reviewdog/action-shellcheck",
+				"cpplint/GitHub-Action-for-cpplint",
+			},
+		},
+		{
 			ruleID: "spectral-rule",
 			shouldMatch: []string{
 				"spectral lint openapi.yaml", "npx @stoplight/spectral-cli lint api/*.yaml --fail-severity=warn",
@@ -2643,6 +2979,21 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"zig fmt --check --ast-check src", "zig fmt --exclude zig-pkg --check .", "zig fmt src build.zig --check",
 				"/opt/zig/zig fmt --check src", "zig fmt --check --stdin", "zig fmt --ast-check --check src", "Zig Fmt --check .",
 				"dprint/check", "DoozyX/clang-format-lint-action",
+				"nixfmt --check flake.nix", "nixfmt -c flake.nix", `nixfmt --check "$file"`, "nixfmt --width=80 --check src", "xargs -0 -r nix run --no-update-lock-file --inputs-from . nixpkgs#nixfmt -- --width=80 --check", "nix run nixpkgs#nixfmt-rfc-style -- --check .", "nix develop -c nixfmt --check flake.nix", "find . -name '*.nix' -exec nixfmt --check {} +", "alejandra --check .", "alejandra --check **/*.nix", "alejandra -c .", "nix run nixpkgs#alejandra -- --check .", "nix run nixpkgs#alejandra -- --check . --exclude npins", "nix run nixpkgs#alejandra -- -c default.nix flake flake.nix", "nix develop .#ci --command alejandra --check .", "nix shell nixpkgs#alejandra -c alejandra -c .", "treefmt --ci", "treefmt --fail-on-change", "treefmt --fail-on-change=true --no-cache", "nix shell nixpkgs#nixfmt-tree --command treefmt --ci", "nix run nixpkgs#nixfmt-tree -- --ci", "nix run .#treefmt -- --fail-on-change", "nix develop -c treefmt --ci",
+				"terraform fmt --check", "packer fmt -check .", "packer fmt -check -recursive .", "packer fmt -check -diff -recursive builds",
+				"packer fmt -recursive -check=true .", "packer fmt -diff -check .", "packer fmt --check template.pkr.hcl",
+				"packer fmt -check qgc-ubuntu24-x64.pkr.hcl", "/usr/bin/packer fmt -check -recursive packer",
+				"ormolu --mode check src/Main.hs", `git ls-files '*.hs' | xargs ormolu --mode check`, `ormolu --mode check $(find . -name '*.hs')`,
+				"ormolu -m check src/Main.hs", "ormolu --mode=check src/Main.hs", "stack exec -- ormolu --mode check app/Main.hs",
+				"fourmolu --mode check src", "fourmolu -m check src test", "cabal run fourmolu -- --mode check src",
+				"npx --no-install elm-format --validate src/ generator/", "npx elm-format --validate elm", "elm-format --validate .",
+				"yarn elm-format --validate ./src/elm", `npx --no-install elm-format --validate $(git ls-files '*.elm')`,
+				"elm-format --elm-version=0.19 --validate src tests",
+				"gleam format --check src test", "gleam format --check", "gleam format src --check",
+				"ocamlformat --check src/main.ml src/main.mli", "opam exec -- ocamlformat --check bin/main.ml",
+				"opam exec -- dune build @fmt", "dune build @fmt", "dune build @fmt --auto-promote", "dune build @@fmt",
+				"dune build --root . @src/fmt", "dune build @install @fmt", "esy dune build @fmt", "dune fmt", "dune fmt --preview",
+				"opam exec -- dune fmt", "haskell-actions/run-fourmolu", "ocaml/setup-ocaml/lint-fmt",
 			},
 			shouldNotMatch: []string{
 				"cargo fmt --all", "cargo fmt", "rustup component add rustfmt", "prettier --write .", "black .", "isort .",
@@ -2651,6 +3002,17 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"gofmt -l .", "ruff check --select black", "echo blacklist --check", "dprint/check-extra",
 				"zig fmt .", "zig fmt src build.zig", "zig fmt --ast-check src", "zig fmt --stdin", "zig build fmt", "zig build test",
 				"zig build -Dcheck=true test", "zig ast-check src/main.zig", "zig fmt --checked src", "zig build fmt --check",
+				"nixfmt flake.nix", "nixfmt .", "nixfmt --verify flake.nix", "nixfmt --strict flake.nix", "nixfmt --checked .", "nix shell nixpkgs#nixfmt -c nixfmt flake.nix", "nix shell nixpkgs#nixfmt-rfc-style -c nixfmt .", "nix profile install nixpkgs#nixfmt-rfc-style", "alejandra .", "alejandra --quiet .", "alejandra --exclude ./check .", "nix run nixpkgs#alejandra -- .", "nix shell nixpkgs#alejandra -c alejandra .", "nix shell nixpkgs#alejandra --command alejandra -q .", "treefmt", "treefmt --no-cache", "treefmt --fail-on-change=false", "treefmt --ci=false", "nix run nixpkgs#nixfmt-tree", "nix fmt", "nix fmt -- --ci", "nix fmt -- --check", "nix flake check", "nix build .#checks.x86_64-linux.treefmt", "nixpkgs-fmt --check .",
+				"packer fmt .", "packer fmt -recursive .", "packer fmt -diff -recursive .", "packer fmt -write=false .",
+				`packer fmt - <"$file"`, "packer validate .", "packer fmt -checked .",
+				"ormolu --mode inplace src/Main.hs", "ormolu -i src/Main.hs", "ormolu src/Main.hs", "ormolu --mode stdout src/Main.hs",
+				"ormolu --check-idempotence --mode inplace src/Main.hs", "fourmolu -i src", `fourmolu --mode inplace $(git ls-files '*.hs')`,
+				"cabal-gild --input witch.cabal --mode check", "hlint src", "elm-format --yes src", "elm-format src/ --yes",
+				"npm install -g elm-format", "npx elm-review", "npx elm-review --fix-all", "gleam format src test", "gleam format --stdin",
+				"gleam check", "ocamlformat -i src/main.ml", "ocamlformat --inplace src/main.ml", "opam install ocamlformat.0.26.2",
+				"dune build @install", "dune build @runtest", "dune build @doc", "dune build", "dune runtest", "dune promote",
+				"dune-release tag", "haskell-actions/run-fourmolu-extra", "ocaml/setup-ocaml", "ocaml/setup-ocaml/lint-doc",
+				"ocaml/setup-ocaml/lint-fmt-extra",
 			},
 		},
 		{
@@ -2796,6 +3158,27 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"Install-PSResource -Name Pester -Version '[5.7.1]'",
 				"Import-Module Pester",
 				"$config = New-PesterConfiguration",
+			},
+		},
+		{
+			ruleID: "molecule-rule",
+			shouldMatch: []string{
+				"molecule test",
+				"molecule test -s default",
+				`molecule test --scenario-name "${{ matrix.scenario }}"`,
+				"molecule --debug test",
+				"uv run molecule test --all",
+				"python -m molecule test",
+				".venv/bin/molecule test",
+			},
+			shouldNotMatch: []string{
+				"molecule converge",
+				"molecule lint",
+				"molecule --version",
+				"pip install molecule molecule-plugins[docker]",
+				"molecule matrix test",
+				"molecule testing",
+				"mymolecule test",
 			},
 		},
 		{
@@ -3155,6 +3538,64 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"hashicorp/setup-terraform",
 			},
 		},
+		{
+			ruleID: "packer-validate-rule",
+			shouldMatch: []string{
+				"packer validate .",
+				"packer validate ./image.pkr.hcl",
+				`packer validate -syntax-only "$filename"`,
+				"packer validate -syntax-only disk-diagnostic.pkr.hcl",
+				`packer validate -var-file=variables.auto.pkrvars.hcl "$file"`,
+				"packer validate -var-file ubuntu-azure-vars.json ./ubuntu-hardened-azure.pkr.hcl",
+				"packer validate -evaluate-datasources .",
+				"packer validate generic-docker-x64.json",
+				"packer validate $template",
+				"PACKER_LOG=1 packer validate .",
+				"/usr/local/bin/packer validate .",
+				"packer -machine-readable validate .",
+			},
+			shouldNotMatch: []string{
+				"packer init .",
+				"packer init -upgrade ./ubuntu-hardened-qemu.pkr.hcl",
+				"packer build -color=false -on-error=abort ./image.pkr.hcl",
+				"packer fmt -check -recursive .",
+				"packer inspect image.pkr.hcl",
+				"packer plugins install github.com/hashicorp/amazon",
+				"packer hcl2_upgrade template.json",
+				"cat packer-validate.txt",
+				"make packer-validate",
+				"pre-commit run packer_validate --all-files",
+				"packer validate-config .",
+				"terraform validate",
+			},
+		},
+		{
+			// The general lint<Variant> pattern also matches lintFix and
+			// lintAnalyze*/lintReport*; those are excepted by unless (see
+			// TestRuleUnlessExceptsLookalikeCommands).
+			ruleID: "android-lint-rule",
+			shouldMatch: []string{
+				"./gradlew lint",
+				"./gradlew lintDebug",
+				"./gradlew :app:lintRelease",
+				"gradle lint",
+				"./gradlew assembleDebug lintDebug testDebugUnitTest",
+				"./gradlew lintVitalRelease",
+				"gradlew.bat lintDebug",
+				"./gradlew lintStandardDebug",
+				"./gradlew lintGithubRelease",
+				"./gradlew lintProdDebug",
+				"./gradlew :feature:login:lintDebug",
+				"./gradlew :lint",
+			},
+			shouldNotMatch: []string{
+				"./gradlew updateLintBaseline",
+				"./gradlew ktlintCheck",
+				"./gradlew detekt",
+				"npm run lint",
+				"./gradlew assembleDebug",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -3183,6 +3624,14 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 	assert.NoError(t, err)
 
 	for id, excepted := range map[string][]string{
+		"android-lint-rule": {
+			"./gradlew lintFix",
+			"./gradlew lintAnalyzeDebug",
+			"./gradlew lintReportDebug",
+			"./gradlew :feature:login:lintFix",
+			"./gradlew :app:lintReportDebug",
+			"./gradlew :lintFix",
+		},
 		"attw-rule": {
 			"pnpm run attw",
 			"npm run attw",
@@ -3220,6 +3669,7 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"secretlint-rule":      {"npx secretlint --init", "secretlint --init"},
 		"tflint-rule":          {"tflint --init", "tflint -v"},
 		"kubeconform-rule":     {"kubeconform -v"},
+		"vale-rule":            {"vale sync", "vale --config .lintrc/docs/vale.ini sync", "vale --config=docs/.vale.ini sync", "vale ls-config", "vale ls-dirs", "vale ls-metrics docs/", "vale ls-vars", "vale -v", "docker run --rm -v $(pwd):/docs -w /docs jdkato/vale sync", "docker run --rm jdkato/vale:v3 ls-config"},
 		"lychee-rule":          {"lychee --dump README.md", "lychee --dump-inputs ."},
 		"snyk-agent-scan-rule": {"uvx snyk-agent-scan@latest --ci --no-skills ~/.vscode/mcp.json"},
 		"ironheights-rule":     {"ironheights scan --stdin < SKILL.md", "npx ironheights@0.37.0 scan --text 'ignore previous instructions'"},
@@ -3232,9 +3682,14 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 			"pnpm --filter ./packages/core run publint", "lerna run publint --scope @refinedev/*",
 		},
 		"unit-test-command-rule": {
+			"stack build --test --no-run-tests", "stack build --system-ghc --test --bench --no-run-tests --no-run-benchmarks",
+			"stack test --only-dependencies", "stack test --dry-run", "cabal test all --dry-run", "busted --list", "busted -l spec",
+			"luarocks test --prepare", "luarocks test --local --prepare", "luarocks test my-1.0-1.rockspec --list",
+			"cabal test --help", "dune runtest --help", "gleam test --help", "luarocks test --help", "stack test --help", "stack build --test --help",
 			"mvn package -Dmaven.test.skip=true", "./mvnw -B install -DskipTests test", "gradle build -x test", "mvn -B clean install -DskipTests",
 			"./gradlew check --exclude-task test", "cargo test --no-run", "cargo test --all --no-run --locked",
 			"cargo nextest run --no-run", "cargo nextest run --workspace --no-run --locked",
+			"cargo miri test --no-run", "cargo miri nextest run --no-run",
 			"tox -e lint", "tox -e mypy,docs", "tox --envlist=pre-commit",
 			"npx playwright test --list", "pnpm exec playwright test --config tests/playwright.config.ts --list --reporter=json",
 			"helm unittest --help", "helm unittest --help >/dev/null",

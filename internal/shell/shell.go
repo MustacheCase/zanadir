@@ -560,7 +560,7 @@ func statements(script string) []statement {
 			for len(words) > 0 && conditions[words[0]] {
 				words, conditional = words[1:], true
 			}
-			swallowed := conditional && textReraise < later || handled && lineReraise < or+2
+			swallowed := conditional && textReraise < later || handled && lineReraise < or+2 && !groupReraises(text, lineStart+or+2)
 			for _, script := range inner {
 				for _, s := range statements(script) {
 					found, owners = append(found, statement{s.command, s.swallowed || masked || swallowed}), append(owners, len(raw)-1)
@@ -582,6 +582,42 @@ func statements(script string) []statement {
 		}
 	}
 	return found
+}
+
+// groupReraises reports whether the { ... } group or ( ... ) subshell that
+// opens right at from, the end of an ||, closes on a later line with a
+// re-raise inside it. A group that closes on its own line is read by the
+// line's own re-raise check, and one that never closes is left to it too.
+func groupReraises(text string, from int) bool {
+	rest := text[from:]
+	body := strings.TrimLeft(rest, " \t")
+	if body == "" || (body[0] != '{' && body[0] != '(') {
+		return false
+	}
+	opener, closer := body[0], byte('}')
+	if opener == '(' {
+		closer = ')'
+	}
+	start := from + len(rest) - len(body)
+	open := unquoted(text[start:])
+	depth := 0
+	for i := start; i < len(text); i++ {
+		if !open[i-start] {
+			continue
+		}
+		switch text[i] {
+		case opener:
+			depth++
+		case closer:
+			if depth--; depth == 0 {
+				if !strings.Contains(text[start:i], "\n") {
+					return false
+				}
+				return lastReraise(text[start:i]) >= 0
+			}
+		}
+	}
+	return false
 }
 
 // parenCondition returns where an if (...) condition ends, or -1, so that
@@ -759,14 +795,21 @@ var namingFlags = set("--bin", "--package", "--chart", "--charts", "--tag", "-t"
 	"--message", "--author", "--label", "--target", "--repo")
 
 var (
-	shells     = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd", "julia")
+	shells     = set("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd", "julia", "R", "Rscript")
 	buildTools = set("sbt", "sbtn", "sbt.bat", "mill", "millw", "mill.bat")
 )
+
+// plainToken matches a quoted flag value that is a single plain token, with
+// no whitespace, glob, expansion or inline code in it.
+var plainToken = regexp.MustCompile(`^[\w.:/@+=,-]+$`)
 
 // Invoked keeps the words that can name what a command runs. A quoted
 // argument to a flag is text, a commit message or a licence holder, unless
 // the command is a shell running it as a script or a build tool running each
-// argument as a task; a naming flag's value names a thing rather than running it.
+// argument as a task; a naming flag's value names a thing rather than running
+// it. A quoted value that is a plain token is kept unquoted: it is usually
+// a value that happens to be quoted, like --log-level "debug", rather than
+// prose, a glob, inline code or an expansion.
 func Invoked(words []string) []string {
 	if len(words) == 0 {
 		return nil
@@ -777,10 +820,18 @@ func Invoked(words []string) []string {
 	for i := 1; i < len(words); i++ {
 		flag := strings.HasPrefix(words[i-1], "-")
 		quoted := strings.ContainsAny(words[i][:1], `"'`)
-		if flag && (namingFlags[words[i-1]] || quoted && !keepQuoted) {
+		if flag && namingFlags[words[i-1]] {
 			continue
 		}
-		kept = append(kept, words[i])
+		if !flag || !quoted || keepQuoted {
+			kept = append(kept, words[i])
+			continue
+		}
+		value := strings.Trim(words[i], `"'`)
+		if !plainToken.MatchString(value) {
+			continue
+		}
+		kept = append(kept, value)
 	}
 	return kept
 }

@@ -25,6 +25,20 @@ var (
 	unauditableSource = regexp.MustCompile(`^source = \{ (?:git|url) = `)
 )
 
+// InvalidName stands for a package name no registry would accept.
+const InvalidName = "(invalid name)"
+
+const maxName = 214
+
+var pypiName = regexp.MustCompile(`(?i)^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$`)
+
+func named(name string, valid *regexp.Regexp) string {
+	if len(name) > maxName || !valid.MatchString(name) {
+		return InvalidName
+	}
+	return name
+}
+
 // Unauditable lists, sorted, the packages uv.lock installs from a git or URL
 // source. A missing or unreadable lockfile lists none.
 func Unauditable(dir string) []string {
@@ -45,7 +59,7 @@ func Unauditable(dir string) []string {
 		case name == "" && packageName.Match(line):
 			name = string(packageName.FindSubmatch(line)[1])
 		case name != "" && unauditableSource.Match(line):
-			found = append(found, name)
+			found = append(found, named(name, pypiName))
 		}
 	}
 	slices.Sort(found)

@@ -5,6 +5,14 @@ rules:
     categories: ["Coverage"]
     regex: "(?i)\\bjacoco\\b"
 
+  # Kover's Gradle tasks, with an optional project path and variant suffix.
+  # A quote may sit next to the task name: ./gradlew "koverXmlReport".
+  - id: "kover-rule"
+    name: "Kover"
+    applyOn: ["Job.Run"]
+    categories: ["Coverage"]
+    regex: "(?:^|[\\s:\"'])kover(?:(?:Html|Xml|Binary)Report|Verify|Log)\\w*(?:[\\s\"']|$)"
+
   - id: "cobertura-rule"
     name: "Cobertura"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]

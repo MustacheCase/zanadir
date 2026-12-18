@@ -34,7 +34,9 @@ from there counts. If there is no CI, say so, offer to start one, and stop.
 
 For each category file in `reference/`, grep the CI files and the scripts they
 call for each tool's "Grep for" words. Where one appears, check the step
-against the tool's regex, which you can pass to Grep. An action's regex is
+against the tool's regex, which you can pass to Grep. A rule with no "Grep
+for" line, such as one covering several test or coverage commands, has no
+single word every match contains: grep with its regex directly. An action's regex is
 matched against its name without the `@ref`, such as
 `gitleaks/gitleaks-action`. A command's regex is matched against one command
 at a time, after zanadir drops `sudo`, `VAR=value` assignments and wrappers

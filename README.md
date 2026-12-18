@@ -232,6 +232,38 @@ jobs:
           compare: ${{ github.event.pull_request.base.sha }}
 ```
 
+### Before each commit
+
+The same check runs as a [pre-commit](https://pre-commit.com) hook, so a
+change that weakens CI is caught before it is committed. `zanadir pre-commit`
+compares the working tree with the last commit (`HEAD`) when a staged file is
+one a scan reads, and fails the commit if CI got worse:
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/MustacheCase/zanadir
+    rev: v0.35.0
+    hooks:
+      - id: zanadir
+```
+
+```
+zanadir..................................................................Failed
+- hook id: zanadir
+- exit code: 1
+
+zanadir: this commit leaves the repository's CI weaker than the last commit.
+1 CI regression against HEAD:
+  Secrets Detection was enforcing, now not covered: Gitleaks removed.
+```
+
+pre-commit builds the hook from source with Go, and downloads Go if it isn't
+installed (pre-commit 3.0 or later). A commit that touches no file a scan
+reads, or that only improves CI, passes without output. So does anything the
+hook cannot check, such as a repository's first commit. To commit anyway, use
+`SKIP=zanadir git commit`.
+
 ## zanadir and OpenSSF Scorecard
 
 [OpenSSF Scorecard](https://github.com/ossf/scorecard) and zanadir answer

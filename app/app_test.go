@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 func TestNewApp(t *testing.T) {
@@ -293,6 +294,48 @@ func TestHookCommandReportsErrorsOnStderrOnly(t *testing.T) {
 	hookCmd.Run(hookCmd, nil)
 	assert.Equal(t, "zanadir hook: no git\n", errOut.String())
 	assert.Contains(t, hookCmd.Long, "PostToolUse", "the plugin's launcher looks for this to tell a zanadir that has the command")
+}
+
+func TestPreCommitCommandExitsOneOnlyWhenCIGetsWeaker(t *testing.T) {
+	code := exitCode(t)
+	oldRun, oldOut := runPreCommit, stdout
+	t.Cleanup(func() { runPreCommit, stdout = oldRun, oldOut })
+	var out bytes.Buffer
+	stdout = &out
+
+	var files []string
+	runPreCommit = func(_ context.Context, _ string, staged []string, w io.Writer) (bool, error) {
+		files = staged
+		_, _ = io.WriteString(w, "report")
+		return true, nil
+	}
+	preCommitCmd.Run(preCommitCmd, []string{".github/workflows/ci.yml"})
+	assert.Equal(t, 1, *code)
+	assert.Equal(t, []string{".github/workflows/ci.yml"}, files)
+	assert.Equal(t, "report", out.String())
+
+	*code = -1
+	runPreCommit = func(context.Context, string, []string, io.Writer) (bool, error) {
+		return false, errors.New("no commit yet")
+	}
+	preCommitCmd.Run(preCommitCmd, nil)
+	assert.Equal(t, -1, *code, "what it cannot check never blocks a commit")
+	assert.Equal(t, "zanadir pre-commit: no commit yet\n", diagnostics.String())
+}
+
+// pre-commit installs the hook with go install and runs its entry with the
+// staged files, in one process so a commit is compared once.
+func TestPreCommitHookManifestRunsTheCommand(t *testing.T) {
+	data, err := os.ReadFile("../.pre-commit-hooks.yaml")
+	require.NoError(t, err)
+	var hooks []map[string]any
+	require.NoError(t, yaml.Unmarshal(data, &hooks))
+	require.Len(t, hooks, 1)
+	assert.Equal(t, "zanadir", hooks[0]["id"])
+	assert.Equal(t, "golang", hooks[0]["language"])
+	assert.Equal(t, true, hooks[0]["require_serial"])
+	assert.NotContains(t, hooks[0], "pass_filenames", "the command reads the staged files to skip commits a scan doesn't read")
+	assert.Equal(t, "zanadir "+preCommitCmd.Name(), hooks[0]["entry"])
 }
 
 func TestCheckSkills(t *testing.T) {

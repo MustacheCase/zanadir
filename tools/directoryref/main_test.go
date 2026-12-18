@@ -130,3 +130,13 @@ func TestWriteReportsAnUnwritableDirectory(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(root, "directory"), nil, 0o644))
 	assert.Error(t, write(root, map[string]string{"sca.md": "x"}))
 }
+
+func TestMainExitsWithRunsCode(t *testing.T) {
+	old := exit
+	t.Cleanup(func() { exit = old })
+	code := -1
+	exit = func(c int) { code = c }
+	t.Chdir(t.TempDir())
+	main()
+	assert.Equal(t, 1, code, "no catalogue in the working directory")
+}

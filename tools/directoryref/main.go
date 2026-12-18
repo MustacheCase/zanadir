@@ -20,8 +20,10 @@ import (
 
 const outDir = "directory/zanadir/skills/improve-ci/reference"
 
+var exit = os.Exit
+
 func main() {
-	os.Exit(run(".", os.Stderr))
+	exit(run(".", os.Stderr))
 }
 
 func run(root string, stderr io.Writer) int {

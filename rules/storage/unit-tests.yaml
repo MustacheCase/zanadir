@@ -1,6 +1,6 @@
 rules:
   - id: "unit-test-rule"
-    name: "a job named test"
+    name: "a workflow or job named test"
     applyOn: ["Artifact.Name", "Job.Name"]
     categories: ["Unit Tests"]
     regex: "(?i)\\btests?\\b"
@@ -133,3 +133,11 @@ rules:
       failWith: "-CI"
       runMatches: "(?i)(?:(?:^|\\s)-CI(?::\\$true)?|-EnableExit)(?:[\\s\"']|$)"
       unknownWhen: "(?i)invoke-pester\\b"
+  # Molecule tests Ansible roles: `molecule test` runs the whole sequence and
+  # exits non-zero if any stage fails. Global options may come first
+  # (molecule --debug test).
+  - id: "molecule-rule"
+    name: "Molecule"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?:^|[\\s/])molecule\\s+(?:-\\S+\\s+)*test(?:\\s|$)"

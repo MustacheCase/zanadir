@@ -828,7 +828,7 @@ rules:
   # formatting. Plain fix rewrites files and exits 0.
   - id: "php-cs-fixer-check-rule"
     name: "PHP-CS-Fixer"
-    applyOn: ["Job.Package", "Job.Run"]
+    applyOn: ["Job.Run"]
     categories: ["Linter"]
     regex: "(?i)\\bphp-cs-fixer(?:\\.phar)?(?::\\S+)?\\s+(?:-\\S+\\s+)*(?:check|fix\\s(?:[^\\n]*\\s)?--dry-run)(?:\\s|$)"
 

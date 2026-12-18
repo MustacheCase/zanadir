@@ -3065,6 +3065,11 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"PHP_CS_FIXER_IGNORE_ENV=1 vendor/bin/php-cs-fixer fix --dry-run --diff",
 				"./tools/php-cs-fixer check --cache-file=.php-cs-fixer.cache --verbose",
 				"php php-cs-fixer.phar fix --dry-run", "php-cs-fixer -v check",
+				"php-cs-fixer fix --dry-run --diff --ansi", "vendor/bin/php-cs-fixer check -v --diff --ansi --show-progress=none",
+				"php php-cs-fixer check --diff -v", "php-cs-fixer fix src --dry-run",
+				"php-cs-fixer fix --config=.php-cs-fixer.dist.php -v --dry-run --stop-on-violation --using-cache=no",
+				"tools/php-cs-fixer/vendor/bin/php-cs-fixer fix --dry-run --diff",
+				"docker run --rm -v $(pwd):/code ghcr.io/php-cs-fixer/php-cs-fixer:3-php8.3 check src",
 			},
 			shouldNotMatch: []string{
 				"php-cs-fixer fix", "vendor/bin/php-cs-fixer fix --diff",
@@ -3073,6 +3078,8 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"composer global require friendsofphp/php-cs-fixer",
 				"docker://oskarstark/php-cs-fixer-ga",
 				"docker://ghcr.io/php-cs-fixer/php-cs-fixer:3-php8.3",
+				"./libraries/vendor/bin/php-cs-fixer fix -vvv --diff", "php-cs-fixer --dry-run",
+				"php-cs-fixer fix --dry-runner", "php-cs-fixer checks", "phpcbf src", "twig-cs-fixer lint templates",
 			},
 		},
 		{

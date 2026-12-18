@@ -500,6 +500,9 @@ func TestResponse_MarkdownOmitsTheTableWhenCovered(t *testing.T) {
 	if strings.Contains(out, "| Category |") {
 		t.Errorf("expected no table when there is nothing to show, got:\n%s", out)
 	}
+	if !strings.HasSuffix(out, MarkdownFooter) {
+		t.Errorf("expected the comment to end with the link back to zanadir, got:\n%s", out)
+	}
 }
 
 func sampleWeaknesses() []Weakness {

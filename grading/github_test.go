@@ -3332,6 +3332,33 @@ jobs:
 	}
 }
 
+// behave and Cucumber exit non-zero when a scenario fails; --dry-run only
+// parses the features (a wrapper's -d is not that), and installing either is
+// not a run.
+func TestBehaveAndCucumberGradeByExitCode(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"behave":                                    Enforcing,
+		"python -m behave tests/e2e/features":       Enforcing,
+		"bundle exec cucumber":                      Enforcing,
+		"npx cucumber-js --tags 'not @broken'":      Enforcing,
+		"xvfb-run -d npx cucumber-js":               Enforcing,
+		"python -m behave -d features/":             "",
+		"bundle exec cucumber || true":              Advisory,
+		"bundle exec cucumber --dry-run --strict":   "",
+		"pip install behave":                        "",
+		"npm install --save-dev @cucumber/cucumber": "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  bdd:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
 // typos exits 2 when it finds a typo; -w / --write-changes fixes every typo
 // that has a single correction and only fails on the rest, so it is a fixer,
 // not a check.

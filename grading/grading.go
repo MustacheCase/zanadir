@@ -102,6 +102,18 @@ func UncoveredEcosystems(a Assessment, languages []string) Assessment {
 	if len(missing) == 0 {
 		return a
 	}
+	missing = slices.DeleteFunc(missing, func(language string) bool {
+		for _, tool := range a.Tools {
+			if tool.Verdict == Unknown && (len(tool.Ecosystems) == 0 || slices.Contains(tool.Ecosystems, language)) {
+				return true
+			}
+		}
+		return false
+	})
+	if len(missing) == 0 {
+		a.Verdict, a.Reason = Unknown, ""
+		return a
+	}
 	verb := "check"
 	names = sortedUnique(names)
 	if len(names) == 1 {

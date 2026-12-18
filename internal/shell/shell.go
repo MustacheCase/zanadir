@@ -105,6 +105,22 @@ func Assigns(command, assignment string) bool {
 	return slices.Contains(words[:leading(words)], assignment)
 }
 
+// assignment matches a right-hand side that only sets a variable: NAME=value,
+// NAME+=value, and the array forms NAME=(a b) and NAME+=(a b).
+var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\+?=`)
+
+// onlyAssignment reports whether rhs, the text after an ||, only sets one
+// variable. A failure recorded that way is still raised later, so the step is
+// not swallowing it: `scan || failed=1` followed by `exit 1` fails the build.
+func onlyAssignment(rhs string) bool {
+	rest := strings.TrimSpace(rhs)
+	if rest == "" || !assignment.MatchString(rest) {
+		return false
+	}
+	value := rest[strings.Index(rest, "=")+1:]
+	return !strings.ContainsAny(value, " \t") || strings.HasPrefix(value, "(")
+}
+
 // leading counts the sudo and VAR=value words before a command's program.
 func leading(words []string) int {
 	n := 0
@@ -560,7 +576,10 @@ func statements(script string) []statement {
 			for len(words) > 0 && conditions[words[0]] {
 				words, conditional = words[1:], true
 			}
-			swallowed := conditional && textReraise < later || handled && lineReraise < or+2 && !groupReraises(text, lineStart+or+2)
+			collected := handled && onlyAssignment(line[or+2:end[0]])
+			swallowed := conditional && textReraise < later ||
+				handled && collected && textReraise < later ||
+				handled && !collected && lineReraise < or+2 && !groupReraises(text, lineStart+or+2)
 			for _, script := range inner {
 				for _, s := range statements(script) {
 					found, owners = append(found, statement{s.command, s.swallowed || masked || swallowed}), append(owners, len(raw)-1)
@@ -799,10 +818,17 @@ var (
 	buildTools = set("sbt", "sbtn", "sbt.bat", "mill", "millw", "mill.bat")
 )
 
+// plainToken matches a quoted flag value that is a single plain token, with
+// no whitespace, glob, expansion or inline code in it.
+var plainToken = regexp.MustCompile(`^[\w.:/@+=,-]+$`)
+
 // Invoked keeps the words that can name what a command runs. A quoted
 // argument to a flag is text, a commit message or a licence holder, unless
 // the command is a shell running it as a script or a build tool running each
-// argument as a task; a naming flag's value names a thing rather than running it.
+// argument as a task; a naming flag's value names a thing rather than running
+// it. A quoted value that is a plain token is kept unquoted: it is usually
+// a value that happens to be quoted, like --log-level "debug", rather than
+// prose, a glob, inline code or an expansion.
 func Invoked(words []string) []string {
 	if len(words) == 0 {
 		return nil
@@ -813,10 +839,18 @@ func Invoked(words []string) []string {
 	for i := 1; i < len(words); i++ {
 		flag := strings.HasPrefix(words[i-1], "-")
 		quoted := strings.ContainsAny(words[i][:1], `"'`)
-		if flag && (namingFlags[words[i-1]] || quoted && !keepQuoted) {
+		if flag && namingFlags[words[i-1]] {
 			continue
 		}
-		kept = append(kept, words[i])
+		if !flag || !quoted || keepQuoted {
+			kept = append(kept, words[i])
+			continue
+		}
+		value := strings.Trim(words[i], `"'`)
+		if !plainToken.MatchString(value) {
+			continue
+		}
+		kept = append(kept, value)
 	}
 	return kept
 }

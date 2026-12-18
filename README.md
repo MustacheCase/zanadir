@@ -8,6 +8,7 @@
   <a href="https://codecov.io/gh/MustacheCase/zanadir"><img src="https://codecov.io/gh/MustacheCase/zanadir/branch/main/graph/badge.svg" alt="Test coverage"></a>
   <a href="https://github.com/MustacheCase/zanadir/releases/latest"><img src="https://img.shields.io/github/v/release/MustacheCase/zanadir" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MustacheCase/zanadir" alt="License: MIT"></a>
+  <a href="https://github.com/marketplace/actions/zanadir-action"><img src="https://img.shields.io/badge/GitHub%20Marketplace-zanadir--action-blue?logo=github" alt="zanadir-action on GitHub Marketplace"></a>
   <a href="https://github.com/avelino/awesome-go#continuous-integration"><img src="https://awesome.re/mentioned-badge.svg" alt="Mentioned in Awesome Go"></a>
 </p>
 
@@ -152,7 +153,8 @@ go install github.com/MustacheCase/zanadir@latest
 ```
 
 When you want it on every pull request, use [zanadir-action](https://github.com/MustacheCase/zanadir-action)
-in GitHub Actions. This workflow reports without failing anything:
+in GitHub Actions (also on the [GitHub Marketplace](https://github.com/marketplace/actions/zanadir-action)).
+This workflow reports without failing anything:
 
 ```yaml
 # .github/workflows/zanadir.yml
@@ -335,6 +337,26 @@ anything is committed. The server runs the installed
 Then run `/zanadir:audit`: Claude explains the three findings that matter most
 and, if you agree, fixes them on a new branch. Or ask Claude Code to review or
 harden your CI, or run `/zanadir:improve-ci`.
+
+### In GitHub Copilot CLI (untested)
+
+GitHub Copilot CLI reads Claude Code plugin marketplaces, so the same plugin
+should install there:
+
+```
+copilot plugin marketplace add MustacheCase/zanadir
+copilot plugin install zanadir@mustachecase
+```
+
+We haven't tested this yet. The `improve-ci` skill should work as it does in
+Claude Code, with zanadir installed ([Installation](#installation)). The MCP
+server and the check after CI edits are written for Claude Code: they use its
+plugin variables and its hook input, which Copilot may not provide in the same
+form. If the check gets input it doesn't recognise, it does nothing, so it
+never blocks an edit. If something doesn't work, use
+[the skill](#as-an-agent-skill) or [the MCP setup](#as-an-mcp-server) instead,
+and [open an issue](https://github.com/MustacheCase/zanadir/issues) with what
+you saw.
 
 ### As an agent skill
 

@@ -45,6 +45,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"mix credo", "mix deps.audit", "mix test", "my-sobelow-wrapper", "mysobelow"},
 		},
 		{
+			ruleID:      "svelte-check-rule",
+			shouldMatch: []string{"svelte-check --tsconfig ./tsconfig.json", "npx svelte-check --fail-on-warnings", "svelte-kit sync && svelte-check --threshold error", "pnpm exec svelte-check"},
+			shouldNotMatch: []string{
+				"svelte-check-action", "@sveltejs/svelte-check-utils",
+			},
+		},
+		{
+			ruleID:      "astro-check-rule",
+			shouldMatch: []string{"npx astro check", "pnpm astro check", "astro check --minimumSeverity error"},
+			shouldNotMatch: []string{
+				"astro build", "npx astro add react", "astro checkout",
+			},
+		},
+		{
 			ruleID: "kingfisher-rule",
 			shouldMatch: []string{
 				"kingfisher scan .", "kingfisher scan --git-history full .",
@@ -482,6 +496,11 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID:         "cimon-rule",
+			shouldMatch:    []string{"cycodelabs/cimon-action", "CycodeLabs/cimon-action"},
+			shouldNotMatch: []string{"cycodelabs/cimon", "cycodelabs/cimon-action-extra", "other/cimon-action"},
+		},
+		{
 			ruleID: "glsec-rule",
 			shouldMatch: []string{
 				"ghcr.io/glsec/glsec",
@@ -592,6 +611,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 			ruleID:         "stroq-vet-rule",
 			shouldMatch:    []string{"stroq vet --from .claude/skills/deploy --json", "npx -y @stroq/cli@0.32.0 vet --online npm:some-mcp"},
 			shouldNotMatch: []string{"stroq inspect .", "stroq veto", "go vet ./...", "cargo vet", "npm i -g @stroq/cli"},
+		},
+		{
+			ruleID:      "hol-plugin-scanner-score-rule",
+			shouldMatch: []string{"hashgraph-online/ai-plugin-scanner-action", "Hashgraph-Online/AI-Plugin-Scanner-Action"},
+			shouldNotMatch: []string{
+				"hashgraph-online/ai-plugin-scanner", "hashgraph-online/ai-plugin-scanner-action-extra", "actions/checkout",
+			},
+		},
+		{
+			ruleID:      "hol-plugin-scanner-severity-rule",
+			shouldMatch: []string{"hashgraph-online/ai-plugin-scanner-action", "Hashgraph-Online/AI-Plugin-Scanner-Action"},
+			shouldNotMatch: []string{
+				"hashgraph-online/ai-plugin-scanner", "hashgraph-online/ai-plugin-scanner-action-extra", "actions/checkout",
+			},
 		},
 		{
 			ruleID: "ironheights-rule",
@@ -798,6 +831,33 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"golangci-lint run", "./scripts/revive-db.sh", "revived", "Revive stale issues"},
 		},
 		{
+			ruleID: "juliaformatter-rule",
+			shouldMatch: []string{
+				"jlfmt --check --verbose .", "jlfmt -c src/", "jlfmt --inplace -v .", "jlfmt --threads=auto -- --inplace src",
+				"${HOME}/.julia/bin/jlfmt --check --verbose .", "jlfmt.exe --check .",
+				"julia --project=../formatter -m JuliaFormatter --check --diff --ignore-config .", "julia -m JuliaFormatter --inplace .",
+				`julia -e 'using JuliaFormatter; format(".", verbose=true)'`,
+				`julia --startup-file=no -e 'using Pkg; pkg"activate --temp"; pkg"add JuliaFormatter@2.4.0"; using JuliaFormatter; format("."; verbose=true)'`,
+				`julia -e 'using Pkg; Pkg.add("JuliaFormatter"); using JuliaFormatter; format(".")'`,
+				`julia -e 'import JuliaFormatter; JuliaFormatter.format_file("src/Foo.jl")'`,
+				`julia --threads=auto -e 'import JuliaFormatter: format; format(ARGS)'`,
+				`julia -e 'using JuliaFormatter; exit(format(".") ? 0 : 1)'`,
+				"julia -e '\n  using JuliaFormatter\n  format(\".\", overwrite=false, verbose=true) || error(\"Formatting issues detected\")\n'",
+				`julia -e 'using Pkg, JuliaFormatter; format(".")'`,
+				"julia-actions/julia-format",
+			},
+			shouldNotMatch: []string{
+				`julia -e 'using Pkg; Pkg.add("JuliaFormatter")'`,
+				`julia -e 'using Pkg; Pkg.add(PackageSpec(name="JuliaFormatter", version="1"))'`,
+				`julia -e 'using Pkg; Pkg.Registry.add("General"); Pkg.Apps.add(name="JuliaFormatter", version=v"2.10.1")'`,
+				`julia -e 'using Pkg; pkg"add JuliaFormatter@2.4.0"'`,
+				"jlfmt", "julia-formatter", "julia-formatter --project=/path/to/myproj", "bin/jlfmt-hook.sh --check src/a.jl",
+				"cat .JuliaFormatter.toml", "git clone https://github.com/JuliaEditorSupport/JuliaFormatter.jl",
+				`julia -e 'using Pkg; Pkg.develop(path="JuliaFormatter.jl")'`, "pre-commit run julia-formatter --all-files",
+				"julia-actions/julia-format-check",
+			},
+		},
+		{
 			ruleID: "buildifier-rule",
 			shouldMatch: []string{
 				"buildifier --mode=check $BZL_FILES",
@@ -897,6 +957,12 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldMatch: []string{"flawfinder --error-level=4 src/", "flawfinder --minlevel 3 --sarif . > flawfinder.sarif",
 				"pipx run flawfinder --error-level 1 lib/", "david-a-wheeler/flawfinder"},
 			shouldNotMatch: []string{"cppcheck src/", "./scripts/find-flaws.sh", "flawfinders"},
+		},
+		{
+			ruleID: "mobsfscan-rule",
+			shouldMatch: []string{"mobsfscan .", "mobsfscan src/ --sarif -o results.sarif",
+				".venv/bin/mobsfscan .", "MobSF/mobsfscan"},
+			shouldNotMatch: []string{"mobsfscanner .", "cat mobsfscan.json", "./mobsfscan-report.sh"},
 		},
 		{
 			ruleID: "codeql-rule",
@@ -1162,6 +1228,35 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"mycodecovx"},
 		},
 		{
+			ruleID: "python-coverage-comment-rule",
+			shouldMatch: []string{
+				"py-cov-action/python-coverage-comment-action",
+				"Py-Cov-Action/python-coverage-comment-action",
+				"ewjoachim/python-coverage-comment-action",
+			},
+			shouldNotMatch: []string{"py-cov-action/python-coverage-comment-action-extra", "actions/checkout"},
+		},
+		{
+			ruleID:         "pytest-coverage-comment-rule",
+			shouldMatch:    []string{"MishaKav/pytest-coverage-comment", "mishakav/pytest-coverage-comment"},
+			shouldNotMatch: []string{"MishaKav/pytest-coverage-comment-extra", "actions/checkout"},
+		},
+		{
+			ruleID:         "vitest-coverage-report-rule",
+			shouldMatch:    []string{"davelosert/vitest-coverage-report-action", "DaveLosert/vitest-coverage-report-action"},
+			shouldNotMatch: []string{"davelosert/vitest-coverage-report-action-extra", "actions/checkout"},
+		},
+		{
+			ruleID:         "lcov-reporter-rule",
+			shouldMatch:    []string{"romeovs/lcov-reporter-action", "RomeoVS/lcov-reporter-action"},
+			shouldNotMatch: []string{"romeovs/lcov-reporter-action-extra", "actions/checkout"},
+		},
+		{
+			ruleID:         "report-lcov-rule",
+			shouldMatch:    []string{"zgosalvez/github-actions-report-lcov", "ZGosalvez/github-actions-report-lcov"},
+			shouldNotMatch: []string{"zgosalvez/github-actions-report-lcov-extra", "actions/checkout"},
+		},
+		{
 			// A bare \btests?\b would count `if test -f` as coverage.
 			ruleID: "unit-test-command-rule",
 			shouldMatch: []string{
@@ -1255,6 +1350,24 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"RAILS_ENV=test bin/rails test",
 				// Bazel and Bazelisk: only test and coverage run tests (#786).
 				"bazel test //...", "bazel test ...", "bazel test  --config=ci //ortools/...", `bazel test //tensorboard/... --test_tag_filters="support_notf"`, "bazel test --test_arg=-test.v //...", "bazelisk test //... --config=skip_android", "bazelisk test --config=ci ...", "bazelisk test ... -c dbg --build_tests_only --test_output=errors", "pnpm bazel test --test_tag_filters=-e2e,-audit //docs/...", "bazel --bazelrc=.github/ci.bazelrc test //...", "bazel test --keep_going //...", "bazel coverage --combined_report=lcov //...", "bazel coverage --config=ci //... --combined_report=lcov --keep_going", "./tools/bazel coverage //go/...", "bazelisk test buildifier:buildifier_test", "bazel test //:buildifier_test",
+				// nox and hatch test run Python tests; nox counts a named
+				// session only when its name says tests (#816).
+				"nox", "uvx nox", "pipx run nox", "python -m nox", "uv run nox",
+				"nox -p 3.12", "nox --python=3.12", "nox -- --cov",
+				"nox -s tests", "nox -s test", "nox -s tests --verbose",
+				"uvx nox -s tests -p 3.12", "nox -s test-${{ matrix.python-version }}",
+				"nox --session unit-${{ matrix.python-version }}", "nox --session=tests-3.12",
+				"nox -e tests", "nox --sessions lint tests", "nox -s lint tests",
+				"nox -s unit_tests-3.12", "nox -s functional_tests",
+				"uvx nox -s test_xvfb -- --browser firefox", "nox -s tests_jpype",
+				"uv run --only-group nox nox -s unit_tests-3.12",
+				"nox -vs tests", "nox -Rs tests", "nox -s unittests", "nox -s unit",
+				"nox -s tests -- -l", "nox -x -s tests",
+				"hatch test", "hatch test --all",
+				"hatch test --python 3.12 --cover-quiet --randomize --parallel --retries 5 --retry-delay 3",
+				"hatch test -i py=3.12 --cover", "python -m hatch test",
+				"hatch test -v -- -s", "hatch test -py 3.11",
+				"hatch test -c -py 3.12 -m integration", "hatch test -v --cover --include python=3.12 tests",
 			},
 			shouldNotMatch: []string{
 				"MIX_ENV=test mix compile", "flutter analyze", "dart analyze", "flutter build apk",
@@ -1311,6 +1424,16 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"bundle exec rake testing", "rails new testapp --skip-test", "bin/rails assets:precompile",
 				"bundle exec rake rubocop",
 				"bazel build //...", "bazelisk build //...", "bazel run //:buildifier.check", "bazel run //third-party:vendor", "bazel query //...", "bazel query 'tests(//...)'", "bazel info workspace", "bazel build //:test", "bazel run //tools:test", "bazel build test/...", "bazel run //cli -- test", "bazel build --config=test //...", "bazel clean --expunge",
+				"nox -s lint", "uvx nox -s lint", "nox -s docs", "nox -s build -- --sdist",
+				"pipx run nox -s docs", "nox -s lint format mypy", "uvx nox -vs codegen-check",
+				"uvx nox -vt proto-check", "nox -t pr_check", "nox -s coverage -- --coverage 97",
+				"nox -s bench", "nox -s release_notes -- --version=1.0", "nox -s lint -- tests/", "nox -s lint -- -s tests", "nox -s lint -- --session tests", "nox -s docs -- -e tests",
+				"nox -s ${{ matrix.session }}", "nox -s", "nox --usage tests",
+				"nox -s check --no-error-on-missing-interpreters -db venv",
+				"rm -rf .nox", "ls .nox/tests",
+				"hatch run test", "hatch run test:cov", "hatch fmt --check",
+				"hatch run types:check", "hatch env create test", "hatch build",
+				"hatch run test_cu13:run", "hatch -e test run lint",
 			},
 		},
 		{
@@ -1442,6 +1565,25 @@ func TestRuleRegexPrecision(t *testing.T) {
 			ruleID:         "trivy-sbom-rule",
 			shouldMatch:    []string{"trivy fs --format cyclonedx --output sbom.json .", "trivy image -f spdx-json alpine"},
 			shouldNotMatch: []string{"trivy fs .", "trivy image alpine", "trivy config .", "trivy sbom sbom.json", "trivy fs --format sarif ."},
+		},
+		{
+			// Case-sensitive: Gradle task names are camelCase.
+			ruleID: "kover-rule",
+			shouldMatch: []string{
+				"./gradlew koverXmlReport",
+				"./gradlew :app:koverXmlReportDebug",
+				"./gradlew koverVerify",
+				"gradle koverHtmlReport koverLog",
+				"./gradlew test koverBinaryReport",
+				`./gradlew "koverXmlReport"`,
+				`bash -c './gradlew koverXmlReport'`,
+			},
+			shouldNotMatch: []string{
+				"./gradlew assembleDebug",
+				"./gradlew kover",
+				"echo kovered",
+				"./gradlew koverxmlreport",
+			},
 		},
 		{
 			ruleID:         "cobertura-rule",
@@ -2129,6 +2271,26 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "deptry-rule",
+			shouldMatch: []string{
+				"deptry .",
+				"deptry src",
+				"uvx deptry .",
+				"uv run deptry .",
+				"poetry run deptry .",
+				"pdm run deptry .",
+				"python -m deptry .",
+				"hatch run deptry .",
+				".venv/bin/deptry",
+			},
+			shouldNotMatch: []string{
+				"deptryx .",
+				"mydeptry .",
+				"./deptry-report.sh",
+				"cat deptry.json",
+			},
+		},
+		{
 			ruleID: "cargo-udeps-rule",
 			shouldMatch: []string{
 				"cargo udeps",
@@ -2518,6 +2680,15 @@ func TestRuleRegexPrecision(t *testing.T) {
 			ruleID:         "trivy-secret-rule",
 			shouldMatch:    []string{"trivy fs --scanners secret .", "trivy repo --scanners vuln,secret ."},
 			shouldNotMatch: []string{"trivy fs .", "trivy fs --scanners vuln ."},
+		},
+		{
+			ruleID: "semgrep-secrets-rule",
+			shouldMatch: []string{
+				"semgrep scan --config p/secrets --error", "semgrep scan --config=p/secrets",
+				"semgrep --config p/gitleaks .", "semgrep scan -c p/secrets --error",
+				"semgrep ci --config p/secrets",
+			},
+			shouldNotMatch: []string{"semgrep scan --config p/python --error", "semgrep ci", "echo p/secrets"},
 		},
 		{
 			ruleID:         "buf-lint-rule",
@@ -3060,6 +3231,27 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "molecule-rule",
+			shouldMatch: []string{
+				"molecule test",
+				"molecule test -s default",
+				`molecule test --scenario-name "${{ matrix.scenario }}"`,
+				"molecule --debug test",
+				"uv run molecule test --all",
+				"python -m molecule test",
+				".venv/bin/molecule test",
+			},
+			shouldNotMatch: []string{
+				"molecule converge",
+				"molecule lint",
+				"molecule --version",
+				"pip install molecule molecule-plugins[docker]",
+				"molecule matrix test",
+				"molecule testing",
+				"mymolecule test",
+			},
+		},
+		{
 			// The module name shows up in Install-Module and settings paths
 			// without running the checker. Only Invoke-ScriptAnalyzer does.
 			ruleID: "psscriptanalyzer-rule",
@@ -3447,6 +3639,72 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"terraform validate",
 			},
 		},
+		{
+			// The general lint<Variant> pattern also matches lintFix and
+			// lintAnalyze*/lintReport*; those are excepted by unless (see
+			// TestRuleUnlessExceptsLookalikeCommands).
+			ruleID: "android-lint-rule",
+			shouldMatch: []string{
+				"./gradlew lint",
+				"./gradlew lintDebug",
+				"./gradlew :app:lintRelease",
+				"gradle lint",
+				"./gradlew assembleDebug lintDebug testDebugUnitTest",
+				"./gradlew lintVitalRelease",
+				"gradlew.bat lintDebug",
+				"./gradlew lintStandardDebug",
+				"./gradlew lintGithubRelease",
+				"./gradlew lintProdDebug",
+				"./gradlew :feature:login:lintDebug",
+				"./gradlew :lint",
+			},
+			shouldNotMatch: []string{
+				"./gradlew updateLintBaseline",
+				"./gradlew ktlintCheck",
+				"./gradlew detekt",
+				"npm run lint",
+				"./gradlew assembleDebug",
+			},
+		},
+		{
+			ruleID: "behat-rule",
+			shouldMatch: []string{
+				"vendor/bin/behat", "./vendor/bin/behat --strict",
+				"php vendor/bin/behat -s ui", "bin/behat --profile=ci", "php behat.phar",
+			},
+			shouldNotMatch: []string{
+				"composer require --dev behat/behat", "cd behat/behat",
+			},
+		},
+		{
+			ruleID: "codeception-rule",
+			shouldMatch: []string{
+				"vendor/bin/codecept run",
+				"php vendor/bin/codecept run acceptance --steps",
+				"vendor/bin/codecept run unit --coverage-xml",
+			},
+			shouldNotMatch: []string{
+				"vendor/bin/codecept build", "vendor/bin/codecept bootstrap", "codecept runner",
+			},
+		},
+		{
+			ruleID: "reportgenerator-rule",
+			shouldMatch: []string{
+				"reportgenerator -reports:coverage.cobertura.xml -targetdir:coveragereport",
+				`dotnet reportgenerator "-reports:**/coverage.xml" "-targetdir:report"`,
+				"dotnet tool run reportgenerator -reports:x -targetdir:y",
+				"danielpalme/ReportGenerator-GitHub-Action",
+			},
+			shouldNotMatch: []string{
+				"dotnet tool install -g dotnet-reportgenerator-globaltool",
+				"danielpalme/ReportGenerator-GitHub-Action-fork",
+			},
+		},
+		{
+			ruleID:         "codecoveragesummary-rule",
+			shouldMatch:    []string{"irongut/CodeCoverageSummary"},
+			shouldNotMatch: []string{"irongut/CodeCoverageSummary-extra", "actions/checkout"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -3475,6 +3733,14 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 	assert.NoError(t, err)
 
 	for id, excepted := range map[string][]string{
+		"android-lint-rule": {
+			"./gradlew lintFix",
+			"./gradlew lintAnalyzeDebug",
+			"./gradlew lintReportDebug",
+			"./gradlew :feature:login:lintFix",
+			"./gradlew :app:lintReportDebug",
+			"./gradlew :lintFix",
+		},
 		"attw-rule": {
 			"pnpm run attw",
 			"npm run attw",
@@ -3540,6 +3806,9 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 			"gotestsum tool ci-matrix --timing-files 'tests/*.log' --partitions 4",
 			"bin/rails test:prepare", "bundle exec rake test:prepare", "bin/rails db:test:prepare test:prepare",
 			"bazel test --nobuild //...", "bazelisk test //... --build=false",
+			"hatch test --show", "hatch test --show --python 3.12", "hatch test -s",
+			"hatch test -i py=3.12 -s", "nox -s tests --list", "nox -s tests -l",
+			"nox -s tests --install-only", "nox --session tests --json -l",
 		},
 		"unit-test-rule":   {"deploy-test", "publish-test-pypi", "report-test-failure", "tests-result", "set-test-package-matrix", "Snyk Test", "Test GitHub OIDC"},
 		"bundlewatch-rule": {"bundlewatch update-max-sizes", "npx bundlewatch update-max-sizes --write", "pnpm exec bundlewatch update-max-sizes --write --headroom 1KB", "bundlewatch update-max-sizes --config .bundlewatch.config.json"},

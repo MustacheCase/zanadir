@@ -255,7 +255,7 @@
       "verdict": "enforcing",
       "tools": [
         {
-          "name": "a job named test",
+          "name": "a workflow or job named test",
           "verdict": "enforcing",
           "locations": [
             ".github/workflows/ci.yml"

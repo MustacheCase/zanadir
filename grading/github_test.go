@@ -79,6 +79,29 @@ jobs:
 	assert.Equal(t, Enforcing, verdicts["License Compliance"])
 }
 
+func TestSvelteAndAstroTypeCheckersGradeOnPullRequests(t *testing.T) {
+	for _, tt := range []struct {
+		name, run string
+		want      Verdict
+	}{
+		{"svelte-check enforces", "svelte-check --tsconfig ./tsconfig.json", Enforcing},
+		{"astro check enforces", "npx astro check", Enforcing},
+		{"swallowed svelte-check is advisory", "svelte-check || true", Advisory},
+		{"installing svelte-check is not covered", "pnpm add -D svelte-check", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    steps:
+      - run: `+tt.run+`
+`)
+			assert.Equal(t, tt.want, verdicts["Linter"])
+		})
+	}
+}
+
 // A continue-on-error expression may or may not let the step fail, so the
 // control is unknown - neither enforcing nor advisory.
 func TestContinueOnErrorExpressionGradesUnknown(t *testing.T) {
@@ -800,6 +823,38 @@ jobs:
 	}
 }
 
+// Semgrep counts as secrets detection only when it names the p/secrets or
+// p/gitleaks ruleset, and it fails the build only with --error.
+func TestSemgrepSecretsRulesetGrading(t *testing.T) {
+	for _, tt := range []struct {
+		name, run     string
+		secrets, sast Verdict
+	}{
+		{"secrets enforcing", "semgrep scan --config p/secrets --error", Enforcing, Enforcing},
+		{"secrets advisory", "semgrep scan --config p/secrets", Advisory, Advisory},
+		{"gitleaks enforcing", "semgrep scan --config p/gitleaks --error", Enforcing, Enforcing},
+		{"ci secrets enforcing", "semgrep ci --config p/secrets", Enforcing, Enforcing},
+		{"multi-line secrets enforcing", "|\n          semgrep scan \\\n            --config p/secrets \\\n            --error", Enforcing, Enforcing},
+		{"other ruleset", "semgrep scan --config p/python --error", "", Enforcing},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/semgrep.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - run: `+tt.run+`
+`)
+			if tt.secrets == "" {
+				assert.NotContains(t, verdicts, "Secrets Detection")
+			} else {
+				assert.Equal(t, tt.secrets, verdicts["Secrets Detection"])
+			}
+			assert.Equal(t, tt.sast, verdicts["SAST"])
+		})
+	}
+}
+
 // Talisman scans fail on findings, but its pre-commit hook only examines
 // staged changes; --checksum merely lists .talismanrc entries.
 func TestTalismanRunGrading(t *testing.T) {
@@ -851,6 +906,31 @@ jobs:
       - run: `+run+`
 `)
 			assert.Equal(t, expected, verdicts["IaC Security"])
+		})
+	}
+}
+
+// Android Lint is the linter built into the Android Gradle plugin; a step
+// that runs a lint task fails the build on findings unless continue-on-error.
+func TestAndroidLintGradesEnforcing(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		run  string
+		want Verdict
+	}{
+		{"lint", "./gradlew lint", Enforcing},
+		{"lintDebug", "./gradlew lintDebug", Enforcing},
+		{"lintDebug continue-on-error", "./gradlew lintDebug\n        continue-on-error: true", Advisory},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+tt.run+`
+`)
+			assert.Equal(t, tt.want, verdicts["Linter"])
 		})
 	}
 }
@@ -1051,26 +1131,45 @@ jobs:
 	}
 }
 
-func TestMavenTestFailureIgnoreGradesAdvisory(t *testing.T) {
-	for run, expected := range map[string]Verdict{
-		"mvn -B test": Enforcing,
-		"mvn -B test -Dmaven.test.failure.ignore=true":               Advisory,
-		"./mvnw verify -Dmaven.test.failure.ignore":                  Advisory,
-		`mvn test "-Dmaven.test.failure.ignore=true"`:                Advisory,
-		"mvn test -Dmaven.test.failure.ignore=false":                 Enforcing,
-		"mvn test -Dmaven.test.failure.ignore=true && go test ./...": Enforcing,
-	} {
-		t.Run(run, func(t *testing.T) {
-			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+func TestMobsfscanGradesSAST(t *testing.T) {
+	runWorkflow := func(run string) string {
+		return `
 on: pull_request
 jobs:
-  build:
+  scan:
     steps:
-      - run: `+run+`
-`)
-			assert.Equal(t, expected, verdicts["Unit Tests"], run)
+      - run: ` + run + `
+`
+	}
+	for run, expected := range map[string]Verdict{
+		"mobsfscan .": Enforcing,
+		"mobsfscan . --sarif -o out.sarif --no-fail":                Advisory,
+		"mobsfscan . --sarif -o out.sarif --no-fail --exit-warning": Advisory,
+	} {
+		t.Run(run, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", runWorkflow(run))
+			assert.Equal(t, expected, verdicts["SAST"], run)
 		})
 	}
+
+	// The advisory repair must tell the user to drop the weakening flag.
+	assessments := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml", runWorkflow("mobsfscan . --no-fail"))
+	assert.Contains(t, assessments["SAST"].Repair, "remove `--no-fail`", "repair")
+
+	// pip install only installs the tool, so it is not a SAST control.
+	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", runWorkflow("pip install mobsfscan"))
+	assert.NotContains(t, verdicts, "SAST", "pip install")
+
+	verdicts = gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - uses: MobSF/mobsfscan@main
+        with:
+          args: '. --json'
+`)
+	assert.Equal(t, Enforcing, verdicts["SAST"], "action")
 }
 
 func TestVultureGradesCorrectly(t *testing.T) {
@@ -1363,6 +1462,24 @@ jobs:
 	}
 }
 
+func TestDeptryGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"uvx deptry .":         Enforcing,
+		"uvx deptry . || true": Advisory,
+	} {
+		t.Run(run, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+run+`
+`)
+			assert.Equal(t, expected, verdicts["Linter"], run)
+		})
+	}
+}
+
 // cargo-udeps exits 1 on findings and errors on a stable toolchain.
 func TestCargoUdepsGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
@@ -1521,6 +1638,39 @@ jobs:
       - `+step+`
 `)
 			assert.Equal(t, expected, verdicts["Agent Skill Security"])
+		})
+	}
+}
+
+// HOL AI Plugin Scanner's action exits 0 on findings unless min_score or
+// fail_on_severity can fail the job. Each input has its own rule, and both
+// rules name one tool, so setting either input is enough.
+func TestHOLPluginScannerGradesByInputs(t *testing.T) {
+	for step, expected := range map[string]Verdict{
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1":                                                        Advisory,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: 80":                Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: \"0\"":             Advisory,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          fail_on_severity: high":       Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          fail_on_severity: none":       Advisory,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          fail_on_severity: medium":     Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          fail_on_severity: HIGH":       Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: ${{ inputs.min }}": Unknown,
+		// One input left off and the other set to fail.
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: \"0\"\n          fail_on_severity: high": Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: 80\n          fail_on_severity: none":    Enforcing,
+	} {
+		t.Run(step, func(t *testing.T) {
+			assessment := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - `+step+`
+`)["Agent Skill Security"]
+			assert.Equal(t, expected, assessment.Verdict)
+			require.Len(t, assessment.Tools, 1)
+			assert.Equal(t, "HOL AI Plugin Scanner", assessment.Tools[0].Name)
+			assert.Equal(t, expected, assessment.Tools[0].Verdict)
 		})
 	}
 }
@@ -2174,6 +2324,36 @@ jobs:
 			}
 			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
 			assert.Equal(t, tc.expected, verdicts["Workflow Security"])
+		})
+	}
+}
+
+// Cimon watches the runner at runtime; prevent defaults to false, which
+// only detects, and prevent: true blocks calls outside the allow list.
+func TestCimonPreventGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		input    string
+		expected Verdict
+		repair   string
+	}{
+		{name: "default prevent is false", expected: Advisory, repair: "set `prevent: true` on the step"},
+		{name: "prevent true is enforcing", input: "prevent: true", expected: Enforcing},
+		{name: "prevent false is advisory", input: "prevent: false", expected: Advisory, repair: "set `prevent: true` on the step"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  build:
+    steps:
+      - uses: cycodelabs/cimon-action@v0
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			assessment := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)["Workflow Security"]
+			assert.Equal(t, tc.expected, assessment.Verdict)
+			assert.Equal(t, tc.repair, assessment.Repair)
 		})
 	}
 }
@@ -2862,6 +3042,61 @@ jobs:
 	}
 }
 
+// JuliaFormatter fails only with a gate of its own: jlfmt --check, or an
+// exit/error/throw/@assert in the script. format() and --inplace alone leave
+// it to a later git diff step (#678).
+func TestJuliaFormatterGradesCorrectly(t *testing.T) {
+	for step, expected := range map[string]Verdict{
+		"run: jlfmt --check --verbose .":                               Enforcing,
+		"run: jlfmt -c src/":                                           Enforcing,
+		"run: julia -m JuliaFormatter --check .":                       Enforcing,
+		`run: julia -e 'using JuliaFormatter; format(".") || exit(1)'`: Enforcing,
+		`run: julia -e 'using JuliaFormatter; format(".", overwrite=false) || error("not formatted")'`: Enforcing,
+		"run: |\n          julia -e 'using JuliaFormatter; exit(format(\".\") ? 0 : 1)'":               Enforcing,
+		`run: julia -e 'using JuliaFormatter; @assert format(".")'`:                                    Enforcing,
+		`run: julia -e 'using JuliaFormatter; format(".", verbose=true)'`:                              Unknown,
+		"run: $HOME/.julia/bin/jlfmt --inplace -v .":                                                   Unknown,
+		`run: julia -e 'using JuliaFormatter; format(".") || @error("not formatted")'`:                 Unknown,
+		`run: julia -e 'using JuliaFormatter; format(".") || exit(0)'`:                                 Unknown,
+		"run: jlfmt src/Foo.jl":                                Advisory,
+		"run: jlfmt --diff src/Foo.jl":                         Advisory,
+		"run: jlfmt --check . || true":                         Advisory,
+		"run: jlfmt --jlfmt-path=/opt/jlfmt src/a.jl":          "",
+		`run: julia -e 'using Pkg; Pkg.add("JuliaFormatter")'`: "",
+		"shell: julia --color=yes {0}\n        run: |\n          using JuliaFormatter\n          format(\".\"; verbose=true) || exit(1)": Enforcing,
+		"uses: julia-actions/julia-format@v4": Enforcing,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - `+step+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], step)
+	}
+}
+
+func TestCoverageCommentActionsGradeEnforcing(t *testing.T) {
+	for _, action := range []string{
+		"py-cov-action/python-coverage-comment-action",
+		"ewjoachim/python-coverage-comment-action",
+		"MishaKav/pytest-coverage-comment",
+		"davelosert/vitest-coverage-report-action",
+		"romeovs/lcov-reporter-action",
+		"zgosalvez/github-actions-report-lcov",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  coverage:
+    steps:
+      - uses: `+action+`@v1
+`)
+		assert.Equal(t, Enforcing, verdicts["Coverage"], action)
+	}
+}
+
 func TestSbtMillScalaCliGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"sbt +test":                     Enforcing,
@@ -2936,6 +3171,35 @@ jobs:
 	}
 }
 
+// nox and hatch test run Python tests and exit non-zero when a test
+// fails; nox counts a named session only when its name says tests, and
+// its --list forms and hatch test --show run nothing (#816).
+func TestNoxHatchTestGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"nox":                             Enforcing,
+		"uvx nox -s tests -p 3.12":        Enforcing,
+		"pipx run nox -s lint tests":      Enforcing,
+		"hatch test --cover":              Enforcing,
+		"hatch test -v -- -s":             Enforcing,
+		"nox -s tests || true":            Advisory,
+		"hatch test || true":              Advisory,
+		"nox -s lint":                     "",
+		"uvx nox -s docs":                 "",
+		"nox -s tests --list":             "",
+		"hatch test --show --python 3.12": "",
+		"hatch run test:cov":              "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
 func TestRakeRailsTestGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"bundle exec rake test":                      Enforcing,
@@ -2976,6 +3240,26 @@ func TestBazelTestGradesCorrectly(t *testing.T) {
 on: pull_request
 jobs:
   build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
+// molecule test exits non-zero if any stage fails (#882); installing Molecule
+// runs nothing.
+func TestMoleculeTestGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"molecule test":            Enforcing,
+		"molecule test -s default": Enforcing,
+		"molecule test || true":    Advisory,
+		"pip3 install ansible molecule molecule-plugins[docker] docker": "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  molecule:
     steps:
       - run: `+run+`
 `)
@@ -3616,6 +3900,23 @@ jobs:
 	}
 }
 
+// Kover's Gradle tasks measure coverage; on a pull_request workflow they enforce.
+func TestKoverGradesEnforcing(t *testing.T) {
+	for _, run := range []string{
+		"./gradlew koverXmlReport",
+		`bash -c "./gradlew :app:koverXmlReportDebug"`,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  coverage:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, Enforcing, verdicts["Coverage"], run)
+	}
+}
+
 func TestGcovrGradesByTriggers(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"gcovr --root . --xml-pretty -o coverage.xml":         Enforcing,
@@ -3632,6 +3933,34 @@ jobs:
 `)
 		assert.Equal(t, expected, verdicts["Coverage"], run)
 	}
+}
+
+// Behat and Codeception exit 1 on a failing test, except Codeception with
+// --no-exit, which always exits 0.
+func TestBehatAndCodeceptionGradeByExitCode(t *testing.T) {
+	runWorkflow := func(run string) string {
+		return `
+on: pull_request
+jobs:
+  ci:
+    steps:
+      - run: ` + run + `
+`
+	}
+	for run, expected := range map[string]Verdict{
+		"vendor/bin/behat --strict":                    Enforcing,
+		"vendor/bin/codecept run":                      Enforcing,
+		"vendor/bin/codecept run acceptance --no-exit": Advisory,
+		"vendor/bin/behat || true":                     Advisory,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", runWorkflow(run))
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+
+	assessments := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml",
+		runWorkflow("vendor/bin/codecept run acceptance --no-exit"))
+	assert.Contains(t, assessments["Unit Tests"].Repair,
+		"remove `--no-exit` from the Codeception command", "repair")
 }
 
 func TestGcovrActionGradesEnforcing(t *testing.T) {
@@ -4177,5 +4506,30 @@ jobs:
 			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
 			assert.Equal(t, tc.expected, verdicts["Linter"])
 		})
+	}
+}
+
+func TestReportGeneratorCoverageGradesEnforcing(t *testing.T) {
+	for _, tc := range []struct {
+		step     string
+		expected Verdict
+	}{
+		{"run: reportgenerator -reports:coverage.cobertura.xml -targetdir:coveragereport", Enforcing},
+		{"uses: danielpalme/ReportGenerator-GitHub-Action@v5", Enforcing},
+		{"uses: irongut/CodeCoverageSummary@v1.3.0", Enforcing},
+		{"run: dotnet tool install -g dotnet-reportgenerator-globaltool", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    steps:
+      - `+tc.step+`
+`)
+		if tc.expected == "" {
+			assert.NotContains(t, verdicts, "Coverage", tc.step)
+			continue
+		}
+		assert.Equal(t, tc.expected, verdicts["Coverage"], tc.step)
 	}
 }

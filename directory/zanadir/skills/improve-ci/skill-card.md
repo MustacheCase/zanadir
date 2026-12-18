@@ -2,9 +2,10 @@
 
 ## Description
 
-improve-ci reviews a repository's CI/CD pipeline with zanadir and helps the
-user close the gaps it finds: categories of checks with no tooling, and checks
-that are present but cannot fail a build.
+improve-ci reviews a repository's CI/CD pipeline against zanadir's rule
+catalogue and helps the user close the gaps it finds: categories of checks with
+no tooling, and checks that are present but cannot fail a build. It reads files
+only.
 
 This skill is ready for commercial and non-commercial use.
 
@@ -34,10 +35,10 @@ Global.
 
 Requires API Key or External Credential: No
 
-Credential Type(s): None. The skill scans the open project, which reads only
-local files.
+Credential Type(s): None. The skill reads only the open project's files and
+the rule catalogue bundled with it.
 
-It needs the zanadir CLI on `PATH`.
+It needs nothing installed.
 
 Do not include secrets in prompts/logs/output; use least-privilege credentials; rotate keys as appropriate.
 
@@ -46,20 +47,21 @@ Do not include secrets in prompts/logs/output; use least-privilege credentials; 
 Risk: The skill may propose CI changes that break a pipeline or a deploy gate.
 
 Mitigation: It gives a prioritised list and asks which changes to apply
-before editing any file. Every command and edit goes through Claude Code's
-normal approval, and it scans again afterwards and reports the result.
+before editing any file. Every edit goes through Claude Code's normal
+approval, and it grades the changed files again afterwards.
 
 Risk: A proposed CI step could install or run a third-party tool.
 
-Mitigation: Steps are based on `zanadir fix` templates, which pin actions by
-commit and download releases with checksum verification, rather than written
-from memory. The user reviews each change before it is applied.
+Mitigation: The skill pins third-party actions to a full commit SHA and
+suggests only tools from zanadir's catalogue. The user reviews each change
+before it is applied.
 
-Risk: zanadir can misjudge a check, for example miss a tool it does not
-recognise or call a working check weakened.
+Risk: A review by reading can misjudge a check, for example miss a tool run
+in a way the catalogue does not describe, or call a working check weakened.
 
-Mitigation: Every finding names its file and reason, and the skill reads the
-CI files itself before recommending, so the user can verify each one.
+Mitigation: Every finding names its file and reason, so the user can verify
+each one, and the skill points to the zanadir CLI for an exact, repeatable
+result.
 
 Risk: The skill could write a secret into a CI file.
 
@@ -82,12 +84,12 @@ files such as `.github/workflows/*.yml` or `.gitlab-ci.yml`.
 Output parameters: Each recommendation names the category, the file and the
 reason, and what would change.
 
-Other properties: The skill pre-approves only Read, Grep, Glob and LS. Each
-zanadir command and each edit needs the user's approval.
+Other properties: The skill pre-approves only Read, Grep, Glob and LS, and
+runs no commands. Each edit needs the user's approval.
 
 ## Skill Version
 
-Plugin `zanadir` 1.0.3, directory edition, from [MustacheCase/zanadir](https://github.com/MustacheCase/zanadir). The skill is not signed.
+Plugin `zanadir` 1.1.0, directory edition, from [MustacheCase/zanadir](https://github.com/MustacheCase/zanadir). The skill is not signed.
 
 ## Ethical Considerations
 

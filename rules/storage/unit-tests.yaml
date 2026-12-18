@@ -170,3 +170,19 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Unit Tests"]
     regex: "(?m)^(?:carton\\s+exec\\s+(?:--\\s+)?|perl\\s+(?:-\\S+\\s+)*)?(?:\\S*/)?prove(?:\\s|$)"
+  # behave and Cucumber run Gherkin features and exit non-zero when a
+  # scenario fails. --dry-run (-d) only parses the features; it counts only
+  # after the runner, so a wrapper's -d (xvfb-run -d) is not a dry run. Only a
+  # bin/ directory may come before the name, so `cd test/cucumber` is not a run.
+  - id: "behave-rule"
+    name: "behave"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?:^|\\s|\\bbin/)behave(?:\\s|$)|(?:^|\\s)-m\\s?behave(?:\\s|$)"
+    unless: "(?:^|\\s|\\bbin/|-m)behave\\s(?:.*\\s)?(?:--dry-run|-d)(?:\\s|$)"
+  - id: "cucumber-rule"
+    name: "Cucumber"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?:^|\\s|\\bbin/)cucumber(?:-js)?(?:\\s|$)"
+    unless: "(?:^|\\s|\\bbin/)cucumber(?:-js)?\\s(?:.*\\s)?(?:--dry-run|-d)(?:\\s|$)"

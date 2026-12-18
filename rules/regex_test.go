@@ -3309,6 +3309,31 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "behave-rule",
+			shouldMatch: []string{
+				"behave", "behave --format progress2 features/", "behave features/lint.feature",
+				"python -m behave tests/e2e/features",
+				"coverage run --source=satpy -m behave satpy/tests/features",
+				"poetry run python -m behave tests/integration --tags @smoke --stop", "uv run behave",
+				".venv/bin/behave features/",
+			},
+			shouldNotMatch: []string{
+				"behave-django", "cat behave.ini", "cd tests/behave",
+			},
+		},
+		{
+			ruleID: "cucumber-rule",
+			shouldMatch: []string{
+				"cucumber", "bundle exec cucumber", "bundle exec cucumber features/products/",
+				"npx cucumber-js --tags 'not @broken'", "./node_modules/.bin/cucumber-js --no-strict --exit",
+				"xvfb-run -a npx cucumber-js -c test/desktop/cucumber.mjs", "xvfb-run -d npx cucumber-js",
+			},
+			shouldNotMatch: []string{
+				"gem install cucumber-rails", "cat cucumber.yml", "cucumber-tag-expressions",
+				"cd test/cucumber", "pushd e2e/cucumber",
+			},
+		},
+		{
 			// The module name shows up in Install-Module and settings paths
 			// without running the checker. Only Invoke-ScriptAnalyzer does.
 			ruleID: "psscriptanalyzer-rule",
@@ -3834,6 +3859,8 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"talisman-rule":        {"talisman --checksum 'config/*'", "talisman -c=config/*"},
 		"secretlint-rule":      {"npx secretlint --init", "secretlint --init"},
 		"tflint-rule":          {"tflint --init", "tflint -v"},
+		"behave-rule":          {"behave -d features/"},
+		"cucumber-rule":        {"bundle exec cucumber --dry-run --strict", "npx cucumber-js --dry-run"},
 		"kubeconform-rule":     {"kubeconform -v"},
 		"vale-rule":            {"vale sync", "vale --config .lintrc/docs/vale.ini sync", "vale --config=docs/.vale.ini sync", "vale ls-config", "vale ls-dirs", "vale ls-metrics docs/", "vale ls-vars", "vale -v", "docker run --rm -v $(pwd):/docs -w /docs jdkato/vale sync", "docker run --rm jdkato/vale:v3 ls-config"},
 		"lychee-rule":          {"lychee --dump README.md", "lychee --dump-inputs ."},

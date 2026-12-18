@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Printable escapes control and other non-printing characters in s, so a path
@@ -21,4 +22,12 @@ func Printable(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// Truncate cuts s to at most n runes, ending in an ellipsis when it cuts.
+func Truncate(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n-1]) + "…"
 }

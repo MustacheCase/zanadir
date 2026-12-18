@@ -79,6 +79,29 @@ jobs:
 	assert.Equal(t, Enforcing, verdicts["License Compliance"])
 }
 
+func TestSvelteAndAstroTypeCheckersGradeOnPullRequests(t *testing.T) {
+	for _, tt := range []struct {
+		name, run string
+		want      Verdict
+	}{
+		{"svelte-check enforces", "svelte-check --tsconfig ./tsconfig.json", Enforcing},
+		{"astro check enforces", "npx astro check", Enforcing},
+		{"swallowed svelte-check is advisory", "svelte-check || true", Advisory},
+		{"installing svelte-check is not covered", "pnpm add -D svelte-check", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    steps:
+      - run: `+tt.run+`
+`)
+			assert.Equal(t, tt.want, verdicts["Linter"])
+		})
+	}
+}
+
 // A continue-on-error expression may or may not let the step fail, so the
 // control is unknown - neither enforcing nor advisory.
 func TestContinueOnErrorExpressionGradesUnknown(t *testing.T) {
@@ -489,6 +512,34 @@ jobs:
 	}
 }
 
+// PMD fails on findings by default; --no-fail-on-violation and the Maven
+// failOnViolation=false properties keep the run but make it exit successfully.
+func TestPMDGradesEnforcingUnlessFailOnViolationOff(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		`mvn -B pmd:check`:                                 Enforcing,
+		`mvn pmd:check -Dpmd.failOnViolation=false`:        Advisory,
+		`mvn pmd:cpd-check`:                                Enforcing,
+		`mvn pmd:cpd-check -Dcpd.failOnViolation=false`:    Advisory,
+		`./gradlew pmdMain`:                                Enforcing,
+		`pmd check -d src -R rulesets/java/quickstart.xml`: Enforcing,
+		`pmd check -d src -R rulesets/java/quickstart.xml --no-fail-on-violation`: Advisory,
+		`mvn pmd:pmd`: "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+run+`
+`)
+		if expected == "" {
+			assert.NotContains(t, verdicts, "Linter", run)
+			continue
+		}
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 // pinact run changes workflow files by default, but --check, --diff and
 // --fix=false turn unpinned actions into a failing CI check.
 func TestPinactRunGradesOnlyCheckingModesAsEnforcing(t *testing.T) {
@@ -552,6 +603,49 @@ jobs:
         `+raise+`
 `)
 		assert.Equal(t, expected, verdicts["SCA"], raise)
+	}
+}
+
+// A { ... } group over several lines that re-raises is not a swallowed failure,
+// the same as the group written on one line (#814).
+func TestMultiLineGroupThatReraisesGradesEnforcing(t *testing.T) {
+	for name, run := range map[string]string{
+		"exit":     "black --check . || {\n            echo \"Run black to fix the formatting\"\n            exit 1\n          }",
+		"false":    "black --check . || {\n            echo \"Run black\"\n            false\n          }",
+		"return":   "black --check . || {\n            echo \"Run black\"\n            return 1\n          }",
+		"subshell": "black --check . || (\n            echo \"Run black\"\n            exit 1\n          )",
+		"one line": "black --check . || { echo \"Run black to fix the formatting\"; exit 1; }",
+	} {
+		t.Run(name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  fmt:
+    runs-on: x
+    steps:
+      - run: |
+          `+run+`
+`)
+			assert.Equal(t, Enforcing, verdicts["Linter"])
+		})
+	}
+	for name, run := range map[string]string{
+		"echo only":     "black --check . || {\n            echo \"Run black\"\n          }",
+		"exit outside":  "black --check . || {\n            echo \"Run black\"\n          }\n          exit 1",
+		"true in group": "black --check . || {\n            echo \"Run black\"\n            true\n          }",
+	} {
+		t.Run(name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  fmt:
+    runs-on: x
+    steps:
+      - run: |
+          `+run+`
+`)
+			assert.Equal(t, Advisory, verdicts["Linter"])
+		})
 	}
 }
 
@@ -642,6 +736,71 @@ jobs:
 	}
 }
 
+// Vale exits 1 on an error-level alert, so the command gates unless --no-exit
+// turns that off. A vale sync step only downloads styles and must not make a
+// job that also runs vale --no-exit look enforcing.
+func TestValeCommandGradesByExitCode(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"vale docs/":                       Enforcing,
+		"vale --minAlertLevel=error docs/": Enforcing,
+		"vale --no-exit docs/":             Advisory,
+		"vale --no-exit=true docs/":        Advisory,
+	} {
+		t.Run(run, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  docs:
+    steps:
+      - run: `+run+`
+`)
+			assert.Equal(t, expected, verdicts["Linter"])
+		})
+	}
+
+	t.Run("sync then no-exit", func(t *testing.T) {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  docs:
+    steps:
+      - run: vale sync
+      - run: vale --no-exit docs/
+`)
+		assert.Equal(t, Advisory, verdicts["Linter"])
+	})
+}
+
+// vale-action ignores Vale's exit code and fails the step only with
+// fail_on_error: true; fail_level: none never fails even then.
+func TestValeActionFailOnErrorGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name, uses, with string
+		want             Verdict
+	}{
+		{"default advisory", "vale-cli/vale-action@v3", "", Advisory},
+		{"fail on error true", "vale-cli/vale-action@v3", "fail_on_error: true", Enforcing},
+		{"fail on error false", "vale-cli/vale-action@v3", "fail_on_error: false", Advisory},
+		{"fail level none", "vale-cli/vale-action@v3", "fail_on_error: true\n          fail_level: none", Advisory},
+		{"fail on error expression", "vale-cli/vale-action@v3", "fail_on_error: ${{ inputs.strict }}", Unknown},
+		{"former name", "errata-ai/vale-action@reviewdog", "fail_on_error: true", Enforcing},
+		{"grafana wrapper", "grafana/writers-toolkit/vale-action@vale-action/v2", "fail_on_error: true", Enforcing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  docs:
+    steps:
+      - uses: ` + tc.uses + "\n"
+			if tc.with != "" {
+				workflow += "        with:\n          " + tc.with + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.want, verdicts["Linter"])
+		})
+	}
+}
+
 // Secretlint does not fail on findings when writing its report with --output.
 func TestSecretlintOutputGradesAdvisory(t *testing.T) {
 	for run, expected := range map[string]Verdict{
@@ -660,6 +819,38 @@ jobs:
       - run: `+run+`
 `)
 			assert.Equal(t, expected, verdicts["Secrets Detection"])
+		})
+	}
+}
+
+// Semgrep counts as secrets detection only when it names the p/secrets or
+// p/gitleaks ruleset, and it fails the build only with --error.
+func TestSemgrepSecretsRulesetGrading(t *testing.T) {
+	for _, tt := range []struct {
+		name, run     string
+		secrets, sast Verdict
+	}{
+		{"secrets enforcing", "semgrep scan --config p/secrets --error", Enforcing, Enforcing},
+		{"secrets advisory", "semgrep scan --config p/secrets", Advisory, Advisory},
+		{"gitleaks enforcing", "semgrep scan --config p/gitleaks --error", Enforcing, Enforcing},
+		{"ci secrets enforcing", "semgrep ci --config p/secrets", Enforcing, Enforcing},
+		{"multi-line secrets enforcing", "|\n          semgrep scan \\\n            --config p/secrets \\\n            --error", Enforcing, Enforcing},
+		{"other ruleset", "semgrep scan --config p/python --error", "", Enforcing},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/semgrep.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - run: `+tt.run+`
+`)
+			if tt.secrets == "" {
+				assert.NotContains(t, verdicts, "Secrets Detection")
+			} else {
+				assert.Equal(t, tt.secrets, verdicts["Secrets Detection"])
+			}
+			assert.Equal(t, tt.sast, verdicts["SAST"])
 		})
 	}
 }
@@ -715,6 +906,31 @@ jobs:
       - run: `+run+`
 `)
 			assert.Equal(t, expected, verdicts["IaC Security"])
+		})
+	}
+}
+
+// Android Lint is the linter built into the Android Gradle plugin; a step
+// that runs a lint task fails the build on findings unless continue-on-error.
+func TestAndroidLintGradesEnforcing(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		run  string
+		want Verdict
+	}{
+		{"lint", "./gradlew lint", Enforcing},
+		{"lintDebug", "./gradlew lintDebug", Enforcing},
+		{"lintDebug continue-on-error", "./gradlew lintDebug\n        continue-on-error: true", Advisory},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+tt.run+`
+`)
+			assert.Equal(t, tt.want, verdicts["Linter"])
 		})
 	}
 }
@@ -848,6 +1064,56 @@ jobs:
 	}
 }
 
+func TestDockleCliAndActionExitCodes(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"dockle --input image.tar":                              Advisory,
+		"dockle --exit-code 1 myapp:latest":                     Enforcing,
+		"dockle --exit-code=0 myapp:latest":                     Advisory,
+		"docker run --rm goodwithtech/dockle -c 1 myapp:latest": Enforcing,
+		"docker run --rm goodwithtech/dockle -c 0 myapp:latest": Advisory,
+		"dockle --exit-code ${{ inputs.code }} myapp:latest":    Unknown,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["IaC Security"], run)
+	}
+	for input, expected := range map[string]Verdict{
+		"": Enforcing,
+		"\n        with:\n          exit-code: '0'": Advisory,
+		"\n        with:\n          exit-code: '1'": Enforcing,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - uses: goodwithtech/dockle-action@main`+input+`
+`)
+		assert.Equal(t, expected, verdicts["IaC Security"], input)
+	}
+}
+
+// Pulling the image is not a scan, so a pull step alone covers nothing.
+func TestDocklePullIsNotAScan(t *testing.T) {
+	for _, run := range []string{"docker pull goodwithtech/dockle", "docker image pull goodwithtech/dockle:v0.4.15", "podman pull goodwithtech/dockle:latest"} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - run: `+run+`
+`)
+		assert.NotContains(t, verdicts, "IaC Security", run)
+	}
+}
+
+// CIFuzz fails on a crash unless dry-run tells it only to report.
+
 // CIFuzz fails on a crash unless dry-run tells it only to report.
 func TestCIFuzzDryRunGradesAdvisory(t *testing.T) {
 	for with, expected := range map[string]Verdict{
@@ -863,6 +1129,47 @@ jobs:
 `)
 		assert.Equal(t, expected, verdicts["SAST"], with)
 	}
+}
+
+func TestMobsfscanGradesSAST(t *testing.T) {
+	runWorkflow := func(run string) string {
+		return `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - run: ` + run + `
+`
+	}
+	for run, expected := range map[string]Verdict{
+		"mobsfscan .": Enforcing,
+		"mobsfscan . --sarif -o out.sarif --no-fail":                Advisory,
+		"mobsfscan . --sarif -o out.sarif --no-fail --exit-warning": Advisory,
+	} {
+		t.Run(run, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", runWorkflow(run))
+			assert.Equal(t, expected, verdicts["SAST"], run)
+		})
+	}
+
+	// The advisory repair must tell the user to drop the weakening flag.
+	assessments := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml", runWorkflow("mobsfscan . --no-fail"))
+	assert.Contains(t, assessments["SAST"].Repair, "remove `--no-fail`", "repair")
+
+	// pip install only installs the tool, so it is not a SAST control.
+	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", runWorkflow("pip install mobsfscan"))
+	assert.NotContains(t, verdicts, "SAST", "pip install")
+
+	verdicts = gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - uses: MobSF/mobsfscan@main
+        with:
+          args: '. --json'
+`)
+	assert.Equal(t, Enforcing, verdicts["SAST"], "action")
 }
 
 func TestVultureGradesCorrectly(t *testing.T) {
@@ -1155,6 +1462,24 @@ jobs:
 	}
 }
 
+func TestDeptryGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"uvx deptry .":         Enforcing,
+		"uvx deptry . || true": Advisory,
+	} {
+		t.Run(run, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+run+`
+`)
+			assert.Equal(t, expected, verdicts["Linter"], run)
+		})
+	}
+}
+
 // cargo-udeps exits 1 on findings and errors on a stable toolchain.
 func TestCargoUdepsGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
@@ -1313,6 +1638,39 @@ jobs:
       - `+step+`
 `)
 			assert.Equal(t, expected, verdicts["Agent Skill Security"])
+		})
+	}
+}
+
+// HOL AI Plugin Scanner's action exits 0 on findings unless min_score or
+// fail_on_severity can fail the job. Each input has its own rule, and both
+// rules name one tool, so setting either input is enough.
+func TestHOLPluginScannerGradesByInputs(t *testing.T) {
+	for step, expected := range map[string]Verdict{
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1":                                                        Advisory,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: 80":                Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: \"0\"":             Advisory,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          fail_on_severity: high":       Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          fail_on_severity: none":       Advisory,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          fail_on_severity: medium":     Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          fail_on_severity: HIGH":       Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: ${{ inputs.min }}": Unknown,
+		// One input left off and the other set to fail.
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: \"0\"\n          fail_on_severity: high": Enforcing,
+		"uses: hashgraph-online/ai-plugin-scanner-action@v1\n        with:\n          min_score: 80\n          fail_on_severity: none":    Enforcing,
+	} {
+		t.Run(step, func(t *testing.T) {
+			assessment := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  scan:
+    steps:
+      - `+step+`
+`)["Agent Skill Security"]
+			assert.Equal(t, expected, assessment.Verdict)
+			require.Len(t, assessment.Tools, 1)
+			assert.Equal(t, "HOL AI Plugin Scanner", assessment.Tools[0].Name)
+			assert.Equal(t, expected, assessment.Tools[0].Verdict)
 		})
 	}
 }
@@ -1966,6 +2324,36 @@ jobs:
 			}
 			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
 			assert.Equal(t, tc.expected, verdicts["Workflow Security"])
+		})
+	}
+}
+
+// Cimon watches the runner at runtime; prevent defaults to false, which
+// only detects, and prevent: true blocks calls outside the allow list.
+func TestCimonPreventGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		input    string
+		expected Verdict
+		repair   string
+	}{
+		{name: "default prevent is false", expected: Advisory, repair: "set `prevent: true` on the step"},
+		{name: "prevent true is enforcing", input: "prevent: true", expected: Enforcing},
+		{name: "prevent false is advisory", input: "prevent: false", expected: Advisory, repair: "set `prevent: true` on the step"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  build:
+    steps:
+      - uses: cycodelabs/cimon-action@v0
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			assessment := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)["Workflow Security"]
+			assert.Equal(t, tc.expected, assessment.Verdict)
+			assert.Equal(t, tc.repair, assessment.Repair)
 		})
 	}
 }
@@ -2654,6 +3042,26 @@ jobs:
 	}
 }
 
+func TestCoverageCommentActionsGradeEnforcing(t *testing.T) {
+	for _, action := range []string{
+		"py-cov-action/python-coverage-comment-action",
+		"ewjoachim/python-coverage-comment-action",
+		"MishaKav/pytest-coverage-comment",
+		"davelosert/vitest-coverage-report-action",
+		"romeovs/lcov-reporter-action",
+		"zgosalvez/github-actions-report-lcov",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  coverage:
+    steps:
+      - uses: `+action+`@v1
+`)
+		assert.Equal(t, Enforcing, verdicts["Coverage"], action)
+	}
+}
+
 func TestSbtMillScalaCliGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"sbt +test":                     Enforcing,
@@ -2728,6 +3136,35 @@ jobs:
 	}
 }
 
+// nox and hatch test run Python tests and exit non-zero when a test
+// fails; nox counts a named session only when its name says tests, and
+// its --list forms and hatch test --show run nothing (#816).
+func TestNoxHatchTestGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"nox":                             Enforcing,
+		"uvx nox -s tests -p 3.12":        Enforcing,
+		"pipx run nox -s lint tests":      Enforcing,
+		"hatch test --cover":              Enforcing,
+		"hatch test -v -- -s":             Enforcing,
+		"nox -s tests || true":            Advisory,
+		"hatch test || true":              Advisory,
+		"nox -s lint":                     "",
+		"uvx nox -s docs":                 "",
+		"nox -s tests --list":             "",
+		"hatch test --show --python 3.12": "",
+		"hatch run test:cov":              "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
 func TestRakeRailsTestGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"bundle exec rake test":                      Enforcing,
@@ -2775,54 +3212,23 @@ jobs:
 	}
 }
 
-// PHP-CS-Fixer fails only in check mode: the check command or fix --dry-run.
-// Plain fix rewrites the files and exits 0, so it is not a linter step.
-func TestPhpCsFixerGradesCorrectly(t *testing.T) {
+// molecule test exits non-zero if any stage fails (#882); installing Molecule
+// runs nothing.
+func TestMoleculeTestGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
-		"vendor/bin/php-cs-fixer fix --dry-run --diff": Enforcing,
-		"vendor/bin/php-cs-fixer check --diff":         Enforcing,
-		"vendor/bin/php-cs-fixer check --diff || true": Advisory,
-		"vendor/bin/php-cs-fixer fix":                  "",
+		"molecule test":            Enforcing,
+		"molecule test -s default": Enforcing,
+		"molecule test || true":    Advisory,
+		"pip3 install ansible molecule molecule-plugins[docker] docker": "",
 	} {
 		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
 on: pull_request
 jobs:
-  format:
+  molecule:
     steps:
       - run: `+run+`
 `)
-		assert.Equal(t, expected, verdicts["Linter"], run)
-	}
-}
-
-// The PHP-CS-Fixer Docker actions read the command from args.
-func TestPhpCsFixerActionArgsInputGradesCorrectly(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		image    string
-		input    string
-		expected Verdict
-	}{
-		{name: "community image with dry-run is enforcing", image: "docker://oskarstark/php-cs-fixer-ga", input: "args: --diff --dry-run", expected: Enforcing},
-		{name: "community image without args is advisory", image: "docker://oskarstark/php-cs-fixer-ga", expected: Advisory},
-		{name: "community image rewriting is advisory", image: "docker://oskarstark/php-cs-fixer-ga", input: "args: --config=.php-cs-fixer.dist.php", expected: Advisory},
-		{name: "community image with expression is unknown", image: "docker://oskarstark/php-cs-fixer-ga", input: "args: ${{ env.CS_ARGS }}", expected: Unknown},
-		{name: "official image check is enforcing", image: "docker://ghcr.io/php-cs-fixer/php-cs-fixer:3-php8.3", input: "args: check", expected: Enforcing},
-		{name: "official image fix is advisory", image: "docker://ghcr.io/php-cs-fixer/php-cs-fixer:3-php8.3", input: "args: fix", expected: Advisory},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			workflow := `on: pull_request
-jobs:
-  format:
-    steps:
-      - uses: ` + tc.image + `
-`
-			if tc.input != "" {
-				workflow += "        with:\n          " + tc.input + "\n"
-			}
-			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
-			assert.Equal(t, tc.expected, verdicts["Linter"])
-		})
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
 	}
 }
 
@@ -2971,6 +3377,33 @@ jobs:
 	}
 }
 
+func TestPackerGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"packer validate .":                          Enforcing,
+		"packer validate -syntax-only image.pkr.hcl": Enforcing,
+		"packer fmt -check -recursive .":             Enforcing,
+		"packer fmt --check image.pkr.hcl":           Enforcing,
+		"packer validate . || true":                  Advisory,
+		"packer fmt -check . || true":                Advisory,
+		"packer init .":                              "",
+		"packer build image.pkr.hcl":                 "",
+		"packer fmt -diff -recursive .":              "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  packer:
+    steps:
+      - run: `+run+`
+`)
+		if expected == "" {
+			assert.NotContains(t, verdicts, "Linter", run)
+			continue
+		}
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 func TestScalafmtGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"sbt scalafmtCheckAll":                   Enforcing,
@@ -2991,6 +3424,38 @@ jobs:
       - run: `+run+`
 `)
 		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+// ormolu, fourmolu, elm-format, gleam format, ocamlformat and dune's @fmt
+// alias fail only in their check forms; the rewriting forms say nothing.
+func TestFunctionalFormattersGradeCorrectly(t *testing.T) {
+	for step, expected := range map[string]Verdict{
+		"run: ormolu --mode check src/Main.hs":   Enforcing,
+		"run: fourmolu -m check src":             Enforcing,
+		"run: npx elm-format --validate src":     Enforcing,
+		"run: gleam format --check src test":     Enforcing,
+		"run: ocamlformat --check bin/main.ml":   Enforcing,
+		"run: opam exec -- dune build @fmt":      Enforcing,
+		"run: dune fmt":                          Enforcing,
+		"uses: ocaml/setup-ocaml/lint-fmt@v3":    Enforcing,
+		"uses: haskell-actions/run-fourmolu@v11": Enforcing,
+		"run: dune build @fmt || true":           Advisory,
+		"run: fourmolu -i src":                   "",
+		"run: ormolu --mode inplace src/Main.hs": "",
+		"run: elm-format --yes src":              "",
+		"run: gleam format src":                  "",
+		"run: ocamlformat -i bin/main.ml":        "",
+		"run: dune build @install":               "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - `+step+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], step)
 	}
 }
 
@@ -3400,6 +3865,23 @@ jobs:
 	}
 }
 
+// Kover's Gradle tasks measure coverage; on a pull_request workflow they enforce.
+func TestKoverGradesEnforcing(t *testing.T) {
+	for _, run := range []string{
+		"./gradlew koverXmlReport",
+		`bash -c "./gradlew :app:koverXmlReportDebug"`,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  coverage:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, Enforcing, verdicts["Coverage"], run)
+	}
+}
+
 func TestGcovrGradesByTriggers(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"gcovr --root . --xml-pretty -o coverage.xml":         Enforcing,
@@ -3416,6 +3898,34 @@ jobs:
 `)
 		assert.Equal(t, expected, verdicts["Coverage"], run)
 	}
+}
+
+// Behat and Codeception exit 1 on a failing test, except Codeception with
+// --no-exit, which always exits 0.
+func TestBehatAndCodeceptionGradeByExitCode(t *testing.T) {
+	runWorkflow := func(run string) string {
+		return `
+on: pull_request
+jobs:
+  ci:
+    steps:
+      - run: ` + run + `
+`
+	}
+	for run, expected := range map[string]Verdict{
+		"vendor/bin/behat --strict":                    Enforcing,
+		"vendor/bin/codecept run":                      Enforcing,
+		"vendor/bin/codecept run acceptance --no-exit": Advisory,
+		"vendor/bin/behat || true":                     Advisory,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", runWorkflow(run))
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+
+	assessments := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml",
+		runWorkflow("vendor/bin/codecept run acceptance --no-exit"))
+	assert.Contains(t, assessments["Unit Tests"].Repair,
+		"remove `--no-exit` from the Codeception command", "repair")
 }
 
 func TestGcovrActionGradesEnforcing(t *testing.T) {
@@ -3503,6 +4013,48 @@ jobs:
 			}
 			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
 			assert.Equal(t, tc.expected, verdicts["Linter"])
+		})
+	}
+}
+
+func TestCargoMiriUnitTests(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		run      string
+		expected Verdict
+		present  bool
+	}{
+		{
+			name:     "cargo miri test is enforcing",
+			run:      "cargo miri test -p bevy_ecs",
+			expected: Enforcing,
+			present:  true,
+		},
+		{
+			name:     "cargo miri nextest run is enforcing",
+			run:      "cargo miri nextest run",
+			expected: Enforcing,
+			present:  true,
+		},
+		{
+			name:    "cargo miri setup alone adds no verdict",
+			run:     "cargo miri setup",
+			present: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  miri:
+    steps:
+      - run: ` + tc.run + `
+`
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			verdict, ok := verdicts["Unit Tests"]
+			assert.Equal(t, tc.present, ok)
+			if tc.present {
+				assert.Equal(t, tc.expected, verdict)
+			}
 		})
 	}
 }
@@ -3919,5 +4471,50 @@ jobs:
 			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
 			assert.Equal(t, tc.expected, verdicts["Linter"])
 		})
+	}
+}
+
+func TestReportGeneratorCoverageGradesEnforcing(t *testing.T) {
+	for _, tc := range []struct {
+		step     string
+		expected Verdict
+	}{
+		{"run: reportgenerator -reports:coverage.cobertura.xml -targetdir:coveragereport", Enforcing},
+		{"uses: danielpalme/ReportGenerator-GitHub-Action@v5", Enforcing},
+		{"uses: irongut/CodeCoverageSummary@v1.3.0", Enforcing},
+		{"run: dotnet tool install -g dotnet-reportgenerator-globaltool", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    steps:
+      - `+tc.step+`
+`)
+		if tc.expected == "" {
+			assert.NotContains(t, verdicts, "Coverage", tc.step)
+			continue
+		}
+		assert.Equal(t, tc.expected, verdicts["Coverage"], tc.step)
+	}
+}
+
+// PHP-CS-Fixer fails only in check mode: the check command or fix --dry-run.
+// Plain fix rewrites the files and exits 0, so it is not a linter step.
+func TestPhpCsFixerGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"vendor/bin/php-cs-fixer fix --dry-run --diff": Enforcing,
+		"vendor/bin/php-cs-fixer check --diff":         Enforcing,
+		"vendor/bin/php-cs-fixer check --diff || true": Advisory,
+		"vendor/bin/php-cs-fixer fix":                  "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
 	}
 }

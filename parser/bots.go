@@ -1,12 +1,14 @@
 package parser
 
 import (
+	"cmp"
 	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/MustacheCase/zanadir/internal/repofs"
+	"github.com/MustacheCase/zanadir/language"
 	"github.com/MustacheCase/zanadir/models"
 	"github.com/MustacheCase/zanadir/utils"
 )
@@ -65,9 +67,11 @@ func (b *DependencyBotParser) Parse(root string) ([]*models.Artifact, error) {
 	for _, bot := range botConfigs {
 		rel := utils.FirstFile(root, bot.paths...)
 		location := ""
+		var updated []string
 		if rel != "" {
 			location = filepath.Join(root, rel)
-			if onlyTooling(bot.tool, root, location) {
+			updated = updates(bot.tool, root, location)
+			if onlyToolingEcosystems(updated) {
 				continue
 			}
 		} else {
@@ -79,12 +83,16 @@ func (b *DependencyBotParser) Parse(root string) ([]*models.Artifact, error) {
 				continue
 			}
 		}
+		job := &models.Job{Name: bot.tool, Package: bot.tool}
+		if bot.tool == "dependabot" {
+			job.Ecosystems = botLanguages(updated)
+		}
 		artifacts = append(artifacts, &models.Artifact{
 			Name:            bot.tool,
 			Location:        location,
 			OutsidePipeline: true,
 			// The tool name is the whole package so the rule can anchor on it.
-			Jobs: []*models.Job{{Name: bot.tool, Package: bot.tool}},
+			Jobs: []*models.Job{job},
 		})
 	}
 
@@ -95,10 +103,36 @@ func (b *DependencyBotParser) Parse(root string) ([]*models.Artifact, error) {
 // code's dependencies, which is what the bots are counted for.
 var toolingEcosystems = []string{"github-actions", "devcontainers"}
 
-// onlyTooling reports whether a bot's configuration updates nothing but
-// tooling: Dependabot's package-ecosystem entries, or Renovate's
-// enabledManagers in a plain-JSON file.
-func onlyTooling(tool, root, path string) bool {
+// dependabotLanguages maps package-ecosystem names to the languages zanadir
+// detects from manifests. Dependabot's pip covers pipenv and poetry, and npm
+// covers yarn and pnpm.
+var dependabotLanguages = map[string]string{
+	"bundler": language.Ruby, "cargo": language.Rust, "composer": language.PHP,
+	"gomod": language.Go, "gradle": language.Java, "maven": language.Java,
+	"npm": language.JavaScript, "bun": language.JavaScript,
+	"nuget": language.CSharp, "dotnet-sdk": language.CSharp,
+	"pip": language.Python, "uv": language.Python,
+}
+
+// botLanguages names the languages that ecosystems update. An ecosystem with no
+// language, such as docker, is kept by name so the list still says what the
+// bot is limited to; an empty list means the configuration could not say.
+func botLanguages(ecosystems []string) []string {
+	if len(ecosystems) == 0 {
+		return nil
+	}
+	languages := make([]string, 0, len(ecosystems))
+	for _, ecosystem := range ecosystems {
+		languages = append(languages, cmp.Or(dependabotLanguages[ecosystem], ecosystem))
+	}
+	slices.Sort(languages)
+	return slices.Compact(languages)
+}
+
+// updates lists what a bot's configuration updates: Dependabot's
+// package-ecosystem entries, or Renovate's enabledManagers in a plain-JSON
+// file. It is nil when the configuration cannot be read or does not say.
+func updates(tool, root, path string) []string {
 	var updated []string
 	switch tool {
 	case "dependabot":
@@ -108,7 +142,7 @@ func onlyTooling(tool, root, path string) bool {
 			} `yaml:"updates"`
 		}
 		if readYAML(root, path, &config) != nil {
-			return false
+			return nil
 		}
 		for _, update := range config.Updates {
 			updated = append(updated, update.Ecosystem)
@@ -119,11 +153,11 @@ func onlyTooling(tool, root, path string) bool {
 		}
 		data, err := repofs.ReadFile(root, path)
 		if err != nil || json.Unmarshal(data, &config) != nil {
-			return false
+			return nil
 		}
 		updated = config.EnabledManagers
 	}
-	return onlyToolingEcosystems(updated)
+	return updated
 }
 
 func onlyToolingEcosystems(updated []string) bool {

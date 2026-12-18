@@ -62,6 +62,7 @@ rules:
     # issues" is not a Go linter. The revive CLI is always lower case.
     regex: "(?:^|[\\s/])revive(?:[\\s:@/]|$)"
     exitsZeroUnless:
+      failWith: "-set_exit_status"
       runMatches: "(?:^|\\s)--?set_exit_status\\b"
       unknownWhen: "(?:^|\\s)--?config(?:[= ]|$)"
 
@@ -75,6 +76,7 @@ rules:
     regex: "(?:^|[\\s/])buildifier(?:[\\s@]|$)"
     unless: "(?i)^\\s*(?:pre-commit|prek|bazel(?:isk)?)\\b"
     exitsZeroUnless:
+      failWith: "--mode=check"
       runMatches: "(?:^|\\s)(?:--?mode[= ]+(?:check|diff)|--?lint[= ]+warn|-d)(?:\\s|$)"
       unknownWhen: "(?:^|\\s)--?config(?:[= ]|$)|\\bBUILDIFIER_CONFIG="
       configFiles: [".buildifier.json"]
@@ -148,6 +150,13 @@ rules:
     categories: ["Linter"]
     regex: "(?:^|[\\s/])cargo\\s+(?:\\+\\S+\\s+)?machete(?:\\s|$)|(?:^|[\\s/])cargo-machete(?:[\\s:@]|$)"
 
+  # deptry exits 1 on missing, unused or transitive Python dependencies.
+  - id: "deptry-rule"
+    name: "deptry"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])deptry(?:\\s|$)"
+
   # cargo-udeps reports dependencies the build never uses. It exits 1 on
   # findings, and on a stable toolchain it stops with an error, so it fails
   # the step as it is. Match the cargo sub-command (with an optional
@@ -215,6 +224,7 @@ rules:
     regex: "(?i)(?:^|[\\s/])cppcheck(?:\\.exe)?(?:\\s|$)"
     unless: "(?i)(?:^|\\s)--(?:doc|errorlist|filesdir)(?:\\s|$)"
     exitsZeroUnless:
+      failWith: "--error-exitcode=1"
       runMatches: "--error-exitcode=[\"']?-?0*[1-9]"
       unknownWhen: "--error-exitcode=[\"']?\\$"
 
@@ -235,6 +245,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)^reviewdog/action-cpplint$"
     exitsZeroUnless:
+      failWith: "-fail-level=error"
       input: "reviewdog_flags"
       runMatches: "(?i)^--?fail-on-error(?:=(?:true|t|1))?$|^--?fail-level=(?:any|info|warning|error)$"
 
@@ -335,6 +346,24 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\bspotbugs:(?:check|verify)\\b|\\bspotbugs(?:main|test)\\b"
 
+  # Only the PMD commands that fail on findings count: the pmd check CLI
+  # command, the Maven check and cpd-check goals (cpd-check fails the build on
+  # duplicated code), and the Gradle pmdMain / pmdTest tasks. The pmd and cpd
+  # Maven goals only write a report, so "mvn pmd:pmd" does not match.
+  # --no-fail-on-violation (PMD 7 CLI) and -Dpmd.failOnViolation=false or
+  # -Dcpd.failOnViolation=false (Maven) keep the run but make it exit
+  # successfully on findings, so they grade advisory. The
+  # pmd/pmd-github-action is left out: it does not fail the build by default
+  # and only exposes a violations output for a later step to check.
+  - id: "pmd-rule"
+    name: "PMD"
+    applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)\\bpmd\\s+check\\b|\\bpmd:(?:check|cpd-check)\\b|\\bpmd(?:main|test)\\b"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)(?:--no-fail-on-violation|-D(?:pmd|cpd)\\.failOnViolation=(?i:false))(?:\\s|$)"
+        verdict: "advisory"
+
   - id: "swiftlint-rule"
     name: "SwiftLint"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
@@ -355,6 +384,7 @@ rules:
     categories: ["Linter"]
     regex: "(?:^|[\\s/])periphery\\s+scan(?:\\s|$)"
     exitsZeroUnless:
+      failWith: "--strict"
       runMatches: "(?:^|\\s)--strict(?:\\s|$)"
       unknownWhen: "(?:^|\\s)--config(?:[= ]|$)"
       configFiles: [".periphery.yml", ".periphery.yaml"]
@@ -380,6 +410,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)(?:^|[\\s/#])deadnix(?:\\s|$)|^astro/deadnix-action$"
     exitsZeroUnless:
+      failWith: "--fail"
       input: "flags"
       runMatches: "(?:^|\\s)(?:--fail|-[A-Za-z_]*f[A-Za-z_]*)(?:\\s|$)"
 
@@ -393,6 +424,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\bswift(?:-|\\s+)format\\s+lint(?:\\s|$)"
     exitsZeroUnless:
+      failWith: "--strict"
       runMatches: "(?:^|\\s)(?:--strict|-s)(?:\\s|$)"
 
   # SwiftFormat is Nick Lockwood's, one word, and works the other way round:
@@ -741,6 +773,39 @@ rules:
       - runMatches: "(?:^|\\s)(?:--fix(?:-type)?|--allow-remove-files|-f)(?:[\\s=]|$)"
         verdict: "partial"
 
+  # Vale is a prose linter. It exits 1 on an error-level alert, so the command
+  # gates by default. "vale" is a short word, so match it only as the program
+  # run: at the start of a command or by path, followed by a space, ":" (a
+  # Docker tag) or the end. The jdkato/vale image needs its own alternative
+  # because there the name is not at the start. --no-exit makes it exit 0.
+  # vale sync and the ls-* sub-commands check nothing, so they are excepted.
+  - id: "vale-rule"
+    name: "Vale"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?im)^(?:\\S*/)?vale(?:[\\s:]|$)|\\bjdkato/vale\\b"
+    unless: "(?im)(?:^(?:\\S*/)?vale|\\bjdkato/vale(?::\\S+)?)(?:\\s+\\S+)*\\s+(?:sync|ls-config|ls-dirs|ls-metrics|ls-vars|-v)(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--no-exit(?:=true)?(?:\\s|$)"
+        verdict: "advisory"
+
+  # vale-cli/vale-action (errata-ai/vale-action is its old name, and grafana's
+  # writers-toolkit wraps it) pipes Vale's output to reviewdog and ignores its
+  # exit code, so it fails the step only with fail_on_error: true. fail_level:
+  # none never fails even then.
+  - id: "vale-action-rule"
+    name: "Vale"
+    applyOn: ["Job.Package"]
+    categories: ["Linter"]
+    regex: "(?i)^(?:vale-cli/vale-action|errata-ai/vale-action|grafana/writers-toolkit/vale-action)$"
+    exitsZeroUnless:
+      input: "fail_on_error"
+      runMatches: "(?i)^true$"
+    weakenedWhen:
+      - input: "fail_level"
+        equals: "none"
+        verdict: "advisory"
+
   - id: "phpcs-rule"
     name: "PHP_CodeSniffer"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
@@ -750,10 +815,14 @@ rules:
   # Formatters in check mode fail when a file is not formatted; without the
   # flag they rewrite files and pass. gofmt is left out: it exits 0 whatever
   # it finds, so it only gates inside a test -z wrapper.
+  # ormolu/fourmolu --mode check, elm-format --validate, gleam format --check
+  # and ocamlformat --check change nothing and fail on an unformatted file.
+  # dune's @fmt alias (dune build @fmt, dune fmt) fails whenever it finds a
+  # difference, even with --auto-promote, which writes the fix back.
   - id: "formatter-check-rule"
     applyOn: ["Job.Package", "Job.Run"]
     categories: ["Linter"]
-    regex: "(?i)\\b(?P<name>cargo\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>rustfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>prettier)(?:@\\S+)?\\s(?:[^\\n]*\\s)?(?:--check|-c|--list-different|-l)(?:\\s|$)|\\b(?P<name>black)\\s(?:[^\\n]*\\s)?--check(?:\\s|$)|\\b(?P<name>isort)\\s(?:[^\\n]*\\s)?(?:--check-only|--check|-c)(?:\\s|$)|\\b(?P<name>dotnet\\s+format)\\b[^\\n]*\\s--verify-no-changes\\b|\\b(?P<name>dart\\s+format)\\b[^\\n]*\\s--set-exit-if-changed\\b|\\b(?P<name>(?:terraform|tofu)\\s+fmt)\\b[^\\n]*\\s-check\\b|\\b(?P<name>shfmt)\\s(?:[^\\n]*\\s)?(?:-d|--diff)(?:\\s|$)|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*(?:--dry-run|-n)\\s[^\\n]*--Werror\\b|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*--Werror\\s[^\\n]*(?:--dry-run|-n)(?:\\s|$)|\\b(?P<name>spotless)(?::check|Check)\\b|\\b(?P<name>dprint)\\s+check\\b|\\b(?P<name>oxfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>mix\\s+format)\\b[^\\n]*\\s--check-formatted\\b|\\b(?P<name>deno\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>zig\\s+fmt)\\b[^\\n]*\\s--check\\b|^(?P<name>dprint)/check$|^DoozyX/(?P<name>clang-format)-lint-action$|(?:(?:^|[\\s/])(?P<name>nixfmt)|#(?P<name>nixfmt)(?:-rfc-style)?\\s+--)\\s(?:[^\\n]*\\s)?(?:--check|-c)(?:\\s|$)|(?:(?:^|[\\s/])(?P<name>alejandra)|#(?P<name>alejandra)\\s+--)\\s(?:[^\\n]*\\s)?(?:--check|-c)(?:\\s|$)|(?:(?:^|[\\s/])(?P<name>treefmt)|#(?P<name>treefmt|nixfmt-tree)\\s+--)\\s(?:[^\\n]*\\s)?(?:--ci|--fail-on-change)(?:=true)?(?:\\s|$)"
+    regex: "(?i)\\b(?P<name>cargo\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>rustfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>prettier)(?:@\\S+)?\\s(?:[^\\n]*\\s)?(?:--check|-c|--list-different|-l)(?:\\s|$)|\\b(?P<name>black)\\s(?:[^\\n]*\\s)?--check(?:\\s|$)|\\b(?P<name>isort)\\s(?:[^\\n]*\\s)?(?:--check-only|--check|-c)(?:\\s|$)|\\b(?P<name>dotnet\\s+format)\\b[^\\n]*\\s--verify-no-changes\\b|\\b(?P<name>dart\\s+format)\\b[^\\n]*\\s--set-exit-if-changed\\b|\\b(?P<name>(?:terraform|tofu|packer)\\s+fmt)\\b[^\\n]*\\s--?check\\b|\\b(?P<name>shfmt)\\s(?:[^\\n]*\\s)?(?:-d|--diff)(?:\\s|$)|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*(?:--dry-run|-n)\\s[^\\n]*--Werror\\b|\\b(?P<name>clang-format)(?:-\\d+)?\\s[^\\n]*--Werror\\s[^\\n]*(?:--dry-run|-n)(?:\\s|$)|\\b(?P<name>spotless)(?::check|Check)\\b|\\b(?P<name>dprint)\\s+check\\b|\\b(?P<name>oxfmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>mix\\s+format)\\b[^\\n]*\\s--check-formatted\\b|\\b(?P<name>deno\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>zig\\s+fmt)\\b[^\\n]*\\s--check\\b|\\b(?P<name>ormolu|fourmolu)\\s(?:[^\\n]*\\s)?(?:--mode[=\\s]\\s*|-m\\s*)check(?:\\s|$)|\\b(?P<name>elm-format)\\s(?:[^\\n]*\\s)?--validate(?:\\s|$)|\\b(?P<name>gleam\\s+format)\\s(?:[^\\n]*\\s)?--check(?:\\s|$)|\\b(?P<name>ocamlformat)\\s(?:[^\\n]*\\s)?--check(?:\\s|$)|\\b(?P<name>dune)\\s+(?:build\\s(?:[^\\n]*\\s)?@@?(?:\\S*/)?fmt|fmt)(?:\\s|$)|^haskell-actions/run-(?P<name>fourmolu)$|^ocaml/setup-ocaml/lint-fmt$|^(?P<name>dprint)/check$|^DoozyX/(?P<name>clang-format)-lint-action$|(?:(?:^|[\\s/])(?P<name>nixfmt)|#(?P<name>nixfmt)(?:-rfc-style)?\\s+--)\\s(?:[^\\n]*\\s)?(?:--check|-c)(?:\\s|$)|(?:(?:^|[\\s/])(?P<name>alejandra)|#(?P<name>alejandra)\\s+--)\\s(?:[^\\n]*\\s)?(?:--check|-c)(?:\\s|$)|(?:(?:^|[\\s/])(?P<name>treefmt)|#(?P<name>treefmt|nixfmt-tree)\\s+--)\\s(?:[^\\n]*\\s)?(?:--ci|--fail-on-change)(?:=true)?(?:\\s|$)"
 
   # PHP-CS-Fixer exits 8 when fix --dry-run or check finds a file needing
   # formatting. Plain fix rewrites files and exits 0.
@@ -785,6 +854,7 @@ rules:
     categories: ["Linter"]
     regex: "(?im)^(?:(?:npx|bunx|pnpx|pnpm\\s+(?:exec|dlx)|yarn(?:\\s+dlx)?|npm\\s+exec|xargs)(?:\\s+-\\S*)*\\s+)?(?:(?:\\S*/)?stylua|@johnnymorganz/stylua-bin)(?:@\\S+)?(?:\\s|$)|(?i)^JohnnyMorganz/stylua-action(?:@\\S*)?$"
     exitsZeroUnless:
+      failWith: "--check"
       input: "args"
       runMatches: "(?:^|\\s)(?:--check|-c)(?:\\s|$)"
       # StyLua's own hooks run it without --check, and pre-commit fails a
@@ -801,6 +871,7 @@ rules:
     # checkout has none, so every hook is skipped. pre-commit takes any unique
     # prefix of a long option (--all) and short flags together (-av).
     exitsZeroUnless:
+      failWith: "--all-files"
       runMatches: "(?:^|\\s)(?:--a(?:l(?:l(?:-(?:f(?:i(?:l(?:es?)?)?)?)?)?)?)?|--fi(?:l(?:es?)?)?|--fr(?:o(?:m(?:-(?:r(?:ef?)?)?)?)?)?|--so(?:u(?:r(?:ce?)?)?)?|--t(?:o(?:-(?:r(?:ef?)?)?)?)?|--o(?:r(?:i(?:g(?:in?)?)?)?)?|--glob|--directory|--last-commit|-[vq]*[asod]\\S*)(?:[=\\s\\\"';&|)]|$)"
       unknownWhen: "\\$"
 
@@ -813,6 +884,20 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Linter"]
     regex: "(?i)(?:^|[\\s/])(?:tsc|vue-tsc|tsgo)[^\\S\\n](?:[^\\n]*[^\\S\\n])?--noemit\\b"
+
+  # svelte-check and astro check type-check what tsc cannot read (.svelte,
+  # .astro) and exit 1 on errors.
+  - id: "svelte-check-rule"
+    name: "svelte-check"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])svelte-check(?:\\s|$)"
+
+  - id: "astro-check-rule"
+    name: "astro check"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])astro\\s+check(?:\\s|$)"
 
   # typos (crate-ci) exits 2 on a spelling error. "typos" is an ordinary word,
   # so the regex keeps it only where it is run: at the start of a command or
@@ -846,6 +931,7 @@ rules:
     categories: ["Linter"]
     regex: "(?im)^(?:(?:if|elif|while|until|then|do|else)\\s+|!\\s+)*terraform-docs(?:\\s|$)|\\bterraform-docs/terraform-docs(?:[:@\\s]|$)"
     exitsZeroUnless:
+      failWith: "--output-check"
       runMatches: "(?i)(?:^|\\s)--output-check(?:=true)?(?:\\s|$)"
 
   - id: "terraform-docs-action-rule"
@@ -854,6 +940,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)^terraform-docs/gh-actions$"
     exitsZeroUnless:
+      failWith: "true"
       input: "fail-on-diff"
       runMatches: "(?i)^true$"
     weakenedWhen:
@@ -917,6 +1004,16 @@ rules:
     categories: ["Linter"]
     regex: "(?i)(?:^|[\\s/])(?P<name>(?:terraform|tofu)\\s+validate)(?:\\s|$)|(?:^|[\\s/])(?P<name>terraform|tofu)(?:\\s+-\\S+)+\\s+validate(?:\\s|$)|^dflook/(?P<name>(?:terraform|tofu)-validate)$"
 
+  # packer validate checks a Packer template and exits 1 when it is invalid.
+  # -syntax-only stops after parsing but still exits 1 on a syntax error, and
+  # no flag turns a failure into a pass. Global options such as
+  # -machine-readable can sit between the program and validate.
+  - id: "packer-validate-rule"
+    name: "packer validate"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])packer(?:\\s+-\\S+)*\\s+validate(?:\\s|$)"
+
   # oasdiff compares two OpenAPI specs and reports breaking changes.
   # oasdiff breaking exits 0 unless --fail-on or -o is given.
   - id: "oasdiff-rule"
@@ -925,6 +1022,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)(?:^|[\\s/-])oasdiff(?:[:@][\\w.-]+)?(?:\\s+(?:-[\\w-]+(?:[= ]\\S+)?))*\\s+breaking(?:-files)?(?:\\s|$)"
     exitsZeroUnless:
+      failWith: "--fail-on ERR"
       runMatches: "(?i)(?:^|\\s)(?:--fail-on|-o)[= ]+\\w+(?:\\s|$)"
       unknownWhen: "(?:^|\\s)--config(?:[= ]|$)|\\bOASDIFF_CONFIG="
       configFiles: [".oasdiff.yaml", ".oasdiff.yml", ".oasdiff.json", ".oasdiff.toml", ".oasdiff.hcl", "oasdiff.yaml", "oasdiff.yml", "oasdiff.json", "oasdiff.toml", "oasdiff.hcl"]
@@ -937,6 +1035,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)^oasdiff/oasdiff-action/breaking(?:@|$)"
     exitsZeroUnless:
+      failWith: "ERR"
       input: "fail-on"
       runMatches: "(?i)^(?:ERR|WARN)$"
       configFiles: [".oasdiff.yaml", ".oasdiff.yml", ".oasdiff.json", ".oasdiff.toml", ".oasdiff.hcl", "oasdiff.yaml", "oasdiff.yml", "oasdiff.json", "oasdiff.toml", "oasdiff.hcl"]
@@ -1030,6 +1129,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)^jrouly/scalafmt-native-action$"
     exitsZeroUnless:
+      failWith: "--test"
       input: "arguments"
       runMatches: "^$|(?:^|\\s)--(?:test|check|list|reportError)(?:\\s|$)"
 
@@ -1061,6 +1161,7 @@ rules:
     categories: ["Linter"]
     regex: "(?i)\\binvoke-scriptanalyzer\\b"
     exitsZeroUnless:
+      failWith: "-EnableExit"
       runMatches: "(?i)(?:^|\\s)-EnableExit(?::\\$true)?(?:[\\s\"']|$)"
       unknownWhen: "(?i)\\$\\w+\\s*\\+?=|\\(\\s*invoke-scriptanalyzer\\b"
 
@@ -1073,5 +1174,21 @@ rules:
     categories: ["Linter"]
     regex: "(?i)^microsoft/psscriptanalyzer-action$"
     exitsZeroUnless:
+      failWith: "true"
       input: "enableExit"
       runMatches: ".+"
+
+  # Android Lint is the linter built into the Android Gradle plugin. The
+  # tasks that run it and fail the build on findings are lint, lint<Variant>
+  # (including a product flavor, such as lintStandardDebug) and
+  # lintVital<Variant>, given to Gradle (gradle, ./gradlew, gradlew.bat),
+  # optionally with a nested or root project path (:feature:login:lintDebug,
+  # :lint). lintFix, updateLintBaseline and the lintAnalyze*/lintReport*
+  # tasks only fix, rewrite the baseline or run one half of lint, so the
+  # unless leaves them out of the general lint<Variant> pattern.
+  - id: "android-lint-rule"
+    name: "Android Lint"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:gradle|\\./gradlew|gradlew\\.bat).*?(?:^|\\s)(?::[\\w.-]+)*:?lint(?:[A-Z]\\w*)?(?:\\s|$)"
+    unless: "(?:^|[\\s:])(?:lintFix|updateLintBaseline|lintAnalyze|lintReport)\\w*(?:\\s|$)"

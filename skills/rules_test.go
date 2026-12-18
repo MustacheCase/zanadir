@@ -171,3 +171,16 @@ func TestTemplatedCollectionsAreNotOverlaps(t *testing.T) {
 func TestARootSkillWithoutScripts(t *testing.T) {
 	assert.Empty(t, checkOne(t, map[string]string{"SKILL.md": skill("anything", use, "")}))
 }
+
+// A finding repeats a skill's name and links, so it repeats a bounded amount.
+func TestFindingsBoundWhatTheyRepeat(t *testing.T) {
+	findings := checkOne(t, map[string]string{"skills/review/SKILL.md": skill(strings.Repeat("A", 5000), use, "") + "[x](" + strings.Repeat("b", 5000) + ".md)\n"})
+	require.Len(t, findings, 2)
+	for _, f := range findings {
+		assert.Less(t, len(f.Message), 400, f.Rule)
+		assert.Contains(t, f.Message, "…", f.Rule)
+	}
+	mismatch := checkOne(t, map[string]string{"skills/" + strings.Repeat("d", 200) + "/SKILL.md": skill("review", use, "")})
+	require.Len(t, mismatch, 1)
+	assert.Contains(t, mismatch[0].Message, strings.Repeat("d", 63)+"…")
+}

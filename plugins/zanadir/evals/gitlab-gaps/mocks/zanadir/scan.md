@@ -268,7 +268,7 @@
       "verdict": "unknown",
       "tools": [
         {
-          "name": "a job named test",
+          "name": "a workflow or job named test",
           "verdict": "unknown",
           "locations": [
             ".gitlab-ci.yml"

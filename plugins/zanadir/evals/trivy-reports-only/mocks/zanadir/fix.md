@@ -59,6 +59,9 @@ Workflow Security and Hardening is not covered. Add to .github/workflows/securit
 
   https://github.com/zizmorcore/zizmor
 
+Covered, but cannot fully fail the build:
+  SCA (advisory, .github/workflows/ci.yml): add `--exit-code 1` to the Trivy command.
+
 Not covered, with no snippet that fits:
   End-of-Life Package Checkers: Trivy checks a container image, and there is no Dockerfile at the repository root to build one. If it does not apply here, exclude it with -e "End Of Life".
   Performance and Reliability Testing Tools: k6 needs a load test script, load-test.js, for a service started in CI. If it does not apply here, exclude it with -e "Performance Testing".

@@ -202,7 +202,8 @@
     {
       "category": "SCA",
       "verdict": "advisory",
-      "location": ".github/workflows/ci.yml"
+      "location": ".github/workflows/ci.yml",
+      "repair": "add `--exit-code 1` to the Trivy command"
     }
   ],
   "notApplicable": [
@@ -254,7 +255,7 @@
       "verdict": "enforcing",
       "tools": [
         {
-          "name": "a job named test",
+          "name": "a workflow or job named test",
           "verdict": "enforcing",
           "locations": [
             ".github/workflows/ci.yml"

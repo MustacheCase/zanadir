@@ -3,6 +3,7 @@ package lockfile
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -58,4 +59,20 @@ func TestUnauditableNPMReadsLockfileV1(t *testing.T) {
 func TestUnauditableNPMWithoutAReadableLockfile(t *testing.T) {
 	assert.Empty(t, UnauditableNPM(t.TempDir()))
 	assert.Empty(t, UnauditableNPM(writeNPMLock(t, "not json")))
+}
+
+// A name npm would not publish is not repeated: it could carry terminal
+// escapes, a newline and a workflow command, or megabytes of text.
+func TestUnauditableNPMDoesNotRepeatInvalidNames(t *testing.T) {
+	long := strings.Repeat("a", 215)
+	dir := writeNPMLock(t, `{"lockfileVersion": 3, "packages": {
+    "node_modules/x\u001b[2J": {"resolved": "github:a/b"},
+    "node_modules/y\n::error::forged": {"resolved": "github:a/b"},
+    "node_modules/`+long+`": {"resolved": "github:a/b"},
+    "node_modules/@Scope/Old.Name_1": {"resolved": "github:a/b"}
+  }}`)
+	assert.Equal(t, []string{InvalidName, "@Scope/Old.Name_1"}, UnauditableNPM(dir))
+
+	dir = writeNPMLock(t, `{"lockfileVersion": 1, "dependencies": {"[x](https://e.example)": {"version": "github:a/b"}}}`)
+	assert.Equal(t, []string{InvalidName}, UnauditableNPM(dir))
 }

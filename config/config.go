@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -63,6 +64,10 @@ type Config struct {
 	// Out receives the report instead of OutputFile or stdout, for callers
 	// that are not the command line.
 	Out io.Writer
+	// Compare is a ref of the repository on GitHub to report regressions
+	// against; CompareDir a checkout of it, set to the fetched copy for a ref.
+	Compare    string
+	CompareDir string
 }
 
 // normalizeCategories canonicalises category names and rejects unknown ones.
@@ -174,7 +179,38 @@ func CreateConfig(cmd *cobra.Command) (*Config, error) {
 	if !slices.Contains(OutputFormats, cfg.Output) {
 		return nil, fmt.Errorf("unsupported output format: %s (expected one of %s)", cfg.Output, strings.Join(OutputFormats, ", "))
 	}
-	return cfg, nil
+	cfg.Compare, _ = flags.GetString("compare")
+	cfg.CompareDir, _ = flags.GetString("compare-dir")
+	return cfg, compareConflicts(cfg)
+}
+
+// compareConflicts rejects what has no meaning beside a comparison, which
+// reports only regressions and fails on them alone.
+func compareConflicts(cfg *Config) error {
+	if cfg.Compare == "" && cfg.CompareDir == "" {
+		return nil
+	}
+	if cfg.Compare != "" && cfg.CompareDir != "" {
+		return errors.New("--compare and --compare-dir name two bases; give one")
+	}
+	for _, conflict := range []struct {
+		flag string
+		set  bool
+	}{
+		{"--enforce", cfg.Enforce}, {"--fail-on", len(cfg.FailOn) > 0}, {"--fail-on-weakened", cfg.FailOnWeakened},
+		{"--baseline", cfg.Baseline != ""}, {"--write-baseline", cfg.WriteBaseline}, {"--badge", cfg.Badge != ""},
+		{"--output sarif", cfg.Output == OutputSARIF},
+	} {
+		if conflict.set {
+			return fmt.Errorf("--compare reports only what the change makes worse, and fails on that alone; drop %s", conflict.flag)
+		}
+	}
+	if cfg.CompareDir != "" {
+		if info, err := os.Stat(cfg.CompareDir); err != nil || !info.IsDir() {
+			return fmt.Errorf("--compare-dir %s is not a directory", cfg.CompareDir)
+		}
+	}
+	return nil
 }
 
 // CreateSkillsConfig builds the skills command's Config.

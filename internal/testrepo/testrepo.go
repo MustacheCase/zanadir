@@ -3,6 +3,7 @@ package testrepo
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -44,4 +45,20 @@ func NeedsPermissions(t testing.TB) {
 	if permissionsIgnored {
 		t.Skip("permission bits are not enforced here")
 	}
+}
+
+// Committed is Write in a real git repository, with files committed. It skips
+// the test where git is not installed.
+func Committed(t testing.TB, files map[string]string) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := Write(t, files)
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-q", "-m", "init"}} {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "core.autocrlf=false"}, args...)...)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	return dir
 }

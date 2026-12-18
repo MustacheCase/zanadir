@@ -353,7 +353,7 @@ func failsOnReport(checks []rules.WeakenedWhen, run string, raw, commands []stri
 		raw = commands
 	}
 	for i, command := range commands {
-		if i >= len(raw) || slices.IndexFunc(checks, func(check rules.WeakenedWhen) bool {
+		if slices.IndexFunc(checks, func(check rules.WeakenedWhen) bool {
 			return check.RunMatches != nil && check.RunMatches.MatchString(command)
 		}) < 0 {
 			continue

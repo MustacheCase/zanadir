@@ -3042,6 +3042,41 @@ jobs:
 	}
 }
 
+// JuliaFormatter fails only with a gate of its own: jlfmt --check, or an
+// exit/error/throw/@assert in the script. format() and --inplace alone leave
+// it to a later git diff step (#678).
+func TestJuliaFormatterGradesCorrectly(t *testing.T) {
+	for step, expected := range map[string]Verdict{
+		"run: jlfmt --check --verbose .":                               Enforcing,
+		"run: jlfmt -c src/":                                           Enforcing,
+		"run: julia -m JuliaFormatter --check .":                       Enforcing,
+		`run: julia -e 'using JuliaFormatter; format(".") || exit(1)'`: Enforcing,
+		`run: julia -e 'using JuliaFormatter; format(".", overwrite=false) || error("not formatted")'`: Enforcing,
+		"run: |\n          julia -e 'using JuliaFormatter; exit(format(\".\") ? 0 : 1)'":               Enforcing,
+		`run: julia -e 'using JuliaFormatter; @assert format(".")'`:                                    Enforcing,
+		`run: julia -e 'using JuliaFormatter; format(".", verbose=true)'`:                              Unknown,
+		"run: $HOME/.julia/bin/jlfmt --inplace -v .":                                                   Unknown,
+		`run: julia -e 'using JuliaFormatter; format(".") || @error("not formatted")'`:                 Unknown,
+		`run: julia -e 'using JuliaFormatter; format(".") || exit(0)'`:                                 Unknown,
+		"run: jlfmt src/Foo.jl":                                Advisory,
+		"run: jlfmt --diff src/Foo.jl":                         Advisory,
+		"run: jlfmt --check . || true":                         Advisory,
+		"run: jlfmt --jlfmt-path=/opt/jlfmt src/a.jl":          "",
+		`run: julia -e 'using Pkg; Pkg.add("JuliaFormatter")'`: "",
+		"shell: julia --color=yes {0}\n        run: |\n          using JuliaFormatter\n          format(\".\"; verbose=true) || exit(1)": Enforcing,
+		"uses: julia-actions/julia-format@v4": Enforcing,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - `+step+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], step)
+	}
+}
+
 func TestCoverageCommentActionsGradeEnforcing(t *testing.T) {
 	for _, action := range []string{
 		"py-cov-action/python-coverage-comment-action",

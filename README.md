@@ -664,6 +664,8 @@ Coverage 10/11 - 2 categories need attention:
 | Category | Description | Suggested tools |
 | --- | --- | --- |
 | Performance and Reliability Testing Tools | Tools for load, stress and reliability testing. | [k6](https://github.com/grafana/k6), [JMeter](https://github.com/apache/jmeter) |
+
+<sub>Reported by [zanadir](https://github.com/MustacheCase/zanadir), the open-source CI/CD security check · [Add it to your CI](https://github.com/MustacheCase/zanadir#installation)</sub>
 ```
 
 When nothing is missing the table is omitted, leaving a single line.

@@ -196,6 +196,10 @@ func headline(s score.Score, count int) string {
 // update it, instead of adding one on every push.
 const MarkdownMarker = "<!-- zanadir-report -->"
 
+// MarkdownFooter ends a report posted as a comment, so the reviewers who read
+// it can tell where it comes from.
+const MarkdownFooter = "\n<sub>Reported by [zanadir](https://github.com/MustacheCase/zanadir), the open-source CI/CD security check · [Add it to your CI](https://github.com/MustacheCase/zanadir#installation)</sub>\n"
+
 func renderMarkdown(w io.Writer, suggestions []*suggester.CategorySuggestion, coverage score.Score, weaknesses []Weakness, notApplicable []string, merge *Gate, covered []Coverage) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n### zanadir\n\n%s\n", MarkdownMarker, headline(coverage, len(suggestions)+len(weaknesses)))
@@ -253,6 +257,7 @@ func renderMarkdown(w io.Writer, suggestions []*suggester.CategorySuggestion, co
 		}
 		b.WriteString("\n</details>\n")
 	}
+	b.WriteString(MarkdownFooter)
 
 	_, err := fmt.Fprint(w, b.String())
 	return err

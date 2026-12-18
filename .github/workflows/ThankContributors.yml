@@ -1,0 +1,47 @@
+name: Thank first-time contributors
+
+# Daily rather than on pull_request_target: a scheduled job never runs on a
+# fork's event, and it checks nothing out.
+on:
+  schedule:
+    - cron: '41 7 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  thank:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Thank the authors of first merged pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          marker='<!-- zanadir-thanks -->'
+          since=$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          gh api --paginate "repos/$REPO/pulls?state=closed&per_page=100" | jq -s 'add' > pulls.json
+          jq -r --arg since "$since" '
+            [.[] | select(.merged_at != null)] as $merged
+            | $merged[]
+            | select(.merged_at >= $since and .user.type != "Bot")
+            | select(.author_association != "OWNER" and .author_association != "MEMBER" and .author_association != "COLLABORATOR")
+            | .user.login as $who
+            | select([$merged[] | select(.user.login == $who)] | length == 1)
+            | "\(.number) \(.user.login)"' pulls.json |
+          while read -r number login; do
+            if gh api "repos/$REPO/issues/$number/comments" --paginate --jq '.[].body' | grep -qF "$marker"; then
+              continue
+            fi
+            body="$marker
+          Thanks for your first contribution to zanadir, @$login! It's merged and goes out in the next release.
+
+          If zanadir is useful to you:
+          - [Star the repository](https://github.com/MustacheCase/zanadir), so more people find it.
+          - Run it on your own projects' CI: \`zanadir scan --dir .\`, or [the GitHub Action](https://github.com/MustacheCase/zanadir#installation).
+          - Another [good first issue](https://github.com/MustacheCase/zanadir/labels/good%20first%20issue) is waiting if you'd like one."
+            gh pr comment "$number" --repo "$REPO" --body "$(printf '%s\n' "$body" | sed 's/^          //')"
+          done

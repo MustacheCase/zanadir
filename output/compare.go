@@ -113,6 +113,7 @@ func comparisonMarkdown(w io.Writer, c Comparison) error {
 		}
 		b.WriteString("\n")
 	}
+	b.WriteString(MarkdownFooter)
 	_, err := io.WriteString(w, b.String())
 	return err
 }

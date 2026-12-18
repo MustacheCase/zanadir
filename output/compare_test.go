@@ -3,6 +3,7 @@ package output
 import (
 	"bytes"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/MustacheCase/zanadir/config"
@@ -47,7 +48,7 @@ func TestComparisonAsText(t *testing.T) {
 func TestComparisonAsMarkdown(t *testing.T) {
 	var buf bytes.Buffer
 	require.NoError(t, render(&buf, Report{Format: config.OutputMarkdown, Compare: &Comparison{Base: "main"}}))
-	assert.Equal(t, CompareMarker+"\n### zanadir\n\nNo CI regressions against `main`.\n", buf.String())
+	assert.Equal(t, CompareMarker+"\n### zanadir\n\nNo CI regressions against `main`.\n"+MarkdownFooter, buf.String())
 
 	buf.Reset()
 	c := sampleComparison()
@@ -56,6 +57,7 @@ func TestComparisonAsMarkdown(t *testing.T) {
 		"- `SCA` was enforcing, now **advisory** in `.github/workflows/ci.yml`: add `--exit-code 1` to the Trivy command\n")
 	assert.Contains(t, buf.String(), "- `Secrets Detection` was enforcing, now **not covered**: Gitleaks, TruffleHog and ggshield removed\n")
 	assert.Contains(t, buf.String(), "- `SAST` was partial, now **not covered**\n")
+	assert.True(t, strings.HasSuffix(buf.String(), MarkdownFooter), "the comment ends with the link back to zanadir")
 }
 
 func TestComparisonAsJSON(t *testing.T) {

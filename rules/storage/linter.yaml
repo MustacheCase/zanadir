@@ -1174,3 +1174,15 @@ rules:
     categories: ["Linter"]
     regex: "(?:gradle|\\./gradlew|gradlew\\.bat).*?(?:^|\\s)(?::[\\w.-]+)*:?lint(?:[A-Z]\\w*)?(?:\\s|$)"
     unless: "(?:^|[\\s:])(?:lintFix|updateLintBaseline|lintAnalyze|lintReport)\\w*(?:\\s|$)"
+
+  # JuliaFormatter: format() and jlfmt --inplace rewrite files and exit 0, so
+  # without a gate of their own a later git diff step decides (#678).
+  - id: "juliaformatter-rule"
+    name: "JuliaFormatter"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])jlfmt(?:\\.exe)?[^\\S\\n]+\\S|(?:^|[\\s/])julia(?:\\.exe)?(?:[^\\S\\n]+-\\S+)*[^\\S\\n]+-m[^\\S\\n]+JuliaFormatter(?:\\s|$)|\\b(?:using|import)[^\\S\\n]+(?:[\\w.]+[^\\S\\n]*,[^\\S\\n]*)*JuliaFormatter\\b|\\bJuliaFormatter\\.format(?:_file)?\\(|^julia-actions/julia-format$"
+    unless: "(?:^|\\s)--jlfmt-path="
+    exitsZeroUnless:
+      runMatches: "(?:^|\\s)(?:--check|-c)(?:\\s|$)|\\bexit\\(\\s*(?:[1-9]|!|(?:JuliaFormatter\\.)?format\\b)|(?:^|[^@\\w.])(?:error|throw)\\(|@assert\\b"
+      unknownWhen: "(?:^|\\s)(?:--inplace|-i)(?:\\s|$)|\\bformat(?:_file)?\\("

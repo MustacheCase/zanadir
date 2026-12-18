@@ -831,6 +831,33 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"golangci-lint run", "./scripts/revive-db.sh", "revived", "Revive stale issues"},
 		},
 		{
+			ruleID: "juliaformatter-rule",
+			shouldMatch: []string{
+				"jlfmt --check --verbose .", "jlfmt -c src/", "jlfmt --inplace -v .", "jlfmt --threads=auto -- --inplace src",
+				"${HOME}/.julia/bin/jlfmt --check --verbose .", "jlfmt.exe --check .",
+				"julia --project=../formatter -m JuliaFormatter --check --diff --ignore-config .", "julia -m JuliaFormatter --inplace .",
+				`julia -e 'using JuliaFormatter; format(".", verbose=true)'`,
+				`julia --startup-file=no -e 'using Pkg; pkg"activate --temp"; pkg"add JuliaFormatter@2.4.0"; using JuliaFormatter; format("."; verbose=true)'`,
+				`julia -e 'using Pkg; Pkg.add("JuliaFormatter"); using JuliaFormatter; format(".")'`,
+				`julia -e 'import JuliaFormatter; JuliaFormatter.format_file("src/Foo.jl")'`,
+				`julia --threads=auto -e 'import JuliaFormatter: format; format(ARGS)'`,
+				`julia -e 'using JuliaFormatter; exit(format(".") ? 0 : 1)'`,
+				"julia -e '\n  using JuliaFormatter\n  format(\".\", overwrite=false, verbose=true) || error(\"Formatting issues detected\")\n'",
+				`julia -e 'using Pkg, JuliaFormatter; format(".")'`,
+				"julia-actions/julia-format",
+			},
+			shouldNotMatch: []string{
+				`julia -e 'using Pkg; Pkg.add("JuliaFormatter")'`,
+				`julia -e 'using Pkg; Pkg.add(PackageSpec(name="JuliaFormatter", version="1"))'`,
+				`julia -e 'using Pkg; Pkg.Registry.add("General"); Pkg.Apps.add(name="JuliaFormatter", version=v"2.10.1")'`,
+				`julia -e 'using Pkg; pkg"add JuliaFormatter@2.4.0"'`,
+				"jlfmt", "julia-formatter", "julia-formatter --project=/path/to/myproj", "bin/jlfmt-hook.sh --check src/a.jl",
+				"cat .JuliaFormatter.toml", "git clone https://github.com/JuliaEditorSupport/JuliaFormatter.jl",
+				`julia -e 'using Pkg; Pkg.develop(path="JuliaFormatter.jl")'`, "pre-commit run julia-formatter --all-files",
+				"julia-actions/julia-format-check",
+			},
+		},
+		{
 			ruleID: "buildifier-rule",
 			shouldMatch: []string{
 				"buildifier --mode=check $BZL_FILES",

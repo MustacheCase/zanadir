@@ -38,18 +38,20 @@ func readSkill(t *testing.T, plugin string) (map[string]string, string) {
 	return fields, parts[2]
 }
 
-// The directory edition is the full skill without the MCP server: the same
-// trigger, and the same steps from evidence gathering on.
-func TestDirectorySkillFollowsTheFullSkill(t *testing.T) {
-	full, fullBody := readSkill(t, fullPlugin)
+// The directory edition triggers like the full skill but runs nothing: it
+// reviews CI by reading files, with the catalogue and grading rules it ships.
+func TestDirectorySkillReadsInsteadOfRunning(t *testing.T) {
+	full, _ := readSkill(t, fullPlugin)
 	slim, slimBody := readSkill(t, directoryPlugin)
 	assert.Equal(t, full["name"], slim["name"])
 	assert.Equal(t, full["description"], slim["description"])
 
-	from := "## 2. Gather evidence\n"
-	require.Contains(t, fullBody, from)
-	require.Contains(t, slimBody, from)
-	assert.Equal(t, fullBody[strings.Index(fullBody, from):], slimBody[strings.Index(slimBody, from):])
+	for _, file := range []string{"reference/README.md", "grading.md"} {
+		assert.Contains(t, slimBody, "`"+strings.TrimSuffix(file, "README.md"), file)
+		assert.FileExists(t, filepath.Join(directoryPlugin, "skills/improve-ci", file))
+	}
+	assert.Contains(t, slimBody, "This skill runs no commands.")
+	assert.Contains(t, slimBody, "Do not run it for them.")
 
 	var manifests [2]struct{ Name string }
 	for i, plugin := range []string{fullPlugin, directoryPlugin} {
@@ -80,9 +82,7 @@ func TestDirectoryEditionMeetsTheCommunityRules(t *testing.T) {
 		data, err := os.ReadFile(path)
 		if err == nil {
 			assert.False(t, strings.HasPrefix(string(data), "#!"), path)
-			if filepath.Ext(name) == ".png" {
-				assert.Falsef(t, pipedToShell.Match(data), "%s holds bytes that read as piping into a shell", path)
-			}
+			assert.Falsef(t, pipedToShell.Match(data), "%s holds text that reads as piping into a shell", path)
 		}
 		return err
 	}))

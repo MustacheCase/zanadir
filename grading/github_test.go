@@ -174,6 +174,27 @@ jobs:
 	}
 }
 
+// misspell exits 0 on findings unless -error is given (then 2).
+func TestMisspellExitsZeroUnlessError(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"misspell -error .": Enforcing,
+		`find . -name "*.go" -type f | xargs ./misspell -error`: Enforcing,
+		"misspell .":                Advisory,
+		"misspell -w README.md":     Advisory,
+		"misspell -error . || true": Advisory,
+		"curl -L -o ./install-misspell.sh https://git.io/misspell": "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 // Periphery exits 0 on unused code unless --strict is given; a --config file
 // may set strict: true.
 func TestPeripheryExitsZeroUnlessStrict(t *testing.T) {
@@ -3305,6 +3326,25 @@ func TestBazelTestGradesCorrectly(t *testing.T) {
 on: pull_request
 jobs:
   build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
+func TestProveGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"prove -l -r t": Enforcing,
+		"sudo PATH=/usr/local/nginx/sbin:$PATH prove -r t": Enforcing,
+		`LD_LIBRARY_PATH="$NGX_MODULE_PATH" prove -r t`:    Enforcing,
+		"prove -l t || true":                               Advisory,
+		"cpanm --installdeps .":                            "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  perl:
     steps:
       - run: `+run+`
 `)

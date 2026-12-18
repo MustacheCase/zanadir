@@ -33,6 +33,9 @@ func (e *Expander) goreleaser(dir string, args []string) {
 			file = strings.TrimPrefix(arg, "--config=")
 		case arg == "--snapshot" || i == 0 && !strings.HasPrefix(arg, "-") && arg != "release":
 			return
+		case arg == "--skip" && i+1 < len(args):
+			i++
+			skip = append(skip, strings.Split(args[i], ",")...)
 		case strings.HasPrefix(arg, "--skip="):
 			skip = append(skip, strings.Split(strings.TrimPrefix(arg, "--skip="), ",")...)
 		}

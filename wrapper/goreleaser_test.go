@@ -33,6 +33,8 @@ func TestGoreleaserFollowsTheConfig(t *testing.T) {
 	}, expand(t, files, "goreleaser release --clean"))
 	assert.Equal(t, []string{"syft", "../.tool/syft $artifact --output spdx-json=$document", "cosign"},
 		expand(t, files, "goreleaser release --skip=sign,validate"), "--skip drops what it names")
+	assert.Equal(t, []string{"syft", "../.tool/syft $artifact --output spdx-json=$document", "cosign"},
+		expand(t, files, "goreleaser release --skip sign,validate"), "--skip takes its value as the next word too")
 	assert.Equal(t, []string{"notation"}, expand(t, files, "goreleaser release -f release/custom.yml"))
 	assert.Equal(t, []string{"notation"}, expand(t, files, "goreleaser --config=release/custom.yml"))
 	assert.Len(t, expand(t, files, "goreleaser"), 6, "release is the default command")

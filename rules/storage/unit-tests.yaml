@@ -163,6 +163,13 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Unit Tests"]
     regex: "(?:^|[\\s/])molecule\\s+(?:-\\S+\\s+)*test(?:\\s|$)"
+  # Perl's prove exits non-zero when a .t test fails. Match at the start
+  # of a command so uses of the English verb do not count as test runs.
+  - id: "prove-rule"
+    name: "prove"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?m)^(?:carton\\s+exec\\s+(?:--\\s+)?|perl\\s+(?:-\\S+\\s+)*)?(?:\\S*/)?prove(?:\\s|$)"
   # behave and Cucumber run Gherkin features and exit non-zero when a
   # scenario fails. --dry-run (-d) only parses the features; it counts only
   # after the runner, so a wrapper's -d (xvfb-run -d) is not a dry run. Only a

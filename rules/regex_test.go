@@ -831,6 +831,11 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"golangci-lint run", "./scripts/revive-db.sh", "revived", "Revive stale issues"},
 		},
 		{
+			ruleID:         "misspell-rule",
+			shouldMatch:    []string{"misspell -error .", "./misspell -error .", "xargs misspell -error", "misspell -i mosquitto -error README.md", "misspell -w README.md", "misspell ."},
+			shouldNotMatch: []string{"go install github.com/golangci/misspell/cmd/misspell@latest", "reviewdog/action-misspell", "misspell-fixer"},
+		},
+		{
 			ruleID: "juliaformatter-rule",
 			shouldMatch: []string{
 				"jlfmt --check --verbose .", "jlfmt -c src/", "jlfmt --inplace -v .", "jlfmt --threads=auto -- --inplace src",
@@ -3266,6 +3271,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"Install-PSResource -Name Pester -Version '[5.7.1]'",
 				"Import-Module Pester",
 				"$config = New-PesterConfiguration",
+			},
+		},
+		{
+			ruleID: "prove-rule",
+			shouldMatch: []string{
+				"prove -l -r t", "prove -lr --timer t xt", "prove -I. -r t",
+				"prove -l -j4", "prove", "carton exec prove -l t",
+				"carton exec -- prove -lr t", "perl -S prove -lr t",
+				"./local/bin/prove -l t",
+			},
+			shouldNotMatch: []string{
+				"uv run python tools/change-prover/change_prover/__main__.py prove",
+				"# the census must still prove extinction.", "cpanm --installdeps .",
+				"provenance-check ./dist", "cpanm App::Prove", "yath test",
 			},
 		},
 		{

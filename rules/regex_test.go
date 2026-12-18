@@ -3640,6 +3640,27 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "behat-rule",
+			shouldMatch: []string{
+				"vendor/bin/behat", "./vendor/bin/behat --strict",
+				"php vendor/bin/behat -s ui", "bin/behat --profile=ci", "php behat.phar",
+			},
+			shouldNotMatch: []string{
+				"composer require --dev behat/behat", "cd behat/behat",
+			},
+		},
+		{
+			ruleID: "codeception-rule",
+			shouldMatch: []string{
+				"vendor/bin/codecept run",
+				"php vendor/bin/codecept run acceptance --steps",
+				"vendor/bin/codecept run unit --coverage-xml",
+			},
+			shouldNotMatch: []string{
+				"vendor/bin/codecept build", "vendor/bin/codecept bootstrap", "codecept runner",
+			},
+		},
+		{
 			ruleID: "reportgenerator-rule",
 			shouldMatch: []string{
 				"reportgenerator -reports:coverage.cobertura.xml -targetdir:coveragereport",

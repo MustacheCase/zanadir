@@ -133,6 +133,23 @@ rules:
       failWith: "-CI"
       runMatches: "(?i)(?:(?:^|\\s)-CI(?::\\$true)?|-EnableExit)(?:[\\s\"']|$)"
       unknownWhen: "(?i)invoke-pester\\b"
+  # Behat runs behaviour-driven scenarios and exits 1 when one fails. It runs
+  # from a bin directory (vendor/bin/behat) or bare; behat/behat is the
+  # Composer package, not a run.
+  - id: "behat-rule"
+    name: "Behat"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?:^|\\s|\\bbin/)behat(?:\\.phar)?(?:\\s|$)"
+  # Codeception's run command exits 1 on failures; --no-exit makes it exit 0.
+  - id: "codeception-rule"
+    name: "Codeception"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?:^|[\\s/])codecept(?:\\.phar)?\\s+run(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--no-exit(?:\\s|$)"
+        verdict: "advisory"
   # Molecule tests Ansible roles: `molecule test` runs the whole sequence and
   # exits non-zero if any stage fails. Global options may come first
   # (molecule --debug test).

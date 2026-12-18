@@ -3900,6 +3900,34 @@ jobs:
 	}
 }
 
+// Behat and Codeception exit 1 on a failing test, except Codeception with
+// --no-exit, which always exits 0.
+func TestBehatAndCodeceptionGradeByExitCode(t *testing.T) {
+	runWorkflow := func(run string) string {
+		return `
+on: pull_request
+jobs:
+  ci:
+    steps:
+      - run: ` + run + `
+`
+	}
+	for run, expected := range map[string]Verdict{
+		"vendor/bin/behat --strict":                    Enforcing,
+		"vendor/bin/codecept run":                      Enforcing,
+		"vendor/bin/codecept run acceptance --no-exit": Advisory,
+		"vendor/bin/behat || true":                     Advisory,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", runWorkflow(run))
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+
+	assessments := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml",
+		runWorkflow("vendor/bin/codecept run acceptance --no-exit"))
+	assert.Contains(t, assessments["Unit Tests"].Repair,
+		"remove `--no-exit` from the Codeception command", "repair")
+}
+
 func TestGcovrActionGradesEnforcing(t *testing.T) {
 	for _, with := range []string{
 		"",

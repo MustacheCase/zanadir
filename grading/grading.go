@@ -342,6 +342,31 @@ func weakenedRuns(checks []rules.WeakenedWhen, run string, commands []string) (V
 	return verdict, weakening, verdict != ""
 }
 
+// reportOutputFlag finds the file a weakened command writes its report to:
+// the value after --output, -o or --output=.
+var reportOutputFlag = regexp.MustCompile(`(?:^|\s)(?:--output[= ]|-o[= ])\s*("[^"]*"|'[^']*'|\S+)`)
+
+// failsOnReport reports whether a weakened command writes its report to a
+// file and the text after it fails on that file (#852). weakenedRuns has
+// already found every command weakened.
+func failsOnReport(run string, raw []string) bool {
+	for _, command := range raw {
+		start, m := strings.Index(run, command), reportOutputFlag.FindStringSubmatchIndex(command)
+		if start < 0 || m == nil {
+			continue
+		}
+		path := strings.Trim(command[m[2]:m[3]], `"'`)
+		if !strings.ContainsAny(path, "./") {
+			continue
+		}
+		after := run[start+m[1]:]
+		if j := strings.Index(after, path); j >= 0 && shell.Reraises(after[j+len(path):]) {
+			return true
+		}
+	}
+	return false
+}
+
 // runtimeExpression is GitHub's ${{ }} or Azure's $( ) and $[ ].
 var runtimeExpression = regexp.MustCompile(`\$\{\{|\$\(|\$\[`)
 
@@ -355,9 +380,11 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool, to
 	// own, is read whole.
 	run := job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 })
 	commands := []string{run}
+	raw := commands
 	var matched []string
 	if rule.Regex != nil {
 		if matched = matcher.Commands(run, rule); len(matched) > 0 {
+			raw = append([]string(nil), matched...)
 			env := envAssignments(rule, job.Env)
 			for i, command := range matched {
 				matched[i] = env + shell.NormalizeCommand(command)
@@ -370,6 +397,9 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool, to
 		failWith = e.FailWith
 	}
 	if verdict, weakening, weakened := weakenedRuns(rule.Weakened, run, commands); weakened {
+		if failsOnReport(run, raw) {
+			return Unknown, "", true
+		}
 		return verdict, flagRepair(job, tool, failWith, weakening), true
 	}
 	for _, check := range rule.Weakened {

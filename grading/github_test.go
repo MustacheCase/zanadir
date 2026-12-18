@@ -68,6 +68,41 @@ jobs:
 	}
 }
 
+// A step that fails on the report a weakened scanner wrote is unknown, not
+// advisory, but only when the later check reads that report (#852).
+func TestTrivyReportSelfFailGradesUnknown(t *testing.T) {
+	const scan = "trivy fs --exit-code 0 --format json --output report.json .\n"
+	for _, tt := range []struct {
+		name, run string
+		want      Verdict
+	}{
+		{"fails on the report it wrote", scan +
+			"critical=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == \"CRITICAL\")] | length' report.json)\n" +
+			"if [[ \"$critical\" != \"0\" ]]; then\n  exit 1\nfi", Unknown},
+		{"fails on the report on one line", scan + "jq -e '.Results == null' report.json || exit 1", Unknown},
+		{"output flag with equals", "trivy fs --exit-code 0 --output=report.json .\njq -e '.Results == null' report.json || exit 1", Unknown},
+		{"fails on a different file", scan + "if grep -q CRITICAL other.json; then exit 1; fi", Advisory},
+		{"writes a report and stops", "trivy fs --exit-code 0 --output report.json .", Advisory},
+		{"exits without a report file", "trivy fs --exit-code 0 .\nexit 1", Advisory},
+		{"fails on a file it never checked", scan + "[ -f sbom.json ] || exit 1", Advisory},
+		{"report to stdout", "trivy fs --exit-code 0 --format json --output - . | tee out\n[ -s out ] || exit 1", Advisory},
+		{"mentions the report before failing elsewhere", scan + "exit 1\ncat report.json", Advisory},
+		{"exit-code 1 still enforces", "trivy fs --exit-code 1 .", Enforcing},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    steps:
+      - run: |
+          `+strings.ReplaceAll(tt.run, "\n", "\n          ")+`
+`)
+			assert.Equal(t, tt.want, verdicts["SCA"])
+		})
+	}
+}
+
 func TestGrantQuotedPathInYAMLScalar(t *testing.T) {
 	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
 on: pull_request

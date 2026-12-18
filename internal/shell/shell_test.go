@@ -469,6 +469,13 @@ func TestSwallowedCommand(t *testing.T) {
 	assert.False(t, shell.SwallowedCommand("make test || true", "make lint"))
 }
 
+func TestReraises(t *testing.T) {
+	assert.True(t, shell.Reraises("jq -e '.Results == null' report.json || exit 1"))
+	assert.True(t, shell.Reraises("if [ -s report.json ]; then\n  exit 1\nfi"))
+	assert.False(t, shell.Reraises("cat report.json"))
+	assert.False(t, shell.Reraises(""))
+}
+
 func TestSwallowedReadsALongScriptOnce(t *testing.T) {
 	script := strings.Repeat("if trivy fs .; then echo ok; fi\n", 2000) + "trivy fs . || true"
 	start := time.Now()

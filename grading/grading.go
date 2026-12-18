@@ -349,25 +349,24 @@ var reportOutputFlag = regexp.MustCompile(`(?:^|\s)(?:--output[= ]|-o[= ])\s*("[
 // failsOnReport reports whether the weakened command writes its report to a
 // file and the text after it fails on that file (#852).
 func failsOnReport(checks []rules.WeakenedWhen, run string, raw, commands []string) bool {
+	if raw == nil {
+		raw = commands
+	}
 	for i, command := range commands {
 		if i >= len(raw) || slices.IndexFunc(checks, func(check rules.WeakenedWhen) bool {
 			return check.RunMatches != nil && check.RunMatches.MatchString(command)
 		}) < 0 {
 			continue
 		}
-		m := reportOutputFlag.FindStringSubmatch(command)
-		if m == nil {
+		start, m := strings.Index(run, raw[i]), reportOutputFlag.FindStringSubmatchIndex(raw[i])
+		if start < 0 || m == nil {
 			continue
 		}
-		path := strings.Trim(m[1], `"'`)
+		path := strings.Trim(raw[i][m[2]:m[3]], `"'`)
 		if !strings.ContainsAny(path, "./") {
 			continue
 		}
-		start := strings.Index(run, raw[i])
-		if start < 0 {
-			continue
-		}
-		after := run[start+len(raw[i]):]
+		after := run[start+m[1]:]
 		if j := strings.Index(after, path); j >= 0 && shell.Reraises(after[j+len(path):]) {
 			return true
 		}

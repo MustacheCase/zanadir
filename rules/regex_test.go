@@ -831,6 +831,11 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"golangci-lint run", "./scripts/revive-db.sh", "revived", "Revive stale issues"},
 		},
 		{
+			ruleID:         "misspell-rule",
+			shouldMatch:    []string{"misspell -error .", "./misspell -error .", "xargs misspell -error", "misspell -i mosquitto -error README.md", "misspell -w README.md", "misspell ."},
+			shouldNotMatch: []string{"go install github.com/golangci/misspell/cmd/misspell@latest", "reviewdog/action-misspell", "misspell-fixer"},
+		},
+		{
 			ruleID: "juliaformatter-rule",
 			shouldMatch: []string{
 				"jlfmt --check --verbose .", "jlfmt -c src/", "jlfmt --inplace -v .", "jlfmt --threads=auto -- --inplace src",

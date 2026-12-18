@@ -1204,3 +1204,13 @@ rules:
     exitsZeroUnless:
       runMatches: "(?:^|\\s)(?:--check|-c)(?:\\s|$)|\\bexit\\(\\s*(?:[1-9]|!|(?:JuliaFormatter\\.)?format\\b)|(?:^|[^@\\w.])(?:error|throw)\\(|@assert\\b"
       unknownWhen: "(?:^|\\s)(?:--inplace|-i)(?:\\s|$)|\\bformat(?:_file)?\\("
+
+  # misspell exits 0 on findings unless -error is given (then 2).
+  - id: "misspell-rule"
+    name: "misspell"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])misspell(?:\\s|$)"
+    exitsZeroUnless:
+      failWith: "-error"
+      runMatches: "(?:^|\\s)-error(?:\\s|$)"

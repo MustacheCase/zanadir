@@ -1368,6 +1368,8 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"hatch test -i py=3.12 --cover", "python -m hatch test",
 				"hatch test -v -- -s", "hatch test -py 3.11",
 				"hatch test -c -py 3.12 -m integration", "hatch test -v --cover --include python=3.12 tests",
+				"lein test", "lein test :all", "lein test :generative", "lein with-profile dev,recent-clj test", "lein with-profiles +1.11 test",
+				"wasm-pack test --headless --chrome", "wasm-pack test --node", "wasm-pack test --firefox --headless lib/rust/parser",
 			},
 			shouldNotMatch: []string{
 				"MIX_ENV=test mix compile", "flutter analyze", "dart analyze", "flutter build apk",
@@ -1412,6 +1414,8 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"zig build", "zig build -Doptimize=ReleaseFast", "zig build run", "zig build fmt",
 				"zig build test-lib-vt", "zig build test-server", "zig build test_nlua0",
 				"zig build -Dtest-filter=foo install", "zig fmt --check .", "zig version", "zig env",
+				"lein deps", "lein uberjar", "lein test-all", "lein midje",
+				"wasm-pack build ./ffi/wasm", "cargo install wasm-pack", "wasm-pack testing",
 				"xcodebuild build-for-testing -scheme App", "xcodebuild -scheme App build",
 				"xcodebuild -scheme App archive -archivePath build/App.xcarchive",
 				"xcodebuild -exportArchive -archivePath build/App.xcarchive",

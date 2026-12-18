@@ -27,6 +27,8 @@ type npmDependency struct {
 	Dependencies map[string]npmDependency
 }
 
+var npmName = regexp.MustCompile(`(?i)^(?:@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*$`)
+
 var gitSpec = regexp.MustCompile(`^(?:git\+|git:|git@|github:|gitlab:|bitbucket:)`)
 
 // UnauditableNPM lists, sorted, the packages package-lock.json installs from
@@ -44,7 +46,7 @@ func UnauditableNPM(dir string) []string {
 	var found []string
 	for key, entry := range lock.Packages {
 		if i := strings.LastIndex(key, "node_modules/"); i >= 0 && unauditableNPM(entry.Resolved) {
-			found = append(found, key[i+len("node_modules/"):])
+			found = append(found, named(key[i+len("node_modules/"):], npmName))
 		}
 	}
 	if lock.Packages == nil {
@@ -57,7 +59,7 @@ func UnauditableNPM(dir string) []string {
 func walkNPM(deps map[string]npmDependency, found []string) []string {
 	for name, dep := range deps {
 		if unauditableNPM(cmp.Or(dep.Resolved, dep.Version)) {
-			found = append(found, name)
+			found = append(found, named(name, npmName))
 		}
 		found = walkNPM(dep.Dependencies, found)
 	}

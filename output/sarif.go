@@ -9,6 +9,7 @@ import (
 	"github.com/MustacheCase/zanadir/grading"
 	"github.com/MustacheCase/zanadir/internal/sarif"
 	"github.com/MustacheCase/zanadir/suggester"
+	"github.com/MustacheCase/zanadir/utils"
 )
 
 const (
@@ -130,14 +131,19 @@ func weakenedHelp(w Weakness) string {
 }
 
 func weakenedMessage(w Weakness) string {
+	var message string
 	switch w.Reason {
 	case "":
-		return fmt.Sprintf("%s tooling is present but %s: %s", w.Category, w.Verdict, weakenedHelp(w))
+		message = fmt.Sprintf("%s tooling is present but %s: %s", w.Category, w.Verdict, weakenedHelp(w))
 	case grading.NotRequired:
-		return fmt.Sprintf("%s tooling is present but %s: %s, so a failing run does not block a pull request.", w.Category, w.Verdict, w.Reason)
+		message = fmt.Sprintf("%s tooling is present but %s: %s, so a failing run does not block a pull request.", w.Category, w.Verdict, w.Reason)
 	default:
-		return fmt.Sprintf("%s tooling is present but %s: %s.", w.Category, w.Verdict, w.Reason)
+		message = fmt.Sprintf("%s tooling is present but %s: %s.", w.Category, w.Verdict, utils.Printable(w.Reason))
 	}
+	if w.Repair != "" {
+		message += " Fix: " + utils.Printable(w.Repair) + "."
+	}
+	return message
 }
 
 func renderSarif(w io.Writer, suggestions []*suggester.CategorySuggestion, anchor string, weaknesses []Weakness) error {

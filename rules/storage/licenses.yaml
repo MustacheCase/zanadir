@@ -4,6 +4,13 @@ rules:
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
     categories: ["License Compliance"]
     regex: "(?i)\\bfossa\\b"
+    # Analysis only uploads; fossa test fails on policy issues. The action's
+    # run-tests runs the test instead of the analysis, so it needs its own step.
+    exitsZeroUnless:
+      failWith: "true"
+      input: "run-tests"
+      separateStep: true
+      runMatches: "(?i)\\bfossa\\s+(?:container\\s+)?test\\b|^true$"
 
   - id: "licensefinder-rule"
     name: "LicenseFinder"
@@ -36,6 +43,27 @@ rules:
     categories: ["License Compliance"]
     regex: "(?i)\\breuse\\s+lint\\b|fsfe/reuse-action"
 
+  # license-eye header check and dependency check both exit 1. header fix
+  # always exits 0; dependency resolve fails on unknown licences but not on
+  # incompatible ones. No Artifact.Name: a workflow called license-eye may
+  # only run fix.
+  - id: "skywalking-eyes-rule"
+    name: "SkyWalking Eyes"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["License Compliance"]
+    regex: "(?im)^(?:go\\s+tool\\s+)?(?:\\S*/)?license-eye(?:\\s|$)|(?:^|[^\\w.-])apache/skywalking-eyes(?:[/:@\\s\"']|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)header\\s+fix(?:\\s|$)"
+        verdict: "advisory"
+      - input: "mode"
+        equals: "fix"
+        verdict: "advisory"
+      - runMatches: "(?:^|\\s)dep(?:endency)?\\s+resolve(?:\\s|$)"
+        verdict: "partial"
+      - input: "mode"
+        equals: "resolve"
+        verdict: "partial"
+
   # license-checker only lists licences unless --failOn or --onlyAllow is given.
   - id: "license-checker-rule"
     name: "license-checker"
@@ -43,7 +71,24 @@ rules:
     categories: ["License Compliance"]
     regex: "(?i)(?:^|[\\s/])license-checker(?:-rseidelsohn)?(?:[\\s@]|$)"
     exitsZeroUnless:
+      failWith: "--failOn <licenses>"
       runMatches: "(?:^|\\s)--(?:failOn|onlyAllow)(?:[= ]|$)"
+
+  # pip-licenses only lists licences unless --fail-on (-F) or --allow-only (-A)
+  # makes it fail. It takes any unique prefix of a long option (--fail,
+  # --allow) and short flags together (-sA); --warn-on (-W) only warns. Its
+  # image, ghcr.io/raimon49/pip-licenses, runs with a docker:// step's args.
+  # [tool.pip-licenses] in pyproject.toml can set the same options, but nearly
+  # every Python repository has a pyproject.toml, so it is not in configFiles.
+  - id: "pip-licenses-rule"
+    name: "pip-licenses"
+    applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]
+    categories: ["License Compliance"]
+    regex: "(?i)(?:^|[\\s/])pip-licenses(?:[\\s@:]|$)|(?:^|[\\s/])(?:python[\\d.]*|py)(?:\\s+-\\S+)*\\s+-m\\s+piplicenses(?:\\s|$)"
+    exitsZeroUnless:
+      failWith: "--fail-on <licenses>"
+      input: "args"
+      runMatches: "(?:^|\\s)(?:--fa(?:i(?:l(?:-(?:on?)?)?)?)?|--a(?:l(?:l(?:o(?:w(?:-(?:o(?:n(?:ly?)?)?)?)?)?)?)?)?|-[sluad]*[FA]\\S*)(?:[=\\s\\\"';&|)]|$)"
 
   # cargo deny check runs every check unless it is given some; licenses is
   # one of them. Its action runs check by default too.

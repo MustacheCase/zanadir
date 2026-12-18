@@ -28,6 +28,20 @@ func TestALongScriptExpandsInLinearTime(t *testing.T) {
 	assert.Less(t, time.Since(start), 2*time.Second)
 }
 
+// Followed names the commands that Expand replaced, and only those, for the
+// last Expand alone.
+func TestFollowedNamesTheReplacedCommands(t *testing.T) {
+	e := wrapper.New(testrepo.Write(t, scripts()))
+	e.Expand("bash scripts/strict.sh\ngolangci-lint run")
+	followed := e.Followed()
+	assert.Len(t, followed, 1)
+	assert.Equal(t, "bash scripts/strict.sh", followed[0].Command)
+	assert.NotEmpty(t, followed[0].Expansion)
+
+	e.Expand("golangci-lint run")
+	assert.Empty(t, e.Followed())
+}
+
 func TestMakeFollowsTargets(t *testing.T) {
 	makefile := `TOOLS := .tool
 LINT ?= $(TOOLS)/golangci-lint
@@ -107,6 +121,17 @@ func TestMakeFindsTheMakefile(t *testing.T) {
 	assert.Nil(t, expand(t, files, "make lint"), "no makefile in the root")
 	assert.Nil(t, expand(t, files, "make -C ../elsewhere lint"))
 	assert.Nil(t, expand(t, files, "cd /etc && make lint"))
+}
+
+func TestExpandInStartsFromTheDirectory(t *testing.T) {
+	expander := wrapper.New(testrepo.Write(t, map[string]string{
+		"Makefile":     "lint:\n\teslint .\n",
+		"sub/Makefile": "lint:\n\tgolangci-lint run\n",
+	}))
+	assert.Equal(t, "golangci-lint run", expander.ExpandIn("sub", "make lint"))
+	assert.Equal(t, "eslint .", expander.ExpandIn("", "make lint"))
+	assert.Equal(t, "eslint .", expander.ExpandIn("../elsewhere", "make lint"), "outside the repository is read from the root")
+	assert.Equal(t, "eslint .", expander.ExpandIn("/etc", "make lint"))
 }
 
 // Containment used to be checked on a re-joined path while the original was
@@ -332,4 +357,21 @@ func TestASwallowedCallSwallowsWhatItExpands(t *testing.T) {
 	assert.Equal(t, []string{"golangci-lint run"}, expand(t, files, "make lint || exit 1"), "a re-raise still fails")
 	assert.Equal(t, []string{"golangci-lint run"}, expand(t, files, "make lint\nmake lint || true"), "one call that can fail is enough")
 	assert.Equal(t, []string{"golangci-lint run || true", "eslint ."}, expand(t, files, "make lint || true && npm run lint"), "only the swallowed call")
+}
+
+func TestWrappedBuildToolsAreFollowed(t *testing.T) {
+	files := map[string]string{"Makefile": "lint:\n\tgolangci-lint run\n"}
+	for run, want := range map[string]string{
+		"timeout 10m make lint":       "golangci-lint run",
+		"sudo -E nice -n 5 make lint": "golangci-lint run",
+		"env CI=1 make lint":          "golangci-lint run",
+		// A condition handles the failure, wrapped or not.
+		"if make lint":             "golangci-lint run || true",
+		"if timeout 10m make lint": "golangci-lint run || true",
+		"! timeout 10m make lint":  "golangci-lint run || true",
+	} {
+		assert.Equal(t, []string{want}, expand(t, files, run), run)
+	}
+	assert.Nil(t, expand(t, files, "command -v make"), "command -v runs nothing")
+	assert.Nil(t, expand(t, files, "timeout --frobnicate 5 make lint"), "an unknown option is not guessed")
 }

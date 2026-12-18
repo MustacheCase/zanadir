@@ -97,3 +97,9 @@ func TestUnauditableWithoutALockfile(t *testing.T) {
 func TestUnauditableOnAnEmptyPlaceholder(t *testing.T) {
 	assert.Empty(t, Unauditable(writeLock(t, "")))
 }
+
+func TestUnauditableDoesNotRepeatInvalidNames(t *testing.T) {
+	dir := writeLock(t, "[[package]]\nname = \"bad\x1b]8;;https://e.example\x07name\"\nsource = { git = \"https://github.com/a/b\" }\n\n"+
+		"[[package]]\nname = \"Good_Name.2\"\nsource = { url = \"https://e.example/x.whl\" }\n")
+	assert.Equal(t, []string{InvalidName, "Good_Name.2"}, Unauditable(dir))
+}

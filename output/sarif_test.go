@@ -239,6 +239,9 @@ func TestWeakenedMessageFollowsTheReason(t *testing.T) {
 	assert.Equal(t, "SCA tooling is present but partial: uv.lock installs forked from a git or URL source, which no dependency scanner can look up.", weakenedMessage(unaudited))
 	assert.NotContains(t, weakenedHelp(unaudited), "pull requests")
 
+	repaired := Weakness{Category: "SCA", Verdict: "advisory", Repair: "remove `continue-on-error: true` from the step"}
+	assert.Equal(t, "SCA tooling is present but advisory: it runs but cannot fail the build, so nothing it finds blocks a change. Fix: remove `continue-on-error: true` from the step.", weakenedMessage(repaired))
+
 	notRequired := Weakness{Category: "SAST", Verdict: "partial", Reason: grading.NotRequired}
 	assert.Contains(t, weakenedMessage(notRequired), "so a failing run does not block a pull request.")
 	assert.Contains(t, weakenedHelp(notRequired), "pull requests go unchecked")

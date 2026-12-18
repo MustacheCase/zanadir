@@ -21,10 +21,14 @@ docker run --rm -v "$PWD:/repo" mustachecase/zanadir scan --dir /repo
 ```
 
 ```
-Coverage 9/11 - 2 categories need attention:
-...
+Coverage 9/11 - 3 categories need attention:
+
 1 covered category is weakened:
   Secrets Detection is advisory (.github/workflows/ci.yml)
+    Fix: remove `continue-on-error: true` from the step.
+
+2 categories are not covered:
+...
 ```
 
 The image is published for `linux/amd64` and `linux/arm64`, so it runs natively on Apple Silicon and ARM runners.
@@ -65,7 +69,7 @@ docker run --rm -v "$PWD:/repo" mustachecase/zanadir scan --dir /repo -c /repo/.
 Use the action rather than the image directly:
 
 ```yaml
-- uses: mustachecase/zanadir-action@v1.41
+- uses: mustachecase/zanadir-action@v1.45
   with:
     dir: .
 ```

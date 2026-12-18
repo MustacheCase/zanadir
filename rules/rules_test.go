@@ -217,6 +217,36 @@ func TestCustomRulesAreChecked(t *testing.T) {
 		{"exitsZeroUnless without runMatches", func(r *rules.FileRule) {
 			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{UnknownWhen: "--config"}
 		}, "needs runMatches"},
+		{"exitsZeroUnless never without commands or packages", func(r *rules.FileRule) {
+			r.ApplyOn = []string{rules.FieldArtifactName}
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true}
+		}, "needs Job.Run or Job.Package"},
+		{"exitsZeroUnless never with runMatches", func(r *rules.FileRule) {
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, RunMatches: "--fail"}
+		}, "never cannot be set"},
+		{"exitsZeroUnless never with input", func(r *rules.FileRule) {
+			r.ApplyOn = []string{rules.FieldJobPackage}
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, Input: "arguments"}
+		}, "never cannot be set"},
+		{"exitsZeroUnless never with unknownWhen", func(r *rules.FileRule) {
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, UnknownWhen: "--config"}
+		}, "never cannot be set"},
+		{"exitsZeroUnless never with configFiles", func(r *rules.FileRule) {
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, ConfigFiles: []string{"acme.yaml"}}
+		}, "never cannot be set"},
+		{"exitsZeroUnless never with hookRewrites", func(r *rules.FileRule) {
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, HookRewrites: true}
+		}, "never cannot be set"},
+		{"exitsZeroUnless never with failWith", func(r *rules.FileRule) {
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{Never: true, FailWith: "--fail"}
+		}, "never cannot be set"},
+		{"failWith that would not make the tool fail", func(r *rules.FileRule) {
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{RunMatches: "--exit-code[= ]+0*[1-9]", FailWith: "--exit-code 0"}
+		}, "does not match runMatches"},
+		{"separateStep without failWith", func(r *rules.FileRule) {
+			r.ApplyOn = []string{rules.FieldJobPackage}
+			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{RunMatches: "^true$", Input: "test", SeparateStep: true}
+		}, "separateStep needs input and failWith"},
 		{"exitsZeroUnless input without packages", func(r *rules.FileRule) {
 			r.ExitsZeroUnless = &rules.FileExitsZeroUnless{RunMatches: "--fail", Input: "arguments"}
 		}, "input needs Job.Package in applyOn"},
@@ -263,6 +293,17 @@ func TestCustomRuleExitsZeroInput(t *testing.T) {
 			assert.True(t, rule.ExitsZero.RunMatches.MatchString("--fail"))
 		})
 	}
+	t.Run("never on Job.Package without input", func(t *testing.T) {
+		rs, err := rules.NewRulesService(rules.FileRule{
+			ID: "acme", ApplyOn: []string{rules.FieldJobPackage}, Categories: []string{"SAST"}, Regex: "acme/action",
+			ExitsZeroUnless: &rules.FileExitsZeroUnless{Never: true},
+		})
+		require.NoError(t, err)
+		rule := findRule(t, rs, "acme")
+		require.NotNil(t, rule.ExitsZero)
+		assert.True(t, rule.ExitsZero.Never)
+		assert.Nil(t, rule.ExitsZero.RunMatches)
+	})
 }
 
 func TestRuleEcosystemsValidation(t *testing.T) {

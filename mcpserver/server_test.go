@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/MustacheCase/zanadir/handler"
 	"github.com/MustacheCase/zanadir/internal/testrepo"
@@ -122,6 +125,23 @@ func TestScanReturnsTheJSONReport(t *testing.T) {
 	assert.Equal(t, []string{"github"}, report.Platforms)
 	assert.Equal(t, []struct{ Category, Verdict string }{{"Secrets Detection", "advisory"}}, report.Weakened)
 	assert.NotContains(t, report.Uncovered, struct{ ID string }{"Performance Testing"}, "excluded")
+}
+
+// A report quotes the repository, so it goes to the model with a note that
+// those values are data, and bounded in size.
+func TestToolResultsAreMarkedAndBounded(t *testing.T) {
+	dir := repo(t)
+	serveFrom(t, dir)
+	replies := session(t, callMessage(1, "scan", map[string]any{"dir": dir}))
+	require.Len(t, replies[0].Result.Content, 2)
+	assert.Equal(t, untrustedNote, replies[0].Result.Content[1].Text)
+
+	assert.Equal(t, "short", bounded("short"))
+	long := "a" + strings.Repeat("é", maxText)
+	cut := bounded(long)
+	assert.True(t, utf8.ValidString(cut), "cut on a rune boundary")
+	assert.Less(t, len(cut), maxText+100)
+	assert.Contains(t, cut, fmt.Sprintf("[truncated: the result was %d bytes", len(long)))
 }
 
 func TestToolsReadTheDefaultDirectory(t *testing.T) {
@@ -329,4 +349,102 @@ func TestOnlySkillsFetchesSkillFiles(t *testing.T) {
 
 	replies := session(t, callMessage(3, "skills", map[string]any{"repo": "o/r"}))
 	assert.True(t, replies[0].Result.IsError, "a directory that cannot be read")
+}
+
+// A path outside gets the same answer whether or not it exists.
+func TestConfineDoesNotRevealWhatIsOutside(t *testing.T) {
+	base, outside := repo(t), repo(t)
+	_, errExisting := confine(base, outside)
+	_, errMissing := confine(base, filepath.Join(outside, "missing"))
+	require.Error(t, errExisting)
+	require.Error(t, errMissing)
+	assert.Contains(t, errMissing.Error(), "is outside")
+	assert.NotContains(t, errMissing.Error(), "no such file")
+
+	require.NoError(t, os.Symlink(outside, filepath.Join(base, "link")))
+	_, err := confine(base, "link")
+	assert.ErrorContains(t, err, "is outside")
+
+	require.NoError(t, os.MkdirAll(filepath.Join(base, "sub"), 0o755))
+	require.NoError(t, os.Symlink(filepath.Join(base, "sub"), filepath.Join(base, "alias")))
+	got, err := confine(base, "alias")
+	require.NoError(t, err)
+	realSub, err := filepath.EvalSymlinks(filepath.Join(base, "sub"))
+	require.NoError(t, err)
+	assert.Equal(t, realSub, got, "the resolved path is what gets read")
+
+	realBase, err := filepath.EvalSymlinks(base)
+	require.NoError(t, err)
+	got, err = confine(base, filepath.Join(realBase, "sub"))
+	require.NoError(t, err, "a path given in resolved form is inside")
+	assert.Equal(t, realSub, got)
+
+	_, err = confine(filepath.Join(base, "missing"), ".")
+	assert.Error(t, err)
+}
+
+// blockSetup makes the one tool call a test makes wait until the test ends.
+// A stopped call runs on, so the stub is restored only once it returns.
+func blockSetup(t *testing.T) <-chan struct{} {
+	entered, release, exited := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	oldSetup := setup
+	t.Cleanup(func() {
+		<-entered
+		close(release)
+		<-exited
+		setup = oldSetup
+	})
+	setup = func(...rules.FileRule) (*handler.Handler, error) {
+		close(entered)
+		<-release
+		defer close(exited)
+		return nil, errors.New("released")
+	}
+	return entered
+}
+
+func TestAToolCallTimesOut(t *testing.T) {
+	blockSetup(t)
+	old := callTimeout
+	t.Cleanup(func() { callTimeout = old })
+	callTimeout = 20 * time.Millisecond
+
+	replies := session(t, callMessage(1, "scan", nil), map[string]any{"jsonrpc": "2.0", "id": 2, "method": "ping"})
+	require.Len(t, replies, 2)
+	assert.True(t, replies[0].Result.IsError)
+	assert.Equal(t, "the call took longer than 20ms and was stopped", replies[0].Result.Content[0].Text)
+	assert.Len(t, replies[0].Result.Content, 1)
+	assert.Equal(t, 2, replies[1].ID, "messages read during the call are answered after it")
+}
+
+func TestACancelledCallGetsNoReply(t *testing.T) {
+	blockSetup(t)
+	replies := session(t,
+		callMessage(1, "scan", nil),
+		map[string]any{"jsonrpc": "2.0", "method": "notifications/cancelled", "params": map[string]any{"requestId": 9}},
+		"{not json",
+		map[string]any{"jsonrpc": "2.0", "method": "notifications/cancelled", "params": map[string]any{"requestId": 1, "reason": "user stopped it"}},
+		map[string]any{"jsonrpc": "2.0", "id": 2, "method": "ping"},
+	)
+	require.Len(t, replies, 2, "a cancellation for another request does not stop this one")
+	assert.Equal(t, -32700, replies[0].Error.Code)
+	assert.Equal(t, 2, replies[1].ID)
+}
+
+func TestServeStopsDuringACall(t *testing.T) {
+	started := blockSetup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	reader, writer := io.Pipe()
+	defer func() { _ = writer.Close() }()
+	var out bytes.Buffer
+	stopped := make(chan error, 1)
+	go func() { stopped <- Serve(ctx, reader, &out, Options{}) }()
+	line, err := json.Marshal(callMessage(1, "scan", nil))
+	require.NoError(t, err)
+	_, err = writer.Write(append(line, '\n'))
+	require.NoError(t, err)
+	<-started
+	cancel()
+	assert.ErrorIs(t, <-stopped, context.Canceled)
+	assert.Empty(t, out.String())
 }

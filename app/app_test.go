@@ -2,10 +2,13 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"syscall"
 	"testing"
 
@@ -16,6 +19,7 @@ import (
 	"github.com/MustacheCase/zanadir/rules"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewApp(t *testing.T) {
@@ -267,6 +271,30 @@ func TestMCPCommandServesWithTheVersion(t *testing.T) {
 	assert.Error(t, mcpCmd.Args(mcpCmd, []string{"scan"}))
 }
 
+func TestHookCommandReportsErrorsOnStderrOnly(t *testing.T) {
+	oldRun, oldIn, oldOut, oldErr := runHook, hookInput, stdout, stderr
+	t.Cleanup(func() { runHook, hookInput, stdout, stderr = oldRun, oldIn, oldOut, oldErr })
+	var out, errOut bytes.Buffer
+	stdout, stderr = &out, &errOut
+	hookInput = bytes.NewBufferString("input")
+	var read string
+	runHook = func(_ context.Context, in io.Reader, w io.Writer) error {
+		data, _ := io.ReadAll(in)
+		read = string(data)
+		_, _ = io.WriteString(w, "decision")
+		return nil
+	}
+	hookCmd.Run(hookCmd, nil)
+	assert.Equal(t, "input", read)
+	assert.Equal(t, "decision", out.String())
+	assert.Empty(t, errOut.String())
+
+	runHook = func(context.Context, io.Reader, io.Writer) error { return errors.New("no git") }
+	hookCmd.Run(hookCmd, nil)
+	assert.Equal(t, "zanadir hook: no git\n", errOut.String())
+	assert.Contains(t, hookCmd.Long, "PostToolUse", "the plugin's launcher looks for this to tell a zanadir that has the command")
+}
+
 func TestCheckSkills(t *testing.T) {
 	dir := t.TempDir()
 	assert.NoError(t, os.MkdirAll(dir+"/skills/a", 0o755))
@@ -294,6 +322,7 @@ func TestCheckSkills(t *testing.T) {
 	assert.Error(t, checkSkills(&config.Config{Dir: dir + "/absent"}))
 
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CLAUDE_CODE_PLUGIN_CACHE_DIR", "")
 	home := t.TempDir()
 	assert.NoError(t, os.MkdirAll(home+"/.claude/skills", 0o755))
 	assert.NoError(t, os.Symlink(dir+"/skills/a", home+"/.claude/skills/a"))
@@ -308,4 +337,46 @@ func TestSkillsCommandIsRegistered(t *testing.T) {
 	assert.Equal(t, "skills", cmd.Name())
 	assert.NotNil(t, cmd.Flags().Lookup("enforce"))
 	assert.NotNil(t, cmd.Flags().Lookup("repo"))
+}
+
+// --compare fetches the base too, at its ref, and removes both copies.
+func TestRunFetchesTheComparedBaseAndRemovesIt(t *testing.T) {
+	code := exitCode(t)
+	var asked []remote.Repository
+	removed := map[string]bool{}
+	fetchRepository = func(_ context.Context, repo remote.Repository, _ string, _ remote.Options) (string, func(), error) {
+		asked = append(asked, repo)
+		dir := "/tmp/" + cmp.Or(repo.Ref, "head")
+		return dir, func() { removed[dir] = true }, nil
+	}
+	t.Cleanup(func() { fetchRepository = remote.FetchWith })
+	compareConfig := func(*cobra.Command) (*config.Config, error) {
+		return &config.Config{Repo: &remote.Repository{Owner: "o", Name: "r"}, Compare: "main"}, nil
+	}
+	var base string
+	run(compareConfig, func(cfg *config.Config) error { base = cfg.CompareDir; return nil })(&cobra.Command{}, nil)
+
+	assert.Equal(t, []remote.Repository{{Owner: "o", Name: "r"}, {Owner: "o", Name: "r", Ref: "main"}}, asked)
+	assert.Equal(t, "/tmp/main", base)
+	assert.Equal(t, map[string]bool{"/tmp/head": true, "/tmp/main": true}, removed)
+	assert.Equal(t, -1, *code)
+}
+
+func TestFetchBaseOfALocalCheckout(t *testing.T) {
+	removed := fakeFetch(t, nil)
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+	_, _, err := fetchBase(context.Background(), &config.Config{Dir: dir, Compare: "main"})
+	assert.ErrorContains(t, err, "use --compare-dir")
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[remote \"origin\"]\n\turl = git@github.com:o/r.git\n"), 0o600))
+	got, remove, err := fetchBase(context.Background(), &config.Config{Dir: dir, Compare: "main"})
+	require.NoError(t, err)
+	assert.Equal(t, "/tmp/fetched", got)
+	remove()
+	assert.True(t, *removed)
+
+	fakeFetch(t, errors.New("not found"))
+	_, _, err = fetchBase(context.Background(), &config.Config{Dir: dir, Compare: "nope"})
+	assert.EqualError(t, err, "fetching the base nope: not found")
 }

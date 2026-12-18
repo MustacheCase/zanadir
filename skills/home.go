@@ -26,7 +26,8 @@ func RunHome(home string) Report {
 	return Report{Skills: Names(found), Findings: findings}
 }
 
-// DiscoverHome finds the skills under home's HomeDirs, shown as ~/.claude/...
+// DiscoverHome finds the skills under home's HomeDirs and installed Claude Code
+// plugins, shown as ~/.claude/... or plugin <name>@<marketplace>/skills/...
 // Agents follow a symlinked skill directory, so it is read where it points;
 // a skill reached twice is reported once.
 func DiscoverHome(home string) []*Skill {
@@ -39,6 +40,7 @@ func DiscoverHome(home string) []*Skill {
 		}
 		found = append(found, walkHome(dir, shown, 0, seen)...)
 	}
+	found = append(found, discoverClaudePlugins(home, seen)...)
 	return found
 }
 

@@ -123,6 +123,32 @@ func TestMatchRunCommands(t *testing.T) {
 	assert.Equal(t, "SCA", findings[0].Category)
 }
 
+func TestMatchFollowedCommandsForTheRuleTheyExpandTo(t *testing.T) {
+	m := matcher.NewMatchService()
+	for _, tt := range []struct {
+		name, command string
+		expansion     []string
+		pattern       string
+		want          bool
+	}{
+		{"grade the matching expansion", "npm run eslint", []string{"eslint . || true"}, `\beslint\b`, true},
+		{"keep wrapper when expansion does not match", "npm test", []string{"node scripts/runner.js"}, `\bnpm test\b`, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rule := &rules.Rule{
+				ID: "wrapper-test", Regex: regexp.MustCompile(tt.pattern),
+				ApplyOn: []string{rules.FieldJobRun}, Categories: []string{"Unit Tests"},
+			}
+			job := &models.Job{
+				Run:      tt.command + "\n" + tt.expansion[0],
+				Followed: []models.FollowedCommand{{Command: tt.command, Expansion: tt.expansion}},
+			}
+			findings := m.Match([]*models.Artifact{{Jobs: []*models.Job{job}}}, []*rules.Rule{rule})
+			assert.Equal(t, tt.want, len(findings) > 0)
+		})
+	}
+}
+
 func TestMatchStepEnvironment(t *testing.T) {
 	m := matcher.NewMatchService()
 	rule := &rules.Rule{
@@ -339,10 +365,30 @@ func TestQuotedPathsUseExistingCatalogueRules(t *testing.T) {
 		{`"/tmp/k6/" run load.js`, models.CategoryTitle("Performance Testing"), false},
 		{`"./bin/trivy" fs .`, models.CategoryTitle("SCA"), true},
 		{`"./bin/trivy" fs --scanners secret .`, models.CategoryTitle("SCA"), false},
+		{`sbt -v "testOnly foo.BarSpec"`, models.CategoryTitle("Unit Tests"), true},
+		{`./mill -ij1 "__.test"`, models.CategoryTitle("Unit Tests"), true},
+		{`sbt -v "Test/compile"`, models.CategoryTitle("Unit Tests"), false},
 	} {
 		found := matcher.NewMatchService().Match([]*models.Artifact{{Jobs: []*models.Job{{Run: tt.run}}}}, rs.GetCategoryRules(tt.category))
 		assert.Equal(t, tt.want, len(found) > 0, tt.run)
 	}
+}
+
+func TestQuotedFlagValueStillMatchesTheRule(t *testing.T) {
+	rs, err := rules.NewRulesService()
+	require.NoError(t, err)
+	var guarddog *rules.Rule
+	for _, rule := range rs.GetCategoryRules(models.SCA) {
+		if rule.ID == "guarddog-rule" {
+			guarddog = rule
+		}
+	}
+	require.NotNil(t, guarddog)
+
+	found := matcher.NewMatchService().Match(
+		[]*models.Artifact{{Jobs: []*models.Job{{Run: `guarddog --log-level "debug" pypi scan requests`}}}},
+		[]*rules.Rule{guarddog})
+	assert.Len(t, found, 1)
 }
 
 func TestCommandsAreTheOnesTheRuleMatches(t *testing.T) {

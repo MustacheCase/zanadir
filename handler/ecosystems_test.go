@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MustacheCase/zanadir/config"
@@ -37,6 +38,7 @@ func TestAnalyseSCACoversDetectedLanguages(t *testing.T) {
 		{"immediate subdirectory counts", "      - run: govulncheck ./...\n", "partial", map[string]string{"go.mod": "", "backend/requirements.txt": ""}, "Python"},
 		{"dependency and hidden directories do not count", "      - run: govulncheck ./...\n", "enforcing", map[string]string{"go.mod": "", "node_modules/package.json": "{}", ".tools/requirements.txt": "", "services/api/requirements.txt": ""}, ""},
 		{"no detected languages", "      - run: govulncheck ./...\n", "enforcing", nil, ""},
+		{"source files declare no dependencies", "      - run: govulncheck ./...\n", "enforcing", map[string]string{"src/tool.py": ""}, ""},
 		{"pyproject without dependencies", "      - run: govulncheck ./...\n", "enforcing", map[string]string{"go.mod": "", "pyproject.toml": "[project]\nname = \"harness\"\ndependencies = []\n\n[tool.ruff]\nline-length = 140\n"}, ""},
 		{"pyproject with dependencies", "      - run: govulncheck ./...\n", "partial", map[string]string{"go.mod": "", "pyproject.toml": "[project]\ndependencies = [\n  \"requests\",\n]\n"}, "Python"},
 		{"existing advisory verdict", "      - run: govulncheck ./...\n        continue-on-error: true\n", "advisory", map[string]string{"go.mod": "", "requirements.txt": ""}, ""},
@@ -71,6 +73,47 @@ func TestAnalyseSCACoversDetectedLanguages(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSCAUnknownScannerIsNotReportedAsWeakened(t *testing.T) {
+	dir := testrepo.Write(t, map[string]string{
+		".git/HEAD":         "ref: refs/heads/main\n",
+		"package.json":      `{"dependencies":{"example":"1.0.0"}}`,
+		"package-lock.json": `{}`,
+		"composer.json":     `{}`,
+		"composer.lock":     `{}`,
+		".github/workflows/ci.yml": `name: CI
+on: pull_request
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.m.outputs.mode }}
+    steps:
+      - id: m
+        run: echo "mode=heavy" >> "$GITHUB_OUTPUT"
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm audit --audit-level=high
+  backend:
+    runs-on: ubuntu-latest
+    needs: [scope]
+    if: needs.scope.outputs.mode == 'heavy'
+    steps:
+      - uses: actions/checkout@v7
+      - run: composer audit --no-dev
+`,
+	})
+	h, err := Setup()
+	require.NoError(t, err)
+	result, err := h.analyse(&config.Config{Dir: dir}, func(string, ...interface{}) {}, nil)
+	require.NoError(t, err)
+	assert.False(t, slices.ContainsFunc(result.weaknesses, func(w output.Weakness) bool { return w.Category == "SCA" }), "an unreadable scanner is not a gap")
+	index := slices.IndexFunc(result.covered, func(c output.Coverage) bool { return c.Category == "SCA" })
+	require.NotEqual(t, -1, index)
+	assert.Equal(t, string(grading.Unknown), result.covered[index].Verdict)
 }
 
 func TestAnalyseDependabotSecurityUpdatesMatchesConfiguration(t *testing.T) {
@@ -192,4 +235,54 @@ func TestSCAEcosystemGapDoesNotChangeCoverageScore(t *testing.T) {
 	assert.Equal(t, score.Of(before.skipped, len(before.suggestions)), score.Of(after.skipped, len(after.suggestions)))
 	require.Len(t, after.weaknesses, 1)
 	assert.Equal(t, string(grading.Partial), after.weaknesses[0].Verdict)
+}
+
+func TestSCAGapNamesOnlyWhatDependabotUpdates(t *testing.T) {
+	dependabotYML := func(ecosystem string) map[string]string {
+		return map[string]string{".github/dependabot.yml": "version: 2\nupdates:\n  - package-ecosystem: " + ecosystem + "\n    directory: /\n"}
+	}
+	for _, tt := range []struct {
+		name    string
+		bot     map[string]string
+		claimed bool
+	}{
+		{"Dependabot updates another language", dependabotYML("npm"), false},
+		{"Dependabot updates the uncovered language", dependabotYML("gradle"), true},
+		{"security updates in settings cover every ecosystem", map[string]string{models.DependabotSecurityUpdatesFile: "npm\n"}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			files := map[string]string{
+				".git/HEAD": "ref: refs/heads/main\n",
+				"go.mod":    "", "build.gradle": "",
+				".github/workflows/ci.yml": "on: pull_request\njobs:\n  scan:\n    steps:\n      - run: govulncheck ./...\n",
+			}
+			for path, content := range tt.bot {
+				files[path] = content
+			}
+			dir := testrepo.Write(t, files)
+			h, err := Setup()
+			require.NoError(t, err)
+			result, err := h.analyse(&config.Config{Dir: dir}, func(string, ...interface{}) {}, nil)
+			require.NoError(t, err)
+			require.Len(t, result.weaknesses, 1)
+			assert.Contains(t, result.weaknesses[0].Reason, "Java dependencies")
+			assert.Equal(t, tt.claimed, strings.Contains(result.weaknesses[0].Reason, "Dependabot covers them"), result.weaknesses[0].Reason)
+		})
+	}
+}
+
+func TestSCAGapFromTwoWorkflowsNamesNoSingleFile(t *testing.T) {
+	dir := testrepo.Write(t, map[string]string{
+		".git/HEAD": "ref: refs/heads/main\n",
+		"go.mod":    "", "requirements.txt": "", "build.gradle": "",
+		".github/workflows/go.yml": "on: pull_request\njobs:\n  scan:\n    steps:\n      - run: govulncheck ./...\n",
+		".github/workflows/py.yml": "on: pull_request\njobs:\n  scan:\n    steps:\n      - run: pip-audit\n",
+	})
+	h, err := Setup()
+	require.NoError(t, err)
+	result, err := h.analyse(&config.Config{Dir: dir}, func(string, ...interface{}) {}, nil)
+	require.NoError(t, err)
+	require.Len(t, result.weaknesses, 1)
+	assert.Contains(t, result.weaknesses[0].Reason, "govulncheck, pip-audit check only Go, Python")
+	assert.Empty(t, result.weaknesses[0].Location)
 }

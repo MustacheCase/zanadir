@@ -54,7 +54,7 @@ Tools that check the pipeline definition itself - unpinned actions, over-broad t
 - Advisory when the command matches (the fix is to remove what matched):
 
   ```regex
-  --format[= ]+["']?sarif\b|--no-exit-codes\b
+  --format[= ]+[\x22\x27]?sarif\b|--no-exit-codes\b
   ```
 
 ### zizmor

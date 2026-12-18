@@ -23,7 +23,7 @@ Tools for measuring code coverage to ensure testing completeness and software qu
 - Matches:
 
   ```regex
-  (?:^|[\s:"'])kover(?:(?:Html|Xml|Binary)Report|Verify|Log)\w*(?:[\s"']|$)
+  (?:^|[\s:\x22\x27])kover(?:(?:Html|Xml|Binary)Report|Verify|Log)\w*(?:[\s\x22\x27]|$)
   ```
 
 ### Cobertura

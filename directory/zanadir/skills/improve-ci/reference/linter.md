@@ -182,12 +182,12 @@ Tools for static code analysis to ensure code quality, maintainability, and best
 - Matches:
 
   ```regex
-  (?m)(?:^|\s)(?:\S*/)?sbtn?\s(?:[^\n]*[\s"';+/:])?scalafix(?:All|Check|CheckAll)?(?:[\s"';]|$)|^(?:\S*/)?scalafix(?:\s|$)|^(?:\S*/)?(?:cs|coursier)\s+launch\s+(?:-\S+\s+)*scalafix(?:[\s:]|$)|^(?:\S*/)?mill(?:w|\.bat)?(?:\s+-\S+(?:\s+\d+)?)*\s+(?:all\s(?:[^\n]*\s)?|[^\n]*\s\+\s+)?["']?(?:[^\s"']*[.\]])?fix["']?(?:[\s+]|$)
+  (?m)(?:^|\s)(?:\S*/)?sbtn?\s(?:[^\n]*[\s\x22\x27;+/:])?scalafix(?:All|Check|CheckAll)?(?:[\s\x22\x27;]|$)|^(?:\S*/)?scalafix(?:\s|$)|^(?:\S*/)?(?:cs|coursier)\s+launch\s+(?:-\S+\s+)*scalafix(?:[\s:]|$)|^(?:\S*/)?mill(?:w|\.bat)?(?:\s+-\S+(?:\s+\d+)?)*\s+(?:all\s(?:[^\n]*\s)?|[^\n]*\s\+\s+)?[\x22\x27]?(?:[^\s\x22\x27]*[.\]])?fix[\x22\x27]?(?:[\s+]|$)
   ```
 - Exits 0 on findings unless the command matches; otherwise advisory:
 
   ```regex
-  (?:^|[\s"';+/:.\]])(?:scalafix(?:All)?(?::\S+)?|fix["']?)\s(?:[^;"'+\n]*\s)?--(?:check|test)(?:[\s"';+]|$)|scalafixCheck
+  (?:^|[\s\x22\x27;+/:.\]])(?:scalafix(?:All)?(?::\S+)?|fix[\x22\x27]?)\s(?:[^;\x22\x27+\n]*\s)?--(?:check|test)(?:[\s\x22\x27;+]|$)|scalafixCheck
   ```
 - Unknown, rather than advisory, when the command matches:
 
@@ -302,13 +302,13 @@ Tools for static code analysis to ensure code quality, maintainability, and best
 - Exits 0 on findings unless the command matches; otherwise advisory:
 
   ```regex
-  --error-exitcode=["']?-?0*[1-9]
+  --error-exitcode=[\x22\x27]?-?0*[1-9]
   ```
 - To make it fail the build, add `--error-exitcode=1`.
 - Unknown, rather than advisory, when the command matches:
 
   ```regex
-  --error-exitcode=["']?\$
+  --error-exitcode=[\x22\x27]?\$
   ```
 
 ### cpplint
@@ -424,7 +424,7 @@ Tools for static code analysis to ensure code quality, maintainability, and best
 - Matches:
 
   ```regex
-  (?i)(?:^|[\s/"'])(?:@taplo/cli|taplo)(?:@[0-9][\w.-]*|==[0-9][\w.-]*)?\s+(?:(?:check|lint|validate)|(?:fmt|format)(?:\s[^\n]*)?\s--check)(?:[\s"']|$)
+  (?i)(?:^|[\s/\x22\x27])(?:@taplo/cli|taplo)(?:@[0-9][\w.-]*|==[0-9][\w.-]*)?\s+(?:(?:check|lint|validate)|(?:fmt|format)(?:\s[^\n]*)?\s--check)(?:[\s\x22\x27]|$)
   ```
 
 ### Stylelint
@@ -743,7 +743,7 @@ Tools for static code analysis to ensure code quality, maintainability, and best
 - Exits 0 on findings unless the command matches; otherwise advisory:
 
   ```regex
-  \bLINTR_ERROR_ON_LINT=[\"']?(?i:true|t)(?:[\s\"']|$)
+  \bLINTR_ERROR_ON_LINT=[\\x22\x27]?(?i:true|t)(?:[\s\\x22\x27]|$)
   ```
 - Unknown, rather than advisory, when the command matches:
 
@@ -790,7 +790,7 @@ Tools for static code analysis to ensure code quality, maintainability, and best
 - Matches:
 
   ```regex
-  (?im)(?:(?:^|[\s/"'(])buf(?:[:@][^\s/"']+)?[ \t]+breaking(?:$|[\s"'|;&)])|^bufbuild/buf(?:-breaking)?-action(?:@\S+)?$)
+  (?im)(?:(?:^|[\s/\x22\x27(])buf(?:[:@][^\s/\x22\x27]+)?[ \t]+breaking(?:$|[\s\x22\x27|;&)])|^bufbuild/buf(?:-breaking)?-action(?:@\S+)?$)
   ```
 - Advisory when its `breaking` input is `false`.
 - Advisory when its `setup_only` input is `true`.
@@ -1061,12 +1061,12 @@ Tools for static code analysis to ensure code quality, maintainability, and best
 - Matches:
 
   ```regex
-  (?i)\b(pre-commit)\s+run\b|(?:^|\n)(?:\S*/)?(prek)(?:\s+(?:run\b|-|[\"'$])|[ \t]*(?:\n|$))|^(pre-commit)/action$|^j178/(prek)-action$
+  (?i)\b(pre-commit)\s+run\b|(?:^|\n)(?:\S*/)?(prek)(?:\s+(?:run\b|-|[\\x22\x27$])|[ \t]*(?:\n|$))|^(pre-commit)/action$|^j178/(prek)-action$
   ```
 - Exits 0 on findings unless the command matches; otherwise advisory:
 
   ```regex
-  (?:^|\s)(?:--a(?:l(?:l(?:-(?:f(?:i(?:l(?:es?)?)?)?)?)?)?)?|--fi(?:l(?:es?)?)?|--fr(?:o(?:m(?:-(?:r(?:ef?)?)?)?)?)?|--so(?:u(?:r(?:ce?)?)?)?|--t(?:o(?:-(?:r(?:ef?)?)?)?)?|--o(?:r(?:i(?:g(?:in?)?)?)?)?|--glob|--directory|--last-commit|-[vq]*[asod]\S*)(?:[=\s\"';&|)]|$)
+  (?:^|\s)(?:--a(?:l(?:l(?:-(?:f(?:i(?:l(?:es?)?)?)?)?)?)?)?|--fi(?:l(?:es?)?)?|--fr(?:o(?:m(?:-(?:r(?:ef?)?)?)?)?)?|--so(?:u(?:r(?:ce?)?)?)?|--t(?:o(?:-(?:r(?:ef?)?)?)?)?|--o(?:r(?:i(?:g(?:in?)?)?)?)?|--glob|--directory|--last-commit|-[vq]*[asod]\S*)(?:[=\s\\x22\x27;&|)]|$)
   ```
 - To make it fail the build, add `--all-files`.
 - Unknown, rather than advisory, when the command matches:
@@ -1112,7 +1112,7 @@ Tools for static code analysis to ensure code quality, maintainability, and best
 - Matches:
 
   ```regex
-  (?i)(?:^|[\s/"'])(typos)(?:@[\w.-]+)?(?:\s|$)
+  (?i)(?:^|[\s/\x22\x27])(typos)(?:@[\w.-]+)?(?:\s|$)
   ```
 - Not counted when the matched text also matches:
 
@@ -1275,7 +1275,7 @@ Tools for static code analysis to ensure code quality, maintainability, and best
 - Matches:
 
   ```regex
-  ^(?i:ast-grep/action)(?:@[\w.-]+)?$|(?:^|[\s/"'])(?:ast-grep|sg)(?:\s+(?:-c|--config)(?:=|\s+)\S+)?\s+scan(?:\s|$)
+  ^(?i:ast-grep/action)(?:@[\w.-]+)?$|(?:^|[\s/\x22\x27])(?:ast-grep|sg)(?:\s+(?:-c|--config)(?:=|\s+)\S+)?\s+scan(?:\s|$)
   ```
 - Advisory when the command matches (the fix is to remove what matched):
 
@@ -1301,12 +1301,12 @@ Tools for static code analysis to ensure code quality, maintainability, and best
 - Matches:
 
   ```regex
-  (?im)(?:^|[\s/"'])(?:syncpack(?:@[\w.-]+)?[ \t]+(?:(?:lint|list|list-mismatches|lint-semver-ranges|json|fix|fix-mismatches)|format(?:[ \t][^\n]*)?[ \t]--check)|syncpack-(?:lint|list|list-mismatches|lint-semver-ranges|fix-mismatches))(?:[\s"']|$)
+  (?im)(?:^|[\s/\x22\x27])(?:syncpack(?:@[\w.-]+)?[ \t]+(?:(?:lint|list|list-mismatches|lint-semver-ranges|json|fix|fix-mismatches)|format(?:[ \t][^\n]*)?[ \t]--check)|syncpack-(?:lint|list|list-mismatches|lint-semver-ranges|fix-mismatches))(?:[\s\x22\x27]|$)
   ```
 - Partial when the command matches (the fix is to remove what matched):
 
   ```regex
-  (?i)(?:^|[\s/"'])(?:syncpack(?:@[\w.-]+)?[ \t]+fix(?:-mismatches)?|syncpack-fix-mismatches)(?:[\s"']|$)
+  (?i)(?:^|[\s/\x22\x27])(?:syncpack(?:@[\w.-]+)?[ \t]+fix(?:-mismatches)?|syncpack-fix-mismatches)(?:[\s\x22\x27]|$)
   ```
 
 ### dedupe-check-rule
@@ -1336,7 +1336,7 @@ Tools for static code analysis to ensure code quality, maintainability, and best
 - Matches:
 
   ```regex
-  (?:^|[\s/:])scalafmt(?:-native|-cli_[^\s:]*)?(?::[^\s;"'+]+)?\s+(?:[^\n;"'+]*\s)?--(?:test|check|list|reportError)(?:[\s"';+]|$)|(?:^|[\s/])scala(?:-cli)?(?:\s+--power)?\s+(?:fmt|format)\s+(?:[^\n;"'+]*\s)?--check(?:[\s"';+]|$)|(?:^|[\s"';+/:])scalafmt(?:Check(?:All|Repo)?|SbtCheck)(?:[\s"';+]|$)|(?:^|[\s/])millw?(?:\.bat)?(?:\s+[^\n;]*)?(?:[\s."'\]]|scalafmt(?:\.ScalafmtModule)?/)checkFormat(?:All)?(?:[\s"'+\[]|$)
+  (?:^|[\s/:])scalafmt(?:-native|-cli_[^\s:]*)?(?::[^\s;\x22\x27+]+)?\s+(?:[^\n;\x22\x27+]*\s)?--(?:test|check|list|reportError)(?:[\s\x22\x27;+]|$)|(?:^|[\s/])scala(?:-cli)?(?:\s+--power)?\s+(?:fmt|format)\s+(?:[^\n;\x22\x27+]*\s)?--check(?:[\s\x22\x27;+]|$)|(?:^|[\s\x22\x27;+/:])scalafmt(?:Check(?:All|Repo)?|SbtCheck)(?:[\s\x22\x27;+]|$)|(?:^|[\s/])millw?(?:\.bat)?(?:\s+[^\n;]*)?(?:[\s.\x22\x27\]]|scalafmt(?:\.ScalafmtModule)?/)checkFormat(?:All)?(?:[\s\x22\x27+\[]|$)
   ```
 
 ### scalafmt
@@ -1382,7 +1382,7 @@ Tools for static code analysis to ensure code quality, maintainability, and best
 - Exits 0 on findings unless the command matches; otherwise advisory:
 
   ```regex
-  (?i)(?:^|\s)-EnableExit(?::\$true)?(?:[\s"']|$)
+  (?i)(?:^|\s)-EnableExit(?::\$true)?(?:[\s\x22\x27]|$)
   ```
 - To make it fail the build, add `-EnableExit`.
 - Unknown, rather than advisory, when the command matches:

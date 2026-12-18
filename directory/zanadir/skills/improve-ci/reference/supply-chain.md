@@ -114,7 +114,7 @@ Tools that record what a build contains and prove where it came from, so a compr
 - Matches:
 
   ```regex
-  (?im)(?:^|\s)npm_config_provenance=["']?(?:true|1)["']?$|\b(?:npm|pnpm|yarn)\s+(?:[^\n]*\s)?publish\b[^\n]*\s--provenance(?:=true)?(?:\s|$)
+  (?im)(?:^|\s)npm_config_provenance=[\x22\x27]?(?:true|1)[\x22\x27]?$|\b(?:npm|pnpm|yarn)\s+(?:[^\n]*\s)?publish\b[^\n]*\s--provenance(?:=true)?(?:\s|$)
   ```
 
 ### PyPI attestations

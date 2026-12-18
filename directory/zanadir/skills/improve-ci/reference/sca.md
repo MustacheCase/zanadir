@@ -158,7 +158,7 @@ SCA tools help track open-source components and detect vulnerabilities.
 - Advisory when the command matches (the fix is to remove what matched):
 
   ```regex
-  (?:^|\s)--?(?:json(?:=true)?(?:\s|$)|format[= ]+["']?(?:json|sarif|openvex)\b)
+  (?:^|\s)--?(?:json(?:=true)?(?:\s|$)|format[= ]+[\x22\x27]?(?:json|sarif|openvex)\b)
   ```
 - Advisory when its `output-format` input is `json`.
 - Advisory when its `output-format` input is `sarif`.

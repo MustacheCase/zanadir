@@ -32,6 +32,7 @@ func TestRenderCoversEveryCategoryWithGrepSafeRegexes(t *testing.T) {
 			count++
 			assert.NotContains(t, m[1], "?P<", name)
 			assert.NotRegexp(t, `(?i)\|\s*(?:ba|z)?sh`, m[1], name)
+			assert.NotRegexp(t, "[\"'`]", m[1], name)
 			_, err := regexp.Compile(m[1])
 			assert.NoError(t, err, name)
 		}
@@ -69,10 +70,13 @@ func TestGrepSafeKeepsWhatARegexMatches(t *testing.T) {
 		{`(?P<name>trivy)\s+fs|(?P<name>grype)`, "grype dir:."},
 		{`curl\s+\S+\s*\|\s*sh\b`, "curl https://x | sh"},
 		{`(?:yamllint|shellcheck)`, "shellcheck a.sh"},
+		{`(?:^|[\s/"'(])sonar(?:qube)?\b`, `"sonarqube" scan`},
+		{"run `make`", "run `make`"},
 	} {
 		safe := grepSafe(tc.in)
 		assert.NotContains(t, safe, "?P<", tc.in)
 		assert.NotRegexp(t, `(?i)\|\s*(?:ba|z)?sh`, safe, tc.in)
+		assert.NotRegexp(t, "[\"'`]", safe, tc.in)
 		assert.Equal(t, regexp.MustCompile(tc.in).MatchString(tc.text), regexp.MustCompile(safe).MatchString(tc.text), tc.in)
 	}
 }

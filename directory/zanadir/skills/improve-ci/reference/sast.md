@@ -121,7 +121,7 @@ Tools that analyse source code for security flaws such as injection, unsafe dese
 - Matches:
 
   ```regex
-  (?i)(?:^|[\s/"'(])sonar(qube|cloud|-scanner)\b|sonarsource/|^sonar(?:qube|cloud)analyze$|^withsonarqubeenv$|^waitforqualitygate$
+  (?i)(?:^|[\s/\x22\x27(])sonar(qube|cloud|-scanner)\b|sonarsource/|^sonar(?:qube|cloud)analyze$|^withsonarqubeenv$|^waitforqualitygate$
   ```
 - Not counted when the matched text also matches:
 

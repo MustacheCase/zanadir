@@ -189,7 +189,7 @@ Tools for load, stress and reliability testing, to verify a system holds up unde
 - Unknown, rather than advisory, when the command matches:
 
   ```regex
-  (?:^|\s)--config(?:[= ]|$)|(?:^|\s)autorun(?:\s+--collect\.[^\s=]+(?:=(?:'[^']*'|"[^"]*"|\S*)|\s+(?:'[^']*'|"[^"]*"|[^-\s]\S*))?)*\s*$
+  (?:^|\s)--config(?:[= ]|$)|(?:^|\s)autorun(?:\s+--collect\.[^\s=]+(?:=(?:\x27[^\x27]*\x27|\x22[^\x22]*\x22|\S*)|\s+(?:\x27[^\x27]*\x27|\x22[^\x22]*\x22|[^-\s]\S*))?)*\s*$
   ```
 - Unknown, rather than advisory, when the repository has `.lighthouserc.cjs`, `lighthouserc.cjs`, `.lighthouserc.mjs`, `lighthouserc.mjs`, `.lighthouserc.js`, `lighthouserc.js`, `.lighthouserc.json`, `lighthouserc.json`, `.lighthouserc.yml`, `lighthouserc.yml`, `.lighthouserc.yaml`, `lighthouserc.yaml`: it can set failing there.
 

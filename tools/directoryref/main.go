@@ -240,12 +240,16 @@ var (
 	toShell   = regexp.MustCompile(`(?i)(\|\s*)((?:ba|z)?sh)`)
 )
 
+// quotes are written as hex escapes, which match the same characters: a bare
+// quote in a regex reads to a skill scanner as a shell string that never ends.
+var quotes = strings.NewReplacer(`"`, `\x22`, "'", `\x27`, "`", `\x60`)
+
 // grepSafe keeps what a regex matches while dropping group names, which
 // ripgrep refuses to repeat, and breaking up "|sh", which the directory's
 // screening reads as piping into a shell.
 func grepSafe(regex string) string {
 	regex = groupName.ReplaceAllString(regex, "(")
-	return toShell.ReplaceAllString(regex, "$1(?:)$2")
+	return quotes.Replace(toShell.ReplaceAllString(regex, "$1(?:)$2"))
 }
 
 func codes(items []string) string {

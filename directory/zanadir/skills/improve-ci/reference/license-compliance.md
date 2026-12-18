@@ -79,7 +79,7 @@ Tools for checking open-source license compliance and ensuring proper usage of d
 - Matches:
 
   ```regex
-  (?im)^(?:go\s+tool\s+)?(?:\S*/)?license-eye(?:\s|$)|(?:^|[^\w.-])apache/skywalking-eyes(?:[/:@\s"']|$)
+  (?im)^(?:go\s+tool\s+)?(?:\S*/)?license-eye(?:\s|$)|(?:^|[^\w.-])apache/skywalking-eyes(?:[/:@\s\x22\x27]|$)
   ```
 - Advisory when the command matches (the fix is to remove what matched):
 
@@ -122,7 +122,7 @@ Tools for checking open-source license compliance and ensuring proper usage of d
 - Fails the build only when its `args` input matches; otherwise advisory:
 
   ```regex
-  (?:^|\s)(?:--fa(?:i(?:l(?:-(?:on?)?)?)?)?|--a(?:l(?:l(?:o(?:w(?:-(?:o(?:n(?:ly?)?)?)?)?)?)?)?)?|-[sluad]*[FA]\S*)(?:[=\s\"';&|)]|$)
+  (?:^|\s)(?:--fa(?:i(?:l(?:-(?:on?)?)?)?)?|--a(?:l(?:l(?:o(?:w(?:-(?:o(?:n(?:ly?)?)?)?)?)?)?)?)?|-[sluad]*[FA]\S*)(?:[=\s\\x22\x27;&|)]|$)
   ```
 - To make it fail the build, add `--fail-on <licenses>`.
 

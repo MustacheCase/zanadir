@@ -28,7 +28,7 @@ Tools and frameworks for unit testing in CI pipelines.
 - Matches:
 
   ```regex
-  (?i)\b(?:go|cargo|dotnet)\s+test\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?test\b|\bcomposer\s+(?:(?:run|run-script)\s+)?test\b|\bphp\s+artisan\s+test\b|\b(?:pytest|rspec|phpunit|pest|jest|mocha|vitest|ctest|tox)\b|\b(mvnw?)\s[^\n]*\b(?:test|verify)\b|\b(gradlew?)\s[^\n]*\b(?:test|check)\b|\b(mvnw?)\s(?:[^\n]*\s)?(?:package|install|deploy)(?:\s|$)|\b(gradlew?)\s(?:[^\n]*\s)?(?:\S*:)?build(?:\s|$)|\b(sbtn?)(?:\.bat)?\s(?:[^\n]*?[\s"';+/:])?(?-i:test(?:Full|Only|Quick)?)(?:[\s"';]|$)|\b(mill)w?(?:\.bat)?\s(?:[^\n]*?[\s."'\]])?(?-i:test(?:Forked|Local|Cached|Only)?)(?:[\s"'+\[]|$)|\b(scala-cli(?:\s+--power)?\s+(?-i:test))(?:\s|$)|\bpython[\d.]*(?:\s+(?:-[WX]\s+\S+|-\S+))*\s+-m\s+(unittest)\b|\b(?:bun|deno|swift|mix|flutter|dart|hatch|gleam)\s+test\b|(?:^|[\s/])(nox)(?:\s+(?:-p|--python)(?:=|\s+)\S+)*(?:\s+--(?:\s|$)|\s*$)|(?:^|[\s/])(nox)(?:\s+(?:[^\s-]\S*|-[^\s-]\S*|--\S+))*\s+(?:-[a-z]*[se]|--sessions?)(?:=|\s+)(?:[^\s-]\S*\s+)*(?:[^\s-]\S*[-_])?(?:unit(?:tests?)?|tests?)(?:[-_(]\S*)?(?:\s|$)|\bbundle\s+exec\s+rspec\b|\bmeson\s+test\b|(?:^|[\s/])(rake|rails)\s+(?:[^\s-]\S*\s+)*(?-i:test(?::[\w:-]+)?)(?:\s|$)|(?:^|[\s/])(xcodebuild)\s(?:[^\n]*\s)?(?-i:test(?:-without-building)?)(?:\s|$)|\b(zig)\s+(?:build\b[^\n]*\s)?test(?:\s|$)|\brun[-_]tests?\.sh\b|\bcargo\s+nextest\s+(?:run|r)\b|\bcargo\s+(?:-\S+\s+)*miri\s+(?:test|nextest\s+(?:run|r))\b|(?:^|\n)\(?\s*(?:(?:npx|time|xargs)\s+)?(?:\S*/)?(bats)(?:\s|$)|(?:^|\n)\(?\s*(?:(?:npx|time|xargs)\s+)?(?:\S*/)?(gotestsum)(?:\s|$)|\bgo\s+run\s+gotest\.tools/(gotestsum)\b|(?:^|[\s/])(playwright\s+test)\b|(?:^|[\s/$])(cabal)\s+(?:(?:v[12]|new)-)?test(?:\s|$)|(?:^|[\s/])(stack)\s+(?:--(?:stack-yaml|resolver|snapshot|compiler|work-dir|arch)\s+\S+\s+|-\S+\s+)*test(?:\s|$)|(?:^|[\s/])(stack)\s+(?:--(?:stack-yaml|resolver|snapshot|compiler|work-dir|arch)\s+\S+\s+|-\S+\s+)*build\s(?:[^\n]*\s)?--test(?:\s|$)|(?:^|[\s/])(dune)\s+(?:test|runtest|build\s(?:[^\n]*\s)?@@?(?:\S*/)?runtest)(?:\s|$)|(?:^|\n)\(?\s*(?:(?:time|xargs)\s+)?(?:lua(?:jit|\d[\d.]*)?\s+)?(?:\S*/)?(busted)(?:\s|$)|(?:^|[\s/])(luarocks)\s+(?:(?:--(?:lua-version|lua-dir|tree|project-tree|server|only-server|global-config|user-config)\s+\S+|-\S+)\s+)*test(?:\s|$)|\bhelm\s+unittest\b|\bdocker\s+run\b[^\n]*\s(helmunittest/helm-unittest)(?:[:@\s]|$)|(?:^|[\s/])(bazel)(?:isk)?\s+(?:-\S+\s+)*(?:test|coverage)(?:\s|$)
+  (?i)\b(?:go|cargo|dotnet)\s+test\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?test\b|\bcomposer\s+(?:(?:run|run-script)\s+)?test\b|\bphp\s+artisan\s+test\b|\b(?:pytest|rspec|phpunit|pest|jest|mocha|vitest|ctest|tox)\b|\b(mvnw?)\s[^\n]*\b(?:test|verify)\b|\b(gradlew?)\s[^\n]*\b(?:test|check)\b|\b(mvnw?)\s(?:[^\n]*\s)?(?:package|install|deploy)(?:\s|$)|\b(gradlew?)\s(?:[^\n]*\s)?(?:\S*:)?build(?:\s|$)|\b(sbtn?)(?:\.bat)?\s(?:[^\n]*?[\s\x22\x27;+/:])?(?-i:test(?:Full|Only|Quick)?)(?:[\s\x22\x27;]|$)|\b(mill)w?(?:\.bat)?\s(?:[^\n]*?[\s.\x22\x27\]])?(?-i:test(?:Forked|Local|Cached|Only)?)(?:[\s\x22\x27+\[]|$)|\b(scala-cli(?:\s+--power)?\s+(?-i:test))(?:\s|$)|\bpython[\d.]*(?:\s+(?:-[WX]\s+\S+|-\S+))*\s+-m\s+(unittest)\b|\b(?:bun|deno|swift|mix|flutter|dart|hatch|gleam)\s+test\b|(?:^|[\s/])(nox)(?:\s+(?:-p|--python)(?:=|\s+)\S+)*(?:\s+--(?:\s|$)|\s*$)|(?:^|[\s/])(nox)(?:\s+(?:[^\s-]\S*|-[^\s-]\S*|--\S+))*\s+(?:-[a-z]*[se]|--sessions?)(?:=|\s+)(?:[^\s-]\S*\s+)*(?:[^\s-]\S*[-_])?(?:unit(?:tests?)?|tests?)(?:[-_(]\S*)?(?:\s|$)|\bbundle\s+exec\s+rspec\b|\bmeson\s+test\b|(?:^|[\s/])(rake|rails)\s+(?:[^\s-]\S*\s+)*(?-i:test(?::[\w:-]+)?)(?:\s|$)|(?:^|[\s/])(xcodebuild)\s(?:[^\n]*\s)?(?-i:test(?:-without-building)?)(?:\s|$)|\b(zig)\s+(?:build\b[^\n]*\s)?test(?:\s|$)|\brun[-_]tests?\.sh\b|\bcargo\s+nextest\s+(?:run|r)\b|\bcargo\s+(?:-\S+\s+)*miri\s+(?:test|nextest\s+(?:run|r))\b|(?:^|\n)\(?\s*(?:(?:npx|time|xargs)\s+)?(?:\S*/)?(bats)(?:\s|$)|(?:^|\n)\(?\s*(?:(?:npx|time|xargs)\s+)?(?:\S*/)?(gotestsum)(?:\s|$)|\bgo\s+run\s+gotest\.tools/(gotestsum)\b|(?:^|[\s/])(playwright\s+test)\b|(?:^|[\s/$])(cabal)\s+(?:(?:v[12]|new)-)?test(?:\s|$)|(?:^|[\s/])(stack)\s+(?:--(?:stack-yaml|resolver|snapshot|compiler|work-dir|arch)\s+\S+\s+|-\S+\s+)*test(?:\s|$)|(?:^|[\s/])(stack)\s+(?:--(?:stack-yaml|resolver|snapshot|compiler|work-dir|arch)\s+\S+\s+|-\S+\s+)*build\s(?:[^\n]*\s)?--test(?:\s|$)|(?:^|[\s/])(dune)\s+(?:test|runtest|build\s(?:[^\n]*\s)?@@?(?:\S*/)?runtest)(?:\s|$)|(?:^|\n)\(?\s*(?:(?:time|xargs)\s+)?(?:lua(?:jit|\d[\d.]*)?\s+)?(?:\S*/)?(busted)(?:\s|$)|(?:^|[\s/])(luarocks)\s+(?:(?:--(?:lua-version|lua-dir|tree|project-tree|server|only-server|global-config|user-config)\s+\S+|-\S+)\s+)*test(?:\s|$)|\bhelm\s+unittest\b|\bdocker\s+run\b[^\n]*\s(helmunittest/helm-unittest)(?:[:@\s]|$)|(?:^|[\s/])(bazel)(?:isk)?\s+(?:-\S+\s+)*(?:test|coverage)(?:\s|$)
   ```
 - Not counted when the matched text also matches:
 
@@ -38,7 +38,7 @@ Tools and frameworks for unit testing in CI pipelines.
 - Advisory when the command matches (the fix is to remove what matched):
 
   ```regex
-  (?:^|\s)["']?-Dmaven\.test\.failure\.ignore(?:=true)?["']?(?:\s|$)
+  (?:^|\s)[\x22\x27]?-Dmaven\.test\.failure\.ignore(?:=true)?[\x22\x27]?(?:\s|$)
   ```
 
 ### test-results-step-rule
@@ -75,7 +75,7 @@ Tools and frameworks for unit testing in CI pipelines.
 - Not counted when the matched text also matches:
 
   ```regex
-  (?:^|[\s"'(,])--(?:no-tests|install=(?:fake|no))(?:[\s"'),]|$)
+  (?:^|[\s\x22\x27(,])--(?:no-tests|install=(?:fake|no))(?:[\s\x22\x27),]|$)
   ```
 - Advisory when its `error-on` input is `"never"`.
 - Advisory when its `error-on` input is `'never'`.
@@ -122,7 +122,7 @@ Tools and frameworks for unit testing in CI pipelines.
 - Matches:
 
   ```regex
-  Pkg\.test\(|(?:^|[\s/])julia(?:\.exe)?\s[^\n]*?[\s/"']runtests\.jl\b|\binclude\([^\n]*runtests\.jl\b|^julia-actions/julia-runtest$
+  Pkg\.test\(|(?:^|[\s/])julia(?:\.exe)?\s[^\n]*?[\s/\x22\x27]runtests\.jl\b|\binclude\([^\n]*runtests\.jl\b|^julia-actions/julia-runtest$
   ```
 
 ### Pester
@@ -137,7 +137,7 @@ Tools and frameworks for unit testing in CI pipelines.
 - Exits 0 on findings unless the command matches; otherwise advisory:
 
   ```regex
-  (?i)(?:(?:^|\s)-CI(?::\$true)?|-EnableExit)(?:[\s"']|$)
+  (?i)(?:(?:^|\s)-CI(?::\$true)?|-EnableExit)(?:[\s\x22\x27]|$)
   ```
 - To make it fail the build, add `-CI`.
 - Unknown, rather than advisory, when the command matches:

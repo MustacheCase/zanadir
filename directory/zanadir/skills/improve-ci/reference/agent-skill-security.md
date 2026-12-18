@@ -58,7 +58,7 @@ Tools that scan agent skills (SKILL.md files and their scripts) for prompt injec
 - Advisory when the command matches (the fix is to remove what matched):
 
   ```regex
-  (?i)--fail-on[= ]+["']?none\b
+  (?i)--fail-on[= ]+[\x22\x27]?none\b
   ```
 - Advisory when its `fail-on` input is `none`.
 

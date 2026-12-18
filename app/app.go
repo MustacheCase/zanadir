@@ -61,6 +61,22 @@ var hookCmd = &cobra.Command{
 	},
 }
 
+var preCommitCmd = &cobra.Command{
+	Use:   "pre-commit [file]...",
+	Short: "Fails a commit that leaves the repository's CI weaker than the last commit",
+	Long:  "The pre-commit command is a hook for the pre-commit framework (https://pre-commit.com). When one of the staged files is one a scan reads, or no files are given, it compares the working tree with the last commit and, if the commit weakens CI, prints what got worse and exits 1. It exits 0 otherwise, and on anything it cannot check, such as a repository's first commit.",
+	Run: func(cmd *cobra.Command, files []string) {
+		dir, _ := os.Getwd()
+		weaker, err := runPreCommit(cmd.Context(), dir, files, stdout)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "zanadir pre-commit: %v\n", err)
+		}
+		if weaker {
+			exit(1)
+		}
+	},
+}
+
 var fixCmd = &cobra.Command{
 	Use:   "fix",
 	Args:  noArgs,
@@ -85,6 +101,7 @@ var (
 	fetchRepository           = remote.FetchWith
 	serveMCP                  = mcpserver.Run
 	runHook                   = agenthook.Run
+	runPreCommit              = agenthook.PreCommit
 	hookInput       io.Reader = os.Stdin
 	interrupts                = defaultInterrupts
 )
@@ -228,7 +245,7 @@ func addSharedFlags(cmd *cobra.Command) {
 
 // NewApp initializes the CLI application
 func NewApp() *cobra.Command {
-	rootCmd.AddCommand(scanCmd, fixCmd, mcpCmd, skillsCmd, hookCmd)
+	rootCmd.AddCommand(scanCmd, fixCmd, mcpCmd, skillsCmd, hookCmd, preCommitCmd)
 	mcpCmd.Flags().StringP("dir", "d", "", "Repository the tools read when a call names none, and the directory a call's dir must stay inside (optional; default: the working directory)")
 	mcpCmd.Flags().Bool("repo-token", false, "Let repo fetches use GITHUB_TOKEN or GH_TOKEN, so the tools can read private repositories (optional; default: anonymous)")
 	rootCmd.Version = Version()

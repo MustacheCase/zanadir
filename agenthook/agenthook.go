@@ -1,6 +1,7 @@
-// Package agenthook checks a coding agent's edit as a Claude Code PostToolUse
-// hook: when the edited file is one a scan reads, it compares the working tree
-// with the last commit and tells the agent only what the change made worse.
+// Package agenthook checks a change before it lands: a coding agent's edit as a
+// Claude Code PostToolUse hook, or a commit as a pre-commit hook. When a changed
+// file is one a scan reads, it compares the working tree with the last commit
+// and reports only what the change made worse.
 package agenthook
 
 import (
@@ -8,9 +9,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/MustacheCase/zanadir/config"
@@ -57,6 +60,25 @@ func Run(ctx context.Context, in io.Reader, out io.Writer) error {
 	return json.NewEncoder(out).Encode(decision{Decision: "block", Reason: reason(report)})
 }
 
+// PreCommit checks a commit from the pre-commit framework, run in dir with the
+// staged files. When one of them is one a scan reads, or none are given, it
+// writes what the commit makes worse to out and reports whether it did.
+func PreCommit(ctx context.Context, dir string, files []string, out io.Writer) (bool, error) {
+	root, ok := repoRoot(dir)
+	if !ok {
+		return false, errors.New("not in a git repository")
+	}
+	if len(files) > 0 && !slices.ContainsFunc(files, func(f string) bool { return remote.ReadsFile(filepath.ToSlash(f)) }) {
+		return false, nil
+	}
+	report, err := regressions(ctx, root)
+	if err != nil || report == "" {
+		return false, err
+	}
+	_, err = fmt.Fprintf(out, "zanadir: this commit leaves the repository's CI weaker than the last commit.\n%s\n", strings.TrimSpace(report))
+	return true, err
+}
+
 // locate finds the checkout holding the edited file, and the file's path in it.
 func locate(cwd, path string) (string, string, bool) {
 	if path == "" {
@@ -65,13 +87,21 @@ func locate(cwd, path string) (string, string, bool) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(cwd, path)
 	}
-	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+	root, ok := repoRoot(filepath.Dir(path))
+	if !ok {
+		return "", "", false
+	}
+	rel, err := filepath.Rel(root, path)
+	return root, filepath.ToSlash(rel), err == nil
+}
+
+func repoRoot(dir string) (string, bool) {
+	for ; ; dir = filepath.Dir(dir) {
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			rel, err := filepath.Rel(dir, path)
-			return dir, filepath.ToSlash(rel), err == nil
+			return dir, true
 		}
 		if dir == filepath.Dir(dir) {
-			return "", "", false
+			return "", false
 		}
 	}
 }

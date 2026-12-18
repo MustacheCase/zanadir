@@ -113,3 +113,55 @@ func TestTheHookStopsOnAScanError(t *testing.T) {
 	_, err := hook(t, dir, ".github/workflows/ci.yml")
 	assert.ErrorContains(t, err, "not a git repository")
 }
+
+func preCommit(t *testing.T, dir string, files ...string) (bool, string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	weaker, err := PreCommit(context.Background(), dir, files, &out)
+	return weaker, out.String(), err
+}
+
+func TestPreCommitFailsACommitThatWeakensCI(t *testing.T) {
+	dir := committed(t)
+	edit(t, dir, ".github/workflows/ci.yml", strings.Replace(workflow, "gitleaks detect --source .\n", "gitleaks detect --source .\n        continue-on-error: true\n", 1))
+
+	for _, run := range []struct {
+		cwd   string
+		files []string
+	}{
+		{dir, []string{".github/workflows/ci.yml"}},
+		{dir, []string{"README.md", ".github/workflows/ci.yml"}},
+		{dir, nil},
+		{filepath.Join(dir, ".github"), []string{".github/workflows/ci.yml"}},
+	} {
+		weaker, out, err := preCommit(t, run.cwd, run.files...)
+		require.NoError(t, err, run)
+		assert.True(t, weaker, run)
+		assert.Contains(t, out, "zanadir: this commit leaves the repository's CI weaker than the last commit.", run)
+		assert.Contains(t, out, "Secrets Detection was enforcing, now advisory (.github/workflows/ci.yml): remove `continue-on-error: true` from the step.", run)
+	}
+}
+
+func TestPreCommitPassesWhatItNeedNotOrCannotCheck(t *testing.T) {
+	dir := committed(t)
+	edit(t, dir, ".github/workflows/ci.yml", strings.Replace(workflow, "gitleaks detect --source .\n", "gitleaks detect --source . || true\n", 1))
+	weaker, out, err := preCommit(t, dir, "README.md", "docs/guide.md")
+	assert.NoError(t, err)
+	assert.False(t, weaker, "no staged file is one a scan reads")
+	assert.Empty(t, out)
+
+	better := committed(t)
+	edit(t, better, ".github/workflows/ci.yml", workflow+"      - run: go vet ./...\n")
+	weaker, out, err = preCommit(t, better, ".github/workflows/ci.yml")
+	assert.NoError(t, err)
+	assert.False(t, weaker)
+	assert.Empty(t, out)
+
+	_, _, err = preCommit(t, t.TempDir(), "ci.yml")
+	assert.ErrorContains(t, err, "not in a git repository")
+
+	first := testrepo.Write(t, map[string]string{".git/HEAD": "ref: refs/heads/main\n", "ci.yml": "x"})
+	weaker, _, err = preCommit(t, first)
+	assert.ErrorContains(t, err, "git ls-tree", "a repository's first commit")
+	assert.False(t, weaker)
+}

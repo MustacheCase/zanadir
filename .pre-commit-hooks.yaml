@@ -1,0 +1,7 @@
+# Hooks for the pre-commit framework (https://pre-commit.com).
+- id: zanadir
+  name: zanadir
+  description: Fails a commit that leaves the repository's CI weaker than the last commit, such as a security scan that can no longer fail the build.
+  entry: zanadir pre-commit
+  language: golang
+  require_serial: true

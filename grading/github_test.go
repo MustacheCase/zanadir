@@ -174,6 +174,27 @@ jobs:
 	}
 }
 
+// misspell exits 0 on findings unless -error is given (then 2).
+func TestMisspellExitsZeroUnlessError(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"misspell -error .": Enforcing,
+		`find . -name "*.go" -type f | xargs ./misspell -error`: Enforcing,
+		"misspell .":                Advisory,
+		"misspell -w README.md":     Advisory,
+		"misspell -error . || true": Advisory,
+		"curl -L -o ./install-misspell.sh https://git.io/misspell": "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 // Periphery exits 0 on unused code unless --strict is given; a --config file
 // may set strict: true.
 func TestPeripheryExitsZeroUnlessStrict(t *testing.T) {

@@ -3787,6 +3787,37 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldMatch:    []string{"irongut/CodeCoverageSummary"},
 			shouldNotMatch: []string{"irongut/CodeCoverageSummary-extra", "actions/checkout"},
 		},
+		{
+			ruleID: "crystal-spec-rule",
+			shouldMatch: []string{
+				"crystal spec",
+				"bin/crystal spec --order=random spec/std/openssl/",
+				"crystal spec --error-on-warnings --error-trace",
+				"crystal spec spec/models/user_spec.cr",
+			},
+			shouldNotMatch: []string{
+				"crystal build src/app.cr",
+				"crystal tool format --check",
+				"crystal specs",
+				"crystal run spec/helper.cr",
+			},
+		},
+		{
+			ruleID: "ameba-rule",
+			shouldMatch: []string{
+				"ameba",
+				"bin/ameba",
+				"./bin/ameba --fail-level warning src",
+				"lib/ameba/bin/ameba --format github-actions",
+				"crystal-ameba/github-action",
+			},
+			shouldNotMatch: []string{
+				"crystal build lib/ameba/bin/ameba.cr -o bin/ameba.exe",
+				"ameba-performance",
+				"crystal-ameba/github-action-extra",
+				"cat .ameba.yml",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -3907,6 +3938,10 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"r-cmd-check-rule": {
 			"R CMD check --no-manual --no-tests --as-cran workflowr_*.tar.gz", "R CMD check --install=fake pkg_1.0.tar.gz",
 			`R CMD check c("--no-manual", "--no-tests")`, `R CMD check c('--no-tests', '--as-cran')`,
+		},
+		"ameba-rule": {
+			"crystal build lib/ameba/bin/ameba.cr -o bin/ameba",
+			"shards build ameba",
 		},
 	} {
 		rule := findRule(t, rs, id)

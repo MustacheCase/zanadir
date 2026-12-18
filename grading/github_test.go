@@ -4685,3 +4685,28 @@ jobs:
 		assert.Equal(t, expected, verdicts["Linter"], run)
 	}
 }
+
+// crystal spec exits non-zero when a spec fails, and Ameba exits 1 on any
+// issue (both CLI and crystal-ameba/github-action). Building Ameba is not a run.
+func TestCrystalSpecAndAmebaGradeCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		step     string
+		category string
+		expected Verdict
+	}{
+		{"run: crystal spec", "Unit Tests", Enforcing},
+		{"run: crystal spec || true", "Unit Tests", Advisory},
+		{"run: bin/ameba", "Linter", Enforcing},
+		{"uses: crystal-ameba/github-action@v1", "Linter", Enforcing},
+		{"run: crystal build lib/ameba/bin/ameba.cr -o bin/ameba", "Linter", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  crystal:
+    steps:
+      - `+tc.step+`
+`)
+		assert.Equal(t, tc.expected, verdicts[tc.category], tc.step)
+	}
+}

@@ -186,3 +186,9 @@ rules:
     categories: ["Unit Tests"]
     regex: "(?:^|\\s|\\bbin/)cucumber(?:-js)?(?:\\s|$)"
     unless: "(?:^|\\s|\\bbin/)cucumber(?:-js)?\\s(?:.*\\s)?(?:--dry-run|-d)(?:\\s|$)"
+  # crystal spec runs Crystal's specs and exits non-zero when one fails.
+  - id: "crystal-spec-rule"
+    name: "crystal spec"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?:^|[\\s/])crystal\\s+spec(?:\\s|$)"

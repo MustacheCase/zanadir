@@ -45,6 +45,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"mix credo", "mix deps.audit", "mix test", "my-sobelow-wrapper", "mysobelow"},
 		},
 		{
+			ruleID:      "svelte-check-rule",
+			shouldMatch: []string{"svelte-check --tsconfig ./tsconfig.json", "npx svelte-check --fail-on-warnings", "svelte-kit sync && svelte-check --threshold error", "pnpm exec svelte-check"},
+			shouldNotMatch: []string{
+				"svelte-check-action", "@sveltejs/svelte-check-utils",
+			},
+		},
+		{
+			ruleID:      "astro-check-rule",
+			shouldMatch: []string{"npx astro check", "pnpm astro check", "astro check --minimumSeverity error"},
+			shouldNotMatch: []string{
+				"astro build", "npx astro add react", "astro checkout",
+			},
+		},
+		{
 			ruleID: "kingfisher-rule",
 			shouldMatch: []string{
 				"kingfisher scan .", "kingfisher scan --git-history full .",
@@ -1187,6 +1201,35 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"mycodecovx"},
 		},
 		{
+			ruleID: "python-coverage-comment-rule",
+			shouldMatch: []string{
+				"py-cov-action/python-coverage-comment-action",
+				"Py-Cov-Action/python-coverage-comment-action",
+				"ewjoachim/python-coverage-comment-action",
+			},
+			shouldNotMatch: []string{"py-cov-action/python-coverage-comment-action-extra", "actions/checkout"},
+		},
+		{
+			ruleID:         "pytest-coverage-comment-rule",
+			shouldMatch:    []string{"MishaKav/pytest-coverage-comment", "mishakav/pytest-coverage-comment"},
+			shouldNotMatch: []string{"MishaKav/pytest-coverage-comment-extra", "actions/checkout"},
+		},
+		{
+			ruleID:         "vitest-coverage-report-rule",
+			shouldMatch:    []string{"davelosert/vitest-coverage-report-action", "DaveLosert/vitest-coverage-report-action"},
+			shouldNotMatch: []string{"davelosert/vitest-coverage-report-action-extra", "actions/checkout"},
+		},
+		{
+			ruleID:         "lcov-reporter-rule",
+			shouldMatch:    []string{"romeovs/lcov-reporter-action", "RomeoVS/lcov-reporter-action"},
+			shouldNotMatch: []string{"romeovs/lcov-reporter-action-extra", "actions/checkout"},
+		},
+		{
+			ruleID:         "report-lcov-rule",
+			shouldMatch:    []string{"zgosalvez/github-actions-report-lcov", "ZGosalvez/github-actions-report-lcov"},
+			shouldNotMatch: []string{"zgosalvez/github-actions-report-lcov-extra", "actions/checkout"},
+		},
+		{
 			// A bare \btests?\b would count `if test -f` as coverage.
 			ruleID: "unit-test-command-rule",
 			shouldMatch: []string{
@@ -1280,6 +1323,24 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"RAILS_ENV=test bin/rails test",
 				// Bazel and Bazelisk: only test and coverage run tests (#786).
 				"bazel test //...", "bazel test ...", "bazel test  --config=ci //ortools/...", `bazel test //tensorboard/... --test_tag_filters="support_notf"`, "bazel test --test_arg=-test.v //...", "bazelisk test //... --config=skip_android", "bazelisk test --config=ci ...", "bazelisk test ... -c dbg --build_tests_only --test_output=errors", "pnpm bazel test --test_tag_filters=-e2e,-audit //docs/...", "bazel --bazelrc=.github/ci.bazelrc test //...", "bazel test --keep_going //...", "bazel coverage --combined_report=lcov //...", "bazel coverage --config=ci //... --combined_report=lcov --keep_going", "./tools/bazel coverage //go/...", "bazelisk test buildifier:buildifier_test", "bazel test //:buildifier_test",
+				// nox and hatch test run Python tests; nox counts a named
+				// session only when its name says tests (#816).
+				"nox", "uvx nox", "pipx run nox", "python -m nox", "uv run nox",
+				"nox -p 3.12", "nox --python=3.12", "nox -- --cov",
+				"nox -s tests", "nox -s test", "nox -s tests --verbose",
+				"uvx nox -s tests -p 3.12", "nox -s test-${{ matrix.python-version }}",
+				"nox --session unit-${{ matrix.python-version }}", "nox --session=tests-3.12",
+				"nox -e tests", "nox --sessions lint tests", "nox -s lint tests",
+				"nox -s unit_tests-3.12", "nox -s functional_tests",
+				"uvx nox -s test_xvfb -- --browser firefox", "nox -s tests_jpype",
+				"uv run --only-group nox nox -s unit_tests-3.12",
+				"nox -vs tests", "nox -Rs tests", "nox -s unittests", "nox -s unit",
+				"nox -s tests -- -l", "nox -x -s tests",
+				"hatch test", "hatch test --all",
+				"hatch test --python 3.12 --cover-quiet --randomize --parallel --retries 5 --retry-delay 3",
+				"hatch test -i py=3.12 --cover", "python -m hatch test",
+				"hatch test -v -- -s", "hatch test -py 3.11",
+				"hatch test -c -py 3.12 -m integration", "hatch test -v --cover --include python=3.12 tests",
 			},
 			shouldNotMatch: []string{
 				"MIX_ENV=test mix compile", "flutter analyze", "dart analyze", "flutter build apk",
@@ -1336,6 +1397,16 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"bundle exec rake testing", "rails new testapp --skip-test", "bin/rails assets:precompile",
 				"bundle exec rake rubocop",
 				"bazel build //...", "bazelisk build //...", "bazel run //:buildifier.check", "bazel run //third-party:vendor", "bazel query //...", "bazel query 'tests(//...)'", "bazel info workspace", "bazel build //:test", "bazel run //tools:test", "bazel build test/...", "bazel run //cli -- test", "bazel build --config=test //...", "bazel clean --expunge",
+				"nox -s lint", "uvx nox -s lint", "nox -s docs", "nox -s build -- --sdist",
+				"pipx run nox -s docs", "nox -s lint format mypy", "uvx nox -vs codegen-check",
+				"uvx nox -vt proto-check", "nox -t pr_check", "nox -s coverage -- --coverage 97",
+				"nox -s bench", "nox -s release_notes -- --version=1.0", "nox -s lint -- tests/", "nox -s lint -- -s tests", "nox -s lint -- --session tests", "nox -s docs -- -e tests",
+				"nox -s ${{ matrix.session }}", "nox -s", "nox --usage tests",
+				"nox -s check --no-error-on-missing-interpreters -db venv",
+				"rm -rf .nox", "ls .nox/tests",
+				"hatch run test", "hatch run test:cov", "hatch fmt --check",
+				"hatch run types:check", "hatch env create test", "hatch build",
+				"hatch run test_cu13:run", "hatch -e test run lint",
 			},
 		},
 		{
@@ -3589,6 +3660,24 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"vendor/bin/codecept build", "vendor/bin/codecept bootstrap", "codecept runner",
 			},
 		},
+		{
+			ruleID: "reportgenerator-rule",
+			shouldMatch: []string{
+				"reportgenerator -reports:coverage.cobertura.xml -targetdir:coveragereport",
+				`dotnet reportgenerator "-reports:**/coverage.xml" "-targetdir:report"`,
+				"dotnet tool run reportgenerator -reports:x -targetdir:y",
+				"danielpalme/ReportGenerator-GitHub-Action",
+			},
+			shouldNotMatch: []string{
+				"dotnet tool install -g dotnet-reportgenerator-globaltool",
+				"danielpalme/ReportGenerator-GitHub-Action-fork",
+			},
+		},
+		{
+			ruleID:         "codecoveragesummary-rule",
+			shouldMatch:    []string{"irongut/CodeCoverageSummary"},
+			shouldNotMatch: []string{"irongut/CodeCoverageSummary-extra", "actions/checkout"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -3690,6 +3779,9 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 			"gotestsum tool ci-matrix --timing-files 'tests/*.log' --partitions 4",
 			"bin/rails test:prepare", "bundle exec rake test:prepare", "bin/rails db:test:prepare test:prepare",
 			"bazel test --nobuild //...", "bazelisk test //... --build=false",
+			"hatch test --show", "hatch test --show --python 3.12", "hatch test -s",
+			"hatch test -i py=3.12 -s", "nox -s tests --list", "nox -s tests -l",
+			"nox -s tests --install-only", "nox --session tests --json -l",
 		},
 		"unit-test-rule":   {"deploy-test", "publish-test-pypi", "report-test-failure", "tests-result", "set-test-package-matrix", "Snyk Test", "Test GitHub OIDC"},
 		"bundlewatch-rule": {"bundlewatch update-max-sizes", "npx bundlewatch update-max-sizes --write", "pnpm exec bundlewatch update-max-sizes --write --headroom 1KB", "bundlewatch update-max-sizes --config .bundlewatch.config.json"},

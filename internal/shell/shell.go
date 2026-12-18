@@ -105,6 +105,22 @@ func Assigns(command, assignment string) bool {
 	return slices.Contains(words[:leading(words)], assignment)
 }
 
+// assignment matches a right-hand side that only sets a variable: NAME=value,
+// NAME+=value, and the array forms NAME=(a b) and NAME+=(a b).
+var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\+?=`)
+
+// onlyAssignment reports whether rhs, the text after an ||, only sets one
+// variable. A failure recorded that way is still raised later, so the step is
+// not swallowing it: `scan || failed=1` followed by `exit 1` fails the build.
+func onlyAssignment(rhs string) bool {
+	rest := strings.TrimSpace(rhs)
+	if rest == "" || !assignment.MatchString(rest) {
+		return false
+	}
+	value := rest[strings.Index(rest, "=")+1:]
+	return !strings.ContainsAny(value, " \t") || strings.HasPrefix(value, "(")
+}
+
 // leading counts the sudo and VAR=value words before a command's program.
 func leading(words []string) int {
 	n := 0
@@ -560,7 +576,10 @@ func statements(script string) []statement {
 			for len(words) > 0 && conditions[words[0]] {
 				words, conditional = words[1:], true
 			}
-			swallowed := conditional && textReraise < later || handled && lineReraise < or+2 && !groupReraises(text, lineStart+or+2)
+			collected := handled && onlyAssignment(line[or+2:end[0]])
+			swallowed := conditional && textReraise < later ||
+				handled && collected && textReraise < later ||
+				handled && !collected && lineReraise < or+2 && !groupReraises(text, lineStart+or+2)
 			for _, script := range inner {
 				for _, s := range statements(script) {
 					found, owners = append(found, statement{s.command, s.swallowed || masked || swallowed}), append(owners, len(raw)-1)

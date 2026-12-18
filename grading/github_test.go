@@ -79,6 +79,29 @@ jobs:
 	assert.Equal(t, Enforcing, verdicts["License Compliance"])
 }
 
+func TestSvelteAndAstroTypeCheckersGradeOnPullRequests(t *testing.T) {
+	for _, tt := range []struct {
+		name, run string
+		want      Verdict
+	}{
+		{"svelte-check enforces", "svelte-check --tsconfig ./tsconfig.json", Enforcing},
+		{"astro check enforces", "npx astro check", Enforcing},
+		{"swallowed svelte-check is advisory", "svelte-check || true", Advisory},
+		{"installing svelte-check is not covered", "pnpm add -D svelte-check", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    steps:
+      - run: `+tt.run+`
+`)
+			assert.Equal(t, tt.want, verdicts["Linter"])
+		})
+	}
+}
+
 // A continue-on-error expression may or may not let the step fail, so the
 // control is unknown - neither enforcing nor advisory.
 func TestContinueOnErrorExpressionGradesUnknown(t *testing.T) {
@@ -3019,6 +3042,26 @@ jobs:
 	}
 }
 
+func TestCoverageCommentActionsGradeEnforcing(t *testing.T) {
+	for _, action := range []string{
+		"py-cov-action/python-coverage-comment-action",
+		"ewjoachim/python-coverage-comment-action",
+		"MishaKav/pytest-coverage-comment",
+		"davelosert/vitest-coverage-report-action",
+		"romeovs/lcov-reporter-action",
+		"zgosalvez/github-actions-report-lcov",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  coverage:
+    steps:
+      - uses: `+action+`@v1
+`)
+		assert.Equal(t, Enforcing, verdicts["Coverage"], action)
+	}
+}
+
 func TestSbtMillScalaCliGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"sbt +test":                     Enforcing,
@@ -3081,6 +3124,35 @@ func TestHaskellOcamlGleamLuaTestGradesCorrectly(t *testing.T) {
 		"busted --list":                     "",
 		"luarocks test --prepare":           "",
 		"luarocks install busted":           "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
+// nox and hatch test run Python tests and exit non-zero when a test
+// fails; nox counts a named session only when its name says tests, and
+// its --list forms and hatch test --show run nothing (#816).
+func TestNoxHatchTestGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"nox":                             Enforcing,
+		"uvx nox -s tests -p 3.12":        Enforcing,
+		"pipx run nox -s lint tests":      Enforcing,
+		"hatch test --cover":              Enforcing,
+		"hatch test -v -- -s":             Enforcing,
+		"nox -s tests || true":            Advisory,
+		"hatch test || true":              Advisory,
+		"nox -s lint":                     "",
+		"uvx nox -s docs":                 "",
+		"nox -s tests --list":             "",
+		"hatch test --show --python 3.12": "",
+		"hatch run test:cov":              "",
 	} {
 		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
 on: pull_request
@@ -4399,5 +4471,30 @@ jobs:
 			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
 			assert.Equal(t, tc.expected, verdicts["Linter"])
 		})
+	}
+}
+
+func TestReportGeneratorCoverageGradesEnforcing(t *testing.T) {
+	for _, tc := range []struct {
+		step     string
+		expected Verdict
+	}{
+		{"run: reportgenerator -reports:coverage.cobertura.xml -targetdir:coveragereport", Enforcing},
+		{"uses: danielpalme/ReportGenerator-GitHub-Action@v5", Enforcing},
+		{"uses: irongut/CodeCoverageSummary@v1.3.0", Enforcing},
+		{"run: dotnet tool install -g dotnet-reportgenerator-globaltool", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    steps:
+      - `+tc.step+`
+`)
+		if tc.expected == "" {
+			assert.NotContains(t, verdicts, "Coverage", tc.step)
+			continue
+		}
+		assert.Equal(t, tc.expected, verdicts["Coverage"], tc.step)
 	}
 }

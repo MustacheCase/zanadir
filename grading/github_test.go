@@ -3312,6 +3312,25 @@ jobs:
 	}
 }
 
+func TestProveGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"prove -l -r t": Enforcing,
+		"sudo PATH=/usr/local/nginx/sbin:$PATH prove -r t": Enforcing,
+		`LD_LIBRARY_PATH="$NGX_MODULE_PATH" prove -r t`:    Enforcing,
+		"prove -l t || true":                               Advisory,
+		"cpanm --installdeps .":                            "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  perl:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
 // molecule test exits non-zero if any stage fails (#882); installing Molecule
 // runs nothing.
 func TestMoleculeTestGradesCorrectly(t *testing.T) {

@@ -3269,6 +3269,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "prove-rule",
+			shouldMatch: []string{
+				"prove -l -r t", "prove -lr --timer t xt", "prove -I. -r t",
+				"prove -l -j4", "prove", "carton exec prove -l t",
+				"carton exec -- prove -lr t", "perl -S prove -lr t",
+				"./local/bin/prove -l t",
+			},
+			shouldNotMatch: []string{
+				"uv run python tools/change-prover/change_prover/__main__.py prove",
+				"# the census must still prove extinction.", "cpanm --installdeps .",
+				"provenance-check ./dist", "cpanm App::Prove", "yath test",
+			},
+		},
+		{
 			ruleID: "molecule-rule",
 			shouldMatch: []string{
 				"molecule test",

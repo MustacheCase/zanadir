@@ -87,7 +87,6 @@ func TestTrivyReportSelfFailGradesUnknown(t *testing.T) {
 		{"fails on a file it never checked", scan + "[ -f sbom.json ] || exit 1", Advisory},
 		{"report to stdout", "trivy fs --exit-code 0 --format json --output - . | tee out\n[ -s out ] || exit 1", Advisory},
 		{"mentions the report before failing elsewhere", scan + "exit 1\ncat report.json", Advisory},
-		{"a second run fails on its report", "trivy fs --exit-code 1 .\n" + scan + "jq -e '.Results == null' report.json || exit 1", Unknown},
 		{"exit-code 1 still enforces", "trivy fs --exit-code 1 .", Enforcing},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -346,23 +346,16 @@ func weakenedRuns(checks []rules.WeakenedWhen, run string, commands []string) (V
 // the value after --output, -o or --output=.
 var reportOutputFlag = regexp.MustCompile(`(?:^|\s)(?:--output[= ]|-o[= ])\s*("[^"]*"|'[^']*'|\S+)`)
 
-// failsOnReport reports whether the weakened command writes its report to a
-// file and the text after it fails on that file (#852).
-func failsOnReport(checks []rules.WeakenedWhen, run string, raw, commands []string) bool {
-	if raw == nil {
-		raw = commands
-	}
-	for i, command := range commands {
-		if slices.IndexFunc(checks, func(check rules.WeakenedWhen) bool {
-			return check.RunMatches != nil && check.RunMatches.MatchString(command)
-		}) < 0 {
-			continue
-		}
-		start, m := strings.Index(run, raw[i]), reportOutputFlag.FindStringSubmatchIndex(raw[i])
+// failsOnReport reports whether a weakened command writes its report to a
+// file and the text after it fails on that file (#852). weakenedRuns has
+// already found every command weakened.
+func failsOnReport(run string, raw []string) bool {
+	for _, command := range raw {
+		start, m := strings.Index(run, command), reportOutputFlag.FindStringSubmatchIndex(command)
 		if start < 0 || m == nil {
 			continue
 		}
-		path := strings.Trim(raw[i][m[2]:m[3]], `"'`)
+		path := strings.Trim(command[m[2]:m[3]], `"'`)
 		if !strings.ContainsAny(path, "./") {
 			continue
 		}
@@ -387,8 +380,8 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool, to
 	// own, is read whole.
 	run := job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 })
 	commands := []string{run}
+	raw := commands
 	var matched []string
-	var raw []string
 	if rule.Regex != nil {
 		if matched = matcher.Commands(run, rule); len(matched) > 0 {
 			raw = append([]string(nil), matched...)
@@ -404,7 +397,7 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool, to
 		failWith = e.FailWith
 	}
 	if verdict, weakening, weakened := weakenedRuns(rule.Weakened, run, commands); weakened {
-		if failsOnReport(rule.Weakened, run, raw, commands) {
+		if failsOnReport(run, raw) {
 			return Unknown, "", true
 		}
 		return verdict, flagRepair(job, tool, failWith, weakening), true

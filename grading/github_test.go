@@ -1207,6 +1207,36 @@ jobs:
 	assert.Equal(t, Enforcing, verdicts["SAST"], "action")
 }
 
+// -Dmaven.test.failure.ignore lets mvn exit 0 on failing tests (#861).
+func TestMavenTestFailureIgnoreGradesAdvisory(t *testing.T) {
+	workflow := func(run string) string {
+		return "on: pull_request\njobs:\n  build:\n    steps:\n      - run: " + run + "\n"
+	}
+	for run, expected := range map[string]Verdict{
+		"mvn -B test": Enforcing,
+		"mvn -B test -Dmaven.test.failure.ignore=true":               Advisory,
+		"./mvnw verify -Dmaven.test.failure.ignore":                  Advisory,
+		`mvn test "-Dmaven.test.failure.ignore=true"`:                Advisory,
+		"mvn -Dmaven.test.failure.ignore=true -B test":               Advisory,
+		"mvn test -Dmaven.test.failure.ignore=false":                 Enforcing,
+		"mvn test -Dmaven.test.failure.ignored=true":                 Enforcing,
+		"mvn test -Dmaven.test.failure.ignore=true && go test ./...": Enforcing,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow(run))
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+
+	for run, flag := range map[string]string{
+		"mvn -B test -Dmaven.test.failure.ignore=true": "-Dmaven.test.failure.ignore=true",
+		"./mvnw verify -Dmaven.test.failure.ignore":    "-Dmaven.test.failure.ignore",
+		"mvn -Dmaven.test.failure.ignore=true -B test": "-Dmaven.test.failure.ignore=true",
+	} {
+		repair := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow(run))["Unit Tests"].Repair
+		assert.Contains(t, repair, "remove `"+flag+"`", run)
+		assert.NotContains(t, repair, "`mvn", run)
+	}
+}
+
 func TestVultureGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"vulture src tests --min-confidence 80":           Enforcing,

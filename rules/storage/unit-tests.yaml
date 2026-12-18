@@ -47,6 +47,11 @@ rules:
     # tests; busted --list and luarocks test --prepare/--list don't run them (after a bare --
     # luarocks hands the arguments to the test runner); --help only prints usage.
     unless: "(?i)\\bmvnw?\\s[^\\n]*-D(?:skipTests|maven\\.test\\.skip)(?:=true)?(?:\\s|$)|\\bgradlew?\\s[^\\n]*(?:-x|--exclude-task)[= ]?\\s*test(?:\\s|$)|\\bcargo\\s+test\\b[^\\n]*\\s--no-run\\b|\\bcargo\\s+nextest\\s+(?:run|r)\\b[^\\n]*\\s--no-run\\b|\\bcargo\\s+(?:-\\S+\\s+)*miri\\s+(?:test|nextest\\s+(?:run|r))\\b[^\\n]*\\s--no-run\\b|\\bgotestsum\\s+tool\\b|\\btox\\b[^\\n]*(?:\\s-e\\s*|\\s--envlist[= ]?)(?:lint|flake8|pylint|mypy|typing|types?|docs?|pre-commit|precommit|format|fmt|black|isort|ruff|style|pep8|build|package|packaging|release|publish|spell|codespell|bandit|security|safety|audit|manifest|readme|linkcheck|clean)(?:,(?:lint|flake8|pylint|mypy|typing|types?|docs?|pre-commit|precommit|format|fmt|black|isort|ruff|style|pep8|build|package|packaging|release|publish|spell|codespell|bandit|security|safety|audit|manifest|readme|linkcheck|clean))*(?:\\s|$)|\\bplaywright\\s+test\\b[^\\n]*\\s--list\\b|\\bhelm\\s+unittest\\s+--help\\b|(?:^|[\\s/])bazel(?:isk)?\\s[^\\n]*\\s--(?:nobuild|build=(?:false|no|0))(?:\\s|$)|(?:^|[\\s/])hatch\\s+test(?:\\s+(?:[^\\s-]\\S*|-[^\\s-]\\S*|--\\S+))*\\s+(?:-s|--show)(?:\\s|$)|(?:^|[\\s/])nox(?:\\s+(?:[^\\s-]\\S*|-[^\\s-]\\S*|--\\S+))*\\s+(?:-l|--list|--list-sessions|--install-only)(?:\\s|$)|(?:^|[\\s/])(?:rake|rails)\\s(?:[^\\n]*\\s)?test:prepare\\s*$|(?:^|[\\s/$])cabal\\s[^\\n]*\\s--dry-run(?:\\s|$)|(?:^|[\\s/])stack\\s[^\\n]*\\s--(?:no-run-tests|only-dependencies|dependencies-only|only-snapshot|only-configure|dry-run)(?:\\s|$)|(?:^|[\\s/])busted\\s(?:[^\\n]*\\s)?(?:-l|--list)(?:\\s|$)|(?:^|[\\s/])luarocks\\s(?:[^\\n]*\\s)?test\\s+(?:(?:--?)?[^-\\s]\\S*\\s+)*(?:--prepare|-l|--list)(?:\\s|$)|(?:^|[\\s/$])(?:cabal|stack|dune|gleam|luarocks)\\s[^\\n&|;]*\\s--help(?:\\s|$)"
+    # -Dmaven.test.failure.ignore (bare, or =true) runs the tests and reports
+    # failures, but Maven exits 0 (#861).
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)[\"']?-Dmaven\\.test\\.failure\\.ignore(?:=true)?[\"']?(?:\\s|$)"
+        verdict: "advisory"
 
   # Steps that run or publish test results stand in for a test command zanadir
   # cannot see, such as Azure's DotNetCoreCLI test input, a Jenkins junit step

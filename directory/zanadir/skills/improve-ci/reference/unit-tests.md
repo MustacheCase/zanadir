@@ -181,6 +181,46 @@ Tools and frameworks for unit testing in CI pipelines.
   (?:^|[\s/])molecule\s+(?:-\S+\s+)*test(?:\s|$)
   ```
 
+### prove
+
+- Rule `prove-rule`, matched against a run command.
+- Grep for: `prove`
+- Matches:
+
+  ```regex
+  (?m)^(?:carton\s+exec\s+(?:--\s+)?|perl\s+(?:-\S+\s+)*)?(?:\S*/)?prove(?:\s|$)
+  ```
+
+### behave
+
+- Rule `behave-rule`, matched against a run command.
+- Grep for: `behave`, `behave`
+- Matches:
+
+  ```regex
+  (?:^|\s|\bbin/)behave(?:\s|$)|(?:^|\s)-m\s?behave(?:\s|$)
+  ```
+- Not counted when the matched text also matches:
+
+  ```regex
+  (?:^|\s|\bbin/|-m)behave\s(?:.*\s)?(?:--dry-run|-d)(?:\s|$)
+  ```
+
+### Cucumber
+
+- Rule `cucumber-rule`, matched against a run command.
+- Grep for: `cucumber`
+- Matches:
+
+  ```regex
+  (?:^|\s|\bbin/)cucumber(?:-js)?(?:\s|$)
+  ```
+- Not counted when the matched text also matches:
+
+  ```regex
+  (?:^|\s|\bbin/)cucumber(?:-js)?\s(?:.*\s)?(?:--dry-run|-d)(?:\s|$)
+  ```
+
 ## Suggested when the category has no tooling
 
 - [JUnit](https://github.com/junit-team/junit-framework) (Java): A popular testing framework for Java applications.

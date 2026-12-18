@@ -4685,3 +4685,26 @@ jobs:
 		assert.Equal(t, expected, verdicts["Linter"], run)
 	}
 }
+
+// Robot Framework (robot, pabot) exits with the number of failed tests;
+// --nostatusrc makes it exit 0 and --dryrun only validates the suite.
+func TestRobotFrameworkGradesByExitCode(t *testing.T) {
+	workflow := func(run string) string {
+		return "on: pull_request\njobs:\n  acceptance:\n    steps:\n      - run: " + run + "\n"
+	}
+	for run, expected := range map[string]Verdict{
+		"robot --outputdir results tests/":                             Enforcing,
+		"pabot --processes 4 -d results tests":                         Enforcing,
+		"uv run pabot --processes 4 -d ./reports --nostatusrc ./tests": Advisory,
+		"robot tests || true":                                          Advisory,
+		"robot --dryrun tests":                                         "",
+		"pip install robotframework robotframework-pabot":              "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow(run))
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+
+	repair := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml",
+		workflow("uv run pabot --processes 4 -d ./reports --nostatusrc ./tests"))["Unit Tests"].Repair
+	assert.Contains(t, repair, "remove `--nostatusrc`")
+}

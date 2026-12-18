@@ -186,3 +186,14 @@ rules:
     categories: ["Unit Tests"]
     regex: "(?:^|\\s|\\bbin/)cucumber(?:-js)?(?:\\s|$)"
     unless: "(?:^|\\s|\\bbin/)cucumber(?:-js)?\\s(?:.*\\s)?(?:--dry-run|-d)(?:\\s|$)"
+  # Robot Framework: robot and pabot exit with the number of failed tests.
+  # --nostatusrc makes them always exit 0; --dryrun only validates the suite.
+  - id: "robot-framework-rule"
+    name: "Robot Framework"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?:^|[\\s/])(?:robot|pabot)(?:\\s|$)|(?:^|\\s)-m\\s?(?:robot|pabot(?:\\.pabot)?)(?:\\s|$)"
+    unless: "(?:^|\\s)--dryrun(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--nostatusrc(?:\\s|$)"
+        verdict: "advisory"

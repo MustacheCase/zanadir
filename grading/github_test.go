@@ -4568,3 +4568,23 @@ jobs:
 		assert.Equal(t, tc.expected, verdicts["Coverage"], tc.step)
 	}
 }
+
+// PHP-CS-Fixer fails only in check mode: the check command or fix --dry-run.
+// Plain fix rewrites the files and exits 0, so it is not a linter step.
+func TestPhpCsFixerGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"vendor/bin/php-cs-fixer fix --dry-run --diff": Enforcing,
+		"vendor/bin/php-cs-fixer check --diff":         Enforcing,
+		"vendor/bin/php-cs-fixer check --diff || true": Advisory,
+		"vendor/bin/php-cs-fixer fix":                  "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}

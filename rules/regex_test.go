@@ -3597,6 +3597,24 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"./gradlew assembleDebug",
 			},
 		},
+		{
+			ruleID: "reportgenerator-rule",
+			shouldMatch: []string{
+				"reportgenerator -reports:coverage.cobertura.xml -targetdir:coveragereport",
+				`dotnet reportgenerator "-reports:**/coverage.xml" "-targetdir:report"`,
+				"dotnet tool run reportgenerator -reports:x -targetdir:y",
+				"danielpalme/ReportGenerator-GitHub-Action",
+			},
+			shouldNotMatch: []string{
+				"dotnet tool install -g dotnet-reportgenerator-globaltool",
+				"danielpalme/ReportGenerator-GitHub-Action-fork",
+			},
+		},
+		{
+			ruleID:         "codecoveragesummary-rule",
+			shouldMatch:    []string{"irongut/CodeCoverageSummary"},
+			shouldNotMatch: []string{"irongut/CodeCoverageSummary-extra", "actions/checkout"},
+		},
 	}
 
 	for _, tt := range tests {

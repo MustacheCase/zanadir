@@ -20,6 +20,22 @@ rules:
     # Prefix only: cobertura_splitter and coberturaXML are its tools too.
     regex: "(?i)\\bcobertura"
 
+  # ReportGenerator turns coverage files into reports, as a .NET tool or a
+  # GitHub Action. Installing the global tool (dotnet-reportgenerator-globaltool)
+  # is not a run.
+  - id: "reportgenerator-rule"
+    name: "ReportGenerator"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Coverage"]
+    regex: "(?i)^danielpalme/reportgenerator-github-action$|(?:^|[\\s/])reportgenerator(?:\\.exe)?(?:\\s|$)"
+
+  # CodeCoverageSummary summarises a Cobertura file for a pull request.
+  - id: "codecoveragesummary-rule"
+    name: "CodeCoverageSummary"
+    applyOn: ["Job.Package"]
+    categories: ["Coverage"]
+    regex: "(?i)^irongut/codecoveragesummary$"
+
   - id: "codecov-rule"
     name: "Codecov"
     applyOn: ["Artifact.Name", "Job.Package", "Job.Run"]

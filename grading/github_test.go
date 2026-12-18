@@ -4393,3 +4393,28 @@ jobs:
 		})
 	}
 }
+
+func TestReportGeneratorCoverageGradesEnforcing(t *testing.T) {
+	for _, tc := range []struct {
+		step     string
+		expected Verdict
+	}{
+		{"run: reportgenerator -reports:coverage.cobertura.xml -targetdir:coveragereport", Enforcing},
+		{"uses: danielpalme/ReportGenerator-GitHub-Action@v5", Enforcing},
+		{"uses: irongut/CodeCoverageSummary@v1.3.0", Enforcing},
+		{"run: dotnet tool install -g dotnet-reportgenerator-globaltool", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    steps:
+      - `+tc.step+`
+`)
+		if tc.expected == "" {
+			assert.NotContains(t, verdicts, "Coverage", tc.step)
+			continue
+		}
+		assert.Equal(t, tc.expected, verdicts["Coverage"], tc.step)
+	}
+}

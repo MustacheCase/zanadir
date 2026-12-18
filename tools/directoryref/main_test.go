@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/MustacheCase/zanadir/models"
+	"github.com/MustacheCase/zanadir/rules"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -86,4 +87,46 @@ func TestWriteReplacesTheReference(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(root, outDir, "sca.md"))
 	require.NoError(t, err)
 	assert.Equal(t, "new", string(data))
+}
+
+func TestRenderRuleDescribesEveryShape(t *testing.T) {
+	var b strings.Builder
+	renderRule(&b, rules.FileRule{
+		ID: "x-rule", ApplyOn: []string{"Job.Package", "Job.Run "}, Ecosystems: []string{"Go"},
+		Regex: "x", Unless: "y", UnlessPackage: "z", NoPullRequests: true,
+		Weakened: []rules.FileWeakenedWhen{
+			{Input: "fail", Equals: "false", Verdict: "advisory"},
+			{Input: "level", RunMatches: "none", Verdict: "partial"},
+			{RunMatches: "--soft", Verdict: "advisory"},
+			{Verdict: "unknown"},
+		},
+		ExitsZeroUnless: &rules.FileExitsZeroUnless{Input: "args", RunMatches: "--strict", FailWith: "--strict", UnknownWhen: "--config", ConfigFiles: []string{".x.yml"}, HookRewrites: true},
+	}, []string{"x"})
+	renderRule(&b, rules.FileRule{ID: "never-rule", Name: "Never", ApplyOn: []string{"Artifact.Name"}, Regex: "n", ExitsZeroUnless: &rules.FileExitsZeroUnless{Never: true}}, nil)
+	renderRule(&b, rules.FileRule{ID: "cmd-rule", ApplyOn: []string{"Job.Run"}, Regex: "c", ExitsZeroUnless: &rules.FileExitsZeroUnless{RunMatches: "--fail"}}, nil)
+	out := b.String()
+	for _, want := range []string{
+		"### x-rule", "an action or image a step uses, or a run command", "Grep for: `x`", "Covers only these ecosystems: Go",
+		"Not counted when", "Not counted from a workflow name", "Advisory when its `fail` input is `false`.",
+		"Partial when its `level` input matches", "Advisory when the command matches", "Always unknown.",
+		"Fails the build only when its `args` input matches", "add `--strict`", "Unknown, rather than advisory, when the command matches",
+		"has `.x.yml`", "pre-commit hook", "Doesn't support pull request runs.",
+		"### Never", "Never fails a build on its findings", "Exits 0 on findings unless the command matches",
+	} {
+		assert.Contains(t, out, want)
+	}
+}
+
+func TestRenderReportsAnUnreadableRuleFile(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "rules/storage"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "rules/storage/bad.yaml"), []byte("rules: [\n"), 0o644))
+	_, err := render(root)
+	assert.ErrorContains(t, err, "bad.yaml")
+}
+
+func TestWriteReportsAnUnwritableDirectory(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "directory"), nil, 0o644))
+	assert.Error(t, write(root, map[string]string{"sca.md": "x"}))
 }

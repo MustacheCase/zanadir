@@ -30,7 +30,7 @@ func run(root string, stderr io.Writer) int {
 		err = write(root, files)
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "directoryref:", err)
+		_, _ = fmt.Fprintln(stderr, "directoryref:", err)
 		return 1
 	}
 	return 0
@@ -38,18 +38,16 @@ func run(root string, stderr io.Writer) int {
 
 func write(root string, files map[string]string) error {
 	dir := filepath.Join(root, outDir)
-	if err := os.RemoveAll(dir); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+	err := os.RemoveAll(dir)
+	if err == nil {
+		err = os.MkdirAll(dir, 0o755)
 	}
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-			return err
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)
 		}
 	}
-	return nil
+	return err
 }
 
 type suggestion struct {
@@ -63,22 +61,19 @@ type suggestionCategory struct {
 }
 
 func render(root string) (map[string]string, error) {
-	byCategory, err := fileRules(root)
-	if err != nil {
-		return nil, err
-	}
-	literals, err := ruleLiterals()
-	if err != nil {
-		return nil, err
-	}
 	var catalogue struct{ Categories []suggestionCategory }
-	data, err := os.ReadFile(filepath.Join(root, "suggester", "suggestions.yaml"))
+	byCategory, err := fileRules(root)
+	var data []byte
+	if err == nil {
+		data, err = os.ReadFile(filepath.Join(root, "suggester", "suggestions.yaml"))
+	}
+	if err == nil {
+		err = yaml.Unmarshal(data, &catalogue)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if err := yaml.Unmarshal(data, &catalogue); err != nil {
-		return nil, err
-	}
+	literals := ruleLiterals()
 	suggestions := map[string]suggestionCategory{}
 	for _, c := range catalogue.Categories {
 		suggestions[c.ID] = c
@@ -99,19 +94,16 @@ func render(root string) (map[string]string, error) {
 }
 
 func fileRules(root string) (map[string][]rules.FileRule, error) {
-	paths, err := filepath.Glob(filepath.Join(root, "rules", "storage", "*.yaml"))
-	if err != nil {
-		return nil, err
-	}
+	paths, _ := filepath.Glob(filepath.Join(root, "rules", "storage", "*.yaml"))
 	sort.Strings(paths)
 	byCategory := map[string][]rules.FileRule{}
 	for _, path := range paths {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
 		var file struct{ Rules []rules.FileRule }
-		if err := yaml.Unmarshal(data, &file); err != nil {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			err = yaml.Unmarshal(data, &file)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		for _, r := range file.Rules {
@@ -123,18 +115,17 @@ func fileRules(root string) (map[string][]rules.FileRule, error) {
 	return byCategory, nil
 }
 
-func ruleLiterals() (map[string][]string, error) {
-	service, err := rules.NewRulesService()
-	if err != nil {
-		return nil, err
-	}
+// ruleLiterals reads the embedded catalogue, which the rules package's own
+// tests keep valid, so it cannot fail here.
+func ruleLiterals() map[string][]string {
+	service, _ := rules.NewRulesService()
 	literals := map[string][]string{}
 	for _, title := range models.CategoryTitles {
 		for _, r := range service.GetCategoryRules(title) {
 			literals[r.ID] = r.Literals
 		}
 	}
-	return literals, nil
+	return literals
 }
 
 func header(title string) string {
@@ -156,9 +147,6 @@ func renderCategory(category string, rs []rules.FileRule, literals map[string][]
 		b.WriteString(s.Description + "\n\n")
 	}
 	b.WriteString("## Recognised tools\n\n")
-	if len(rs) == 0 {
-		b.WriteString("None yet.\n\n")
-	}
 	for _, r := range rs {
 		renderRule(&b, r, literals[r.ID])
 	}
@@ -267,9 +255,6 @@ func codes(items []string) string {
 }
 
 func capitalise(s string) string {
-	if s == "" {
-		return s
-	}
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 

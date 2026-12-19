@@ -1214,3 +1214,12 @@ rules:
     exitsZeroUnless:
       failWith: "-error"
       runMatches: "(?:^|\\s)-error(?:\\s|$)"
+
+  # Ameba lints Crystal and exits 1 on any issue; the action runs the same
+  # binary. Building it (crystal build ... -o bin/ameba) is not a run.
+  - id: "ameba-rule"
+    name: "Ameba"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])ameba(?:\\s|$)|^crystal-ameba/github-action$"
+    unless: "(?:^|[\\s/])(?:crystal|shards)\\s+build\\b"

@@ -4686,6 +4686,24 @@ jobs:
 	}
 }
 
+func TestLeinAndWasmPackTestGradeCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"lein test": Enforcing,
+		"WASM_BINDGEN_TEST_TIMEOUT=300 wasm-pack test --headless --firefox": Enforcing,
+		"wasm-pack test --node || true":                                     Advisory,
+		"wasm-pack build --target web":                                      "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
 // crystal spec exits non-zero when a spec fails, and Ameba exits 1 on any
 // issue (both CLI and crystal-ameba/github-action). Building Ameba is not a run.
 func TestCrystalSpecAndAmebaGradeCorrectly(t *testing.T) {

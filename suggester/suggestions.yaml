@@ -58,10 +58,6 @@ categories:
         repository: "https://github.com/fossas/fossa-cli"
         description: "An open-source license compliance and security scanner."
 
-      - name: "LicenseFinder"
-        repository: "https://github.com/pivotal/LicenseFinder"
-        description: "A tool to gather and report on dependencies and their licenses."
-
       - name: "Grant"
         repository: "https://github.com/anchore/grant"
         description: "Search an SBOM for licenses and the packages they belong to."
@@ -76,6 +72,9 @@ categories:
       - name: "Docker Scout"
         repository: "https://github.com/docker/scout-action"
         description: "Evaluates images against policies that include out-of-date and end-of-life base images, and recommends a supported replacement."
+      - name: "HeroDevs CLI"
+        repository: "https://github.com/herodevs/cli"
+        description: "Scans a project or SBOM for end-of-life dependencies across ecosystems; the successor to xeol. Needs a free HeroDevs account and reports without failing the build."
 
   - id: "Coverage"
     name: "Code Coverage Tools"
@@ -246,9 +245,6 @@ categories:
       - name: "Cosign"
         repository: "https://github.com/sigstore/cosign"
         description: "Signs and verifies container images and artifacts, keylessly via Sigstore."
-      - name: "SLSA GitHub Generator"
-        repository: "https://github.com/slsa-framework/slsa-github-generator"
-        description: "Produces SLSA provenance for a build, attesting how an artifact was produced."
       - name: "GitHub Artifact Attestations"
         repository: "https://github.com/actions/attest-build-provenance"
         description: "Creates signed build provenance for artifacts directly from a workflow."

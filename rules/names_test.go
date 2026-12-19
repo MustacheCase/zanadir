@@ -80,6 +80,8 @@ func TestToolNamesWhatMatched(t *testing.T) {
 		{"unit-test-command-rule", "luarocks test --local", "luarocks"},
 		{"unit-test-command-rule", "bundle exec rake test", "rake"},
 		{"unit-test-command-rule", "bin/rails db:test:prepare test", "rails"},
+		{"unit-test-command-rule", "lein test", "lein"},
+		{"unit-test-command-rule", "wasm-pack test --node", "wasm-pack"},
 		{"coverage-command-rule", "pytest --cov=app tests", "pytest"},
 		{"coverage-command-rule", "go  test -coverprofile=c.out ./...", "go test"},
 		{"coverage-command-rule", "coverage run -m pytest", "coverage"},

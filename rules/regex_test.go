@@ -3833,6 +3833,36 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"cat .ameba.yml",
 			},
 		},
+		{
+			ruleID: "opa-test-rule",
+			shouldMatch: []string{
+				"opa test policies/ tests/ -v",
+				"opa test --schema build/policy/schema --bundle build/policy",
+				"opa test -v $test ${test/_test.rego/.rego}",
+				"opa test --coverage --threshold 100 test/",
+				"./opa test rules",
+			},
+			shouldNotMatch: []string{
+				"opa eval -d policy.rego \"data.x\"",
+				"opa check policies/",
+				"opa fmt --diff .",
+				"cvat_opa test cvat/apps/*/rules",
+				"conftest test deploy.yaml",
+			},
+		},
+		{
+			ruleID: "regal-rule",
+			shouldMatch: []string{
+				"regal lint policies/",
+				"regal lint --format=github policies",
+				"regal lint --format github .",
+			},
+			shouldNotMatch: []string{
+				"regal version",
+				"regal fix policies/",
+				"regal new rule",
+			},
+		},
 	}
 
 	for _, tt := range tests {

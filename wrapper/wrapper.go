@@ -102,11 +102,18 @@ func (e *Expander) script(dir, script string) {
 	e.depth++
 	defer func() { e.depth-- }()
 	swallowed := shell.SwallowedCommands(script)
+	vars := newScriptVars()
 	for _, command := range shell.Commands(script) {
-		words := unwrap(shell.Words(command))
-		if len(words) == 0 {
+		vars.open(command)
+		if vars.assign(command) {
 			continue
 		}
+		words, ok := resolve(vars.expand(command))
+		vars.write(command)
+		if !ok || len(words) == 0 {
+			continue
+		}
+		written := command
 		if filepath.Base(words[0]) == "cd" {
 			if len(words) > 1 {
 				if next, ok := e.within(dir, words[1]); ok {
@@ -116,9 +123,9 @@ func (e *Expander) script(dir, script string) {
 			continue
 		}
 		before := len(e.lines)
-		e.ignored(swallowed(command), func() { e.follow(dir, words) })
+		e.ignored(swallowed(written), func() { e.follow(dir, words) })
 		if len(e.lines) > before {
-			e.followed = append(e.followed, FollowedCommand{Command: command, Expansion: slices.Clone(e.lines[before:])})
+			e.followed = append(e.followed, FollowedCommand{Command: written, Expansion: slices.Clone(e.lines[before:])})
 		}
 	}
 }
@@ -252,10 +259,47 @@ func unwrap(words []string) []string {
 		for len(words) > 1 && strings.HasPrefix(words[0], "-") {
 			words = words[1:]
 		}
+	case len(words) > 1 && words[0] == "uvx":
+		// uvx takes --from, --with and --python with a value, as in
+		// "uvx --from pre-commit==4.6.2 pre-commit". Only pre-commit is read
+		// through it: other tools keep their uvx command.
+		if i := uvxTool(words[1:]); i >= 0 && words[1+i] == "pre-commit" {
+			words = words[1+i:]
+		}
 	case len(words) > 2 && (words[0] == "pnpm" || words[0] == "yarn" || words[0] == "npm") && (words[1] == "exec" || words[1] == "dlx"):
 		words = words[2:]
 	}
 	return words
+}
+
+// uvxTool returns the index in args of the tool uvx runs, past its flags, or
+// -1 when a flag without a value ends the list.
+func uvxTool(args []string) int {
+	for i := 0; i < len(args); i++ {
+		if !strings.HasPrefix(args[i], "-") {
+			return i
+		}
+		if (args[i] == "--from" || args[i] == "--with" || args[i] == "--python") && i+1 < len(args) {
+			i++
+		}
+	}
+	return -1
+}
+
+// resolve returns the words of the commands a use may stand for. They are
+// read only when every candidate reads the same, so a branch that runs a
+// different command leaves the use unknown.
+func resolve(candidates []string) ([]string, bool) {
+	var words []string
+	for i, c := range candidates {
+		w := unwrap(shell.Words(c))
+		if i == 0 {
+			words = w
+		} else if !slices.Equal(w, words) {
+			return nil, false
+		}
+	}
+	return words, true
 }
 
 // findFile returns the first of names in dir, compared exactly, so a

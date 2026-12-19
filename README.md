@@ -174,7 +174,7 @@ jobs:
   zanadir:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: mustachecase/zanadir-action@v1.45
@@ -231,7 +231,7 @@ jobs:
   guard:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: mustachecase/zanadir-action@v1.45

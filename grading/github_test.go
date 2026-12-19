@@ -4728,3 +4728,29 @@ jobs:
 		assert.Equal(t, tc.expected, verdicts[tc.category], tc.step)
 	}
 }
+
+// ng test and ng lint exit non-zero on a failure; ng lint --force exits 0
+// even with lint errors, so it is only advisory.
+func TestAngularNgTestAndNgLintGradeCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		step     string
+		category string
+		expected Verdict
+	}{
+		{"run: npx ng test --watch=false --browsers=ChromeHeadless", "Unit Tests", Enforcing},
+		{`run: CHROME_BIN="$CHROME_BIN" npx ng test --watch=false`, "Unit Tests", Enforcing},
+		{"run: ng test || true", "Unit Tests", Advisory},
+		{"run: yarn ng lint", "Linter", Enforcing},
+		{"run: ng lint --force", "Linter", Advisory},
+		{"run: ng build", "Unit Tests", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  angular:
+    steps:
+      - `+tc.step+`
+`)
+		assert.Equal(t, tc.expected, verdicts[tc.category], tc.step)
+	}
+}

@@ -1223,3 +1223,13 @@ rules:
     categories: ["Linter"]
     regex: "(?:^|[\\s/])ameba(?:\\s|$)|^crystal-ameba/github-action$"
     unless: "(?:^|[\\s/])(?:crystal|shards)\\s+build\\b"
+
+  # ng lint runs angular-eslint; --force makes it exit 0 on lint errors.
+  - id: "ng-lint-rule"
+    name: "ng lint"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?m)^(?:(?:npx|bunx|pnpm(?:\\s+exec)?|yarn|npm\\s+exec(?:\\s+--)?)\\s+)?(?:\\S*/)?ng\\s+lint(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--force(?:[=\\s]|$)"
+        verdict: "advisory"

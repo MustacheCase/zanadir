@@ -192,3 +192,9 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Unit Tests"]
     regex: "(?:^|[\\s/])crystal\\s+spec(?:\\s|$)"
+  # opa test runs Rego policy tests and exits non-zero when one fails.
+  - id: "opa-test-rule"
+    name: "opa test"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?:^|[\\s/])opa\\s+test(?:\\s|$)"

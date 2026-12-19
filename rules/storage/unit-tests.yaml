@@ -199,7 +199,7 @@ rules:
     name: "Robot Framework"
     applyOn: ["Job.Run"]
     categories: ["Unit Tests"]
-    regex: "(?:^|[\\s/])(?:robot|pabot)(?:\\s|$)|(?:^|\\s)-m\\s?(?:robot|pabot(?:\\.pabot)?)(?:\\s|$)"
+    regex: "(?m)^(?:(?:uv|poetry|pipenv|hatch|pdm)\\s+run\\s+)?(?:\\S*/)?(?:robot|pabot)(?:\\s|$)|(?:^|\\s)-m\\s?(?:robot|pabot(?:\\.pabot)?)(?:\\s|$)"
     unless: "(?:^|\\s)--dryrun(?:\\s|$)"
     weakenedWhen:
       - runMatches: "(?:^|\\s)--nostatusrc(?:\\s|$)"

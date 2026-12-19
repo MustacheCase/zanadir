@@ -3365,7 +3365,7 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"mkdir -p robot/output",
 				"robotidy --check .",
 				"robocop check",
-				"cat robot.log",
+				"cat robot.log", "cd robot", "cd tests/robot",
 			},
 		},
 		{

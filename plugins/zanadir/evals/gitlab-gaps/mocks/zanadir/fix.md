@@ -49,8 +49,8 @@ Workflow Security and Hardening is not covered. Add to .gitlab-ci.yml:
   https://github.com/glsec/glsec
 
 Not covered, with no snippet that fits:
-  License Compliance Tools: no ready-made snippet for this repository; suggested tools: FOSSA, LicenseFinder, Grant.
+  License Compliance Tools: no ready-made snippet for this repository; suggested tools: FOSSA, Grant.
   Code Coverage Tools: no ready-made snippet for this repository; suggested tools: pytest-cov, Codecov, Coveralls.
   Performance and Reliability Testing Tools: no ready-made snippet for this repository; suggested tools: k6, JMeter, Gatling, Apache Bench, Artillery, Taurus.
   Static Application Security Testing: no ready-made snippet for this repository; suggested tools: Semgrep, CodeQL, SonarQube, Bandit.
-  Supply Chain Security and SBOM: no ready-made snippet for this repository; suggested tools: Syft, CycloneDX, Cosign, SLSA GitHub Generator, GitHub Artifact Attestations.
+  Supply Chain Security and SBOM: no ready-made snippet for this repository; suggested tools: Syft, CycloneDX, Cosign, GitHub Artifact Attestations.

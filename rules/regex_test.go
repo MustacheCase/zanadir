@@ -349,6 +349,17 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"docker scout cves", "docker/scout-action", "scouting the eol", "eol scout"},
 		},
 		{
+			ruleID: "herodevs-cli-eol-rule",
+			shouldMatch: []string{
+				"hd scan eol", "hd scan eol --automated --json", "npx @herodevs/cli scan eol --dir .",
+				"npx @herodevs/cli@2.0.10 scan eol", "npx @herodevs/cli", "npx -y @herodevs/cli@latest",
+			},
+			shouldNotMatch: []string{
+				"hd scan sbom", "npx @herodevs/cli scan sbom", "npx @herodevs/cli auth login",
+				"hd auth provision-ci-token", "chd scan eol", "echo @herodevs/cli is great",
+			},
+		},
+		{
 			// The bots are reported by the dependency-bot parser with the tool
 			// name as the whole package. dependabot/fetch-metadata is a real
 			// action for reading pull request metadata, and repositories have

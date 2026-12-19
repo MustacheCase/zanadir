@@ -88,3 +88,85 @@ func TestPreCommitMarksWhatHooksRun(t *testing.T) {
 	assert.Equal(t, []string{"ZANADIR_PRECOMMIT_HOOK=1 stylua || true"}, expand(t, files, "pre-commit run --all-files || true"))
 	assert.Equal(t, []string{"stylua ."}, expand(t, files, "make fmt"), "only a hook is marked")
 }
+
+// A runner picked into a variable in the same script is expanded before the
+// hooks are read, so "${runner[@]}" runs pre-commit as the literal command does.
+func TestPreCommitFollowsAVariableRunner(t *testing.T) {
+	files := map[string]string{".pre-commit-config.yaml": precommitConfig}
+	script := "if [ \"$PYTHON_SETUP\" = true ]; then\n  runner=(uv run --active pre-commit)\nelse\n  runner=(uvx --from pre-commit==4.6.2 pre-commit)\nfi\n\"${runner[@]}\" run --all-files\n"
+	reference := expand(t, files, "pre-commit run --all-files")
+	assert.NotEmpty(t, reference, "the reference must find hooks")
+	assert.Equal(t, reference, expand(t, files, script))
+}
+
+// A variable that is written by something other than a literal is not
+// expanded, so its old value is never read.
+func TestPreCommitForgetsAVariableThatIsWritten(t *testing.T) {
+	files := map[string]string{".pre-commit-config.yaml": precommitConfig}
+	assert.NotEmpty(t, expand(t, files, "pre-commit run --all-files"))
+	assert.Nil(t, expand(t, files, "runner=(pre-commit)\nrunner+=(--all-files)\n\"${runner[@]}\" run --all-files"), "+= is not a literal")
+	assert.Nil(t, expand(t, files, "runner=pre-commit\nread runner\n$runner run --all-files"), "read sets it")
+	assert.Nil(t, expand(t, files, "runner=pre-commit\nrunner=$(cat tool)\n$runner run --all-files"), "a command substitution is not a literal")
+	assert.Nil(t, expand(t, files, "runner=pre-commit\nfor runner in make; do :; done\n$runner run --all-files"), "for sets it")
+}
+
+// Branches are not flattened to the last assignment: a use is read only when
+// every branch runs the same command.
+func TestPreCommitReadsNoBranchThatDiffers(t *testing.T) {
+	files := map[string]string{".pre-commit-config.yaml": precommitConfig}
+	assert.Nil(t, expand(t, files, "if [ -n \"$X\" ]; then\n  runner=(make lint)\nelse\n  runner=(pre-commit)\nfi\n\"${runner[@]}\" run --all-files"))
+	assert.Nil(t, expand(t, files, "runner=(pre-commit)\nif [ -n \"$X\" ]; then\n  runner=(make lint)\nfi\n\"${runner[@]}\" run --all-files"))
+}
+
+// $NAME without braces is a use of the variable too. A quoted "$NAME" is not
+// expanded: the quotes stay on the word, so it is left unknown.
+func TestPreCommitFollowsABareVariableRunner(t *testing.T) {
+	files := map[string]string{".pre-commit-config.yaml": precommitConfig}
+	reference := expand(t, files, "pre-commit run --all-files")
+	assert.NotEmpty(t, reference)
+	assert.Equal(t, reference, expand(t, files, "runner=pre-commit\n$runner run --all-files"))
+}
+
+// uvx is read through only for pre-commit; its flags with a value are skipped.
+func TestUvxReadsPreCommitOnly(t *testing.T) {
+	files := map[string]string{".pre-commit-config.yaml": precommitConfig}
+	reference := expand(t, files, "pre-commit run --all-files")
+	assert.NotEmpty(t, reference)
+	assert.Equal(t, reference, expand(t, files, "uvx --from pre-commit==4.6.2 pre-commit run --all-files"))
+	assert.Equal(t, reference, expand(t, files, "uvx --with foo --python 3.12 pre-commit run --all-files"))
+	assert.Nil(t, expand(t, files, "uvx ruff check ."), "a tool other than pre-commit is not read through uvx")
+	assert.Nil(t, expand(t, files, "uvx --help"), "a uvx with only flags names no tool")
+}
+
+// A quoted scalar is read as its value, quotes removed.
+func TestPreCommitFollowsAQuotedVariableRunner(t *testing.T) {
+	files := map[string]string{".pre-commit-config.yaml": precommitConfig}
+	reference := expand(t, files, "pre-commit run --all-files")
+	assert.NotEmpty(t, reference)
+	assert.Equal(t, reference, expand(t, files, "runner=\"pre-commit\"\n$runner run --all-files"))
+	assert.Equal(t, reference, expand(t, files, "runner='pre-commit'\n${runner} run --all-files"))
+}
+
+// A later literal at the top level of a script replaces the earlier value.
+func TestPreCommitFollowsAReassignedVariable(t *testing.T) {
+	files := map[string]string{".pre-commit-config.yaml": precommitConfig}
+	reference := expand(t, files, "pre-commit run --all-files")
+	assert.NotEmpty(t, reference)
+	assert.Equal(t, reference, expand(t, files, "runner=(make lint)\nrunner=(pre-commit)\n\"${runner[@]}\" run --all-files"))
+}
+
+// Each variable in a command is replaced, so two of them can both be read.
+func TestPreCommitReplacesEachVariableInACommand(t *testing.T) {
+	files := map[string]string{".pre-commit-config.yaml": precommitConfig}
+	reference := expand(t, files, "pre-commit run --all-files")
+	assert.NotEmpty(t, reference)
+	assert.Equal(t, reference, expand(t, files, "runner=pre-commit\nflag=--all-files\n$runner run $flag"))
+	assert.Equal(t, reference, expand(t, files, "runner=pre-commit\nflag=--all-files\n$runner run $flag $flag"), "a repeated use is replaced too")
+}
+
+// A variable with more values than maxCandidates is not expanded at all.
+func TestPreCommitLeavesAVariableWithTooManyValues(t *testing.T) {
+	files := map[string]string{".pre-commit-config.yaml": precommitConfig}
+	script := "runner=(pre-commit)\nif [ -n \"$X\" ]; then\n  runner=(a1)\nelif [ -n \"$Y\" ]; then\n  runner=(a2)\nelif [ -n \"$Y\" ]; then\n  runner=(a3)\nelif [ -n \"$Y\" ]; then\n  runner=(a4)\nelif [ -n \"$Y\" ]; then\n  runner=(a5)\nelif [ -n \"$Y\" ]; then\n  runner=(a6)\nelif [ -n \"$Y\" ]; then\n  runner=(a7)\nelif [ -n \"$Y\" ]; then\n  runner=(a8)\nelif [ -n \"$Y\" ]; then\n  runner=(a9)\nfi\n\"${runner[@]}\" run --all-files\n"
+	assert.Nil(t, expand(t, files, script), "more values than the expansion bound are not read")
+}

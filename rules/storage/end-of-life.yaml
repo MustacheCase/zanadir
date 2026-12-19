@@ -18,3 +18,11 @@ rules:
     applyOn: ["Job.Package", "Job.Run"]
     categories: ["End Of Life"]
     regex: "(?i)\\bscout\\b[^\\n]*\\beol\\b"
+
+  - id: "herodevs-cli-eol-rule"
+    name: "HeroDevs CLI"
+    applyOn: ["Job.Run"]
+    categories: ["End Of Life"]
+    regex: "(?im)(?:(?:^|[\\s/])(?:hd|@herodevs/cli(?:@\\S+)?)\\s+scan\\s+eol(?:\\s|$)|(?:^|\\s)@herodevs/cli(?:@\\S+)?\\s*$)"
+    exitsZeroUnless:
+      never: true

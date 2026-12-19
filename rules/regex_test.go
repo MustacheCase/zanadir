@@ -349,6 +349,17 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"docker scout cves", "docker/scout-action", "scouting the eol", "eol scout"},
 		},
 		{
+			ruleID: "herodevs-cli-eol-rule",
+			shouldMatch: []string{
+				"hd scan eol", "hd scan eol --automated --json", "npx @herodevs/cli scan eol --dir .",
+				"npx @herodevs/cli@2.0.10 scan eol", "npx @herodevs/cli", "npx -y @herodevs/cli@latest",
+			},
+			shouldNotMatch: []string{
+				"hd scan sbom", "npx @herodevs/cli scan sbom", "npx @herodevs/cli auth login",
+				"hd auth provision-ci-token", "chd scan eol", "echo @herodevs/cli is great",
+			},
+		},
+		{
 			// The bots are reported by the dependency-bot parser with the tool
 			// name as the whole package. dependabot/fetch-metadata is a real
 			// action for reading pull request metadata, and repositories have
@@ -1373,6 +1384,8 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"hatch test -i py=3.12 --cover", "python -m hatch test",
 				"hatch test -v -- -s", "hatch test -py 3.11",
 				"hatch test -c -py 3.12 -m integration", "hatch test -v --cover --include python=3.12 tests",
+				"lein test", "lein test :all", "lein test :generative", "lein with-profile dev,recent-clj test", "lein with-profiles +1.11 test",
+				"wasm-pack test --headless --chrome", "wasm-pack test --node", "wasm-pack test --firefox --headless lib/rust/parser",
 			},
 			shouldNotMatch: []string{
 				"MIX_ENV=test mix compile", "flutter analyze", "dart analyze", "flutter build apk",
@@ -1417,6 +1430,8 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"zig build", "zig build -Doptimize=ReleaseFast", "zig build run", "zig build fmt",
 				"zig build test-lib-vt", "zig build test-server", "zig build test_nlua0",
 				"zig build -Dtest-filter=foo install", "zig fmt --check .", "zig version", "zig env",
+				"lein deps", "lein uberjar", "lein test-all", "lein midje",
+				"wasm-pack build ./ffi/wasm", "cargo install wasm-pack", "wasm-pack testing",
 				"xcodebuild build-for-testing -scheme App", "xcodebuild -scheme App build",
 				"xcodebuild -scheme App archive -archivePath build/App.xcarchive",
 				"xcodebuild -exportArchive -archivePath build/App.xcarchive",
@@ -3807,6 +3822,37 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldMatch:    []string{"irongut/CodeCoverageSummary"},
 			shouldNotMatch: []string{"irongut/CodeCoverageSummary-extra", "actions/checkout"},
 		},
+		{
+			ruleID: "crystal-spec-rule",
+			shouldMatch: []string{
+				"crystal spec",
+				"bin/crystal spec --order=random spec/std/openssl/",
+				"crystal spec --error-on-warnings --error-trace",
+				"crystal spec spec/models/user_spec.cr",
+			},
+			shouldNotMatch: []string{
+				"crystal build src/app.cr",
+				"crystal tool format --check",
+				"crystal specs",
+				"crystal run spec/helper.cr",
+			},
+		},
+		{
+			ruleID: "ameba-rule",
+			shouldMatch: []string{
+				"ameba",
+				"bin/ameba",
+				"./bin/ameba --fail-level warning src",
+				"lib/ameba/bin/ameba --format github-actions",
+				"crystal-ameba/github-action",
+			},
+			shouldNotMatch: []string{
+				"crystal build lib/ameba/bin/ameba.cr -o bin/ameba.exe",
+				"ameba-performance",
+				"crystal-ameba/github-action-extra",
+				"cat .ameba.yml",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -3928,6 +3974,10 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"r-cmd-check-rule": {
 			"R CMD check --no-manual --no-tests --as-cran workflowr_*.tar.gz", "R CMD check --install=fake pkg_1.0.tar.gz",
 			`R CMD check c("--no-manual", "--no-tests")`, `R CMD check c('--no-tests', '--as-cran')`,
+		},
+		"ameba-rule": {
+			"crystal build lib/ameba/bin/ameba.cr -o bin/ameba",
+			"shards build ameba",
 		},
 	} {
 		rule := findRule(t, rs, id)

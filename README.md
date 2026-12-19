@@ -152,6 +152,14 @@ brew install mustachecase/zanadir/zanadir
 go install github.com/MustacheCase/zanadir@latest
 ```
 
+Or with [aqua](https://aquaproj.github.io/) or [mise](https://mise.jdx.dev/),
+which both install the release archive and check it against `checksums.txt`:
+
+```sh
+aqua g -i MustacheCase/zanadir
+mise use aqua:MustacheCase/zanadir
+```
+
 When you want it on every pull request, use [zanadir-action](https://github.com/MustacheCase/zanadir-action)
 in GitHub Actions (also on the [GitHub Marketplace](https://github.com/marketplace/actions/zanadir-action)).
 This workflow reports without failing anything:

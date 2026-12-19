@@ -78,11 +78,6 @@
           "description": "An open-source license compliance and security scanner."
         },
         {
-          "name": "LicenseFinder",
-          "repository": "https://github.com/pivotal/LicenseFinder",
-          "description": "A tool to gather and report on dependencies and their licenses."
-        },
-        {
           "name": "Grant",
           "repository": "https://github.com/anchore/grant",
           "description": "Search an SBOM for licenses and the packages they belong to."
@@ -213,11 +208,6 @@
           "name": "Cosign",
           "repository": "https://github.com/sigstore/cosign",
           "description": "Signs and verifies container images and artifacts, keylessly via Sigstore."
-        },
-        {
-          "name": "SLSA GitHub Generator",
-          "repository": "https://github.com/slsa-framework/slsa-github-generator",
-          "description": "Produces SLSA provenance for a build, attesting how an artifact was produced."
         },
         {
           "name": "GitHub Artifact Attestations",

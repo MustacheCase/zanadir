@@ -83,15 +83,13 @@ func (s *scriptVars) assign(command string) bool {
 // open tracks the blocks a command begins and ends, so that an assignment
 // inside one is read as conditional.
 func (s *scriptVars) open(command string) {
-	words := strings.Fields(command)
-	if len(words) == 0 {
-		return
-	}
-	switch {
-	case blockOpen[words[0]]:
-		s.depth++
-	case blockClose[words[0]] && s.depth > 0:
-		s.depth--
+	if words := strings.Fields(command); len(words) > 0 {
+		switch {
+		case blockOpen[words[0]]:
+			s.depth++
+		case blockClose[words[0]] && s.depth > 0:
+			s.depth--
+		}
 	}
 }
 

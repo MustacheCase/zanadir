@@ -12,6 +12,8 @@
   <a href="https://github.com/avelino/awesome-go#continuous-integration"><img src="https://awesome.re/mentioned-badge.svg" alt="Mentioned in Awesome Go"></a>
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-mustachecase-zanadir-3f6714ad/badge.svg)](https://www.tensorblock.co/mcp/servers/github-mustachecase-zanadir-3f6714ad)
+
 zanadir is an open-source CI/CD security tool. It reads a repository's
 pipeline, from GitHub Actions to GitLab CI, and reports which security and
 quality checks are missing, or wired so they cannot fail a build.

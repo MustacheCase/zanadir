@@ -4666,6 +4666,34 @@ jobs:
 	}
 }
 
+// lcov --capture, grcov and kcov collect coverage; lcov's other modes only
+// process data already captured, and installing grcov is not a coverage run.
+func TestLcovGrcovKcovCoverageGradesEnforcing(t *testing.T) {
+	for _, tc := range []struct {
+		step     string
+		expected Verdict
+	}{
+		{"run: sudo lcov --capture --directory . --output-file coverage.info", Enforcing},
+		{"run: RUSTUP_TOOLCHAIN=nightly grcov . --binary-path ./target/debug/ -o lcov.info", Enforcing},
+		{"run: kcov --include-pattern=src coverage ./tests/run.sh", Enforcing},
+		{`run: lcov --remove coverage.info "/usr/*" -o coverage.info`, ""},
+		{"run: cargo install grcov", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    steps:
+      - `+tc.step+`
+`)
+		if tc.expected == "" {
+			assert.NotContains(t, verdicts, "Coverage", tc.step)
+			continue
+		}
+		assert.Equal(t, tc.expected, verdicts["Coverage"], tc.step)
+	}
+}
+
 // PHP-CS-Fixer fails only in check mode: the check command or fix --dry-run.
 // Plain fix rewrites the files and exits 0, so it is not a linter step.
 func TestPhpCsFixerGradesCorrectly(t *testing.T) {

@@ -218,3 +218,14 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Unit Tests"]
     regex: "(?:^|[\\s/])opa\\s+test(?:\\s|$)"
+
+  # Turborepo runs named tasks and fails if any task fails. Match a test task
+  # within one invocation, before any arguments forwarded with a bare --.
+  # Existing workspace expansion can supply more specific test evidence.
+  - id: "turborepo-test-rule"
+    name: "Turborepo"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    preferExpansion: true
+    regex: "(?m)^(?:(?:if|elif|while|until|!)[[:blank:]]+)*(?:(?:npx|bunx|pnpx|(?:pnpm|yarn)(?:[[:blank:]]+(?:exec|dlx))?|npm[[:blank:]]+exec|bun[[:blank:]]+x)[[:blank:]]+(?:(?:--yes|-y|--no-install|--|(?:--package|-p)(?:[[:blank:]]+|=)\\S+)[[:blank:]]+)*)?(?:\\S+/)?turbo(?:@[\\w.-]+)?[[:blank:]]+(?:(?:[\\w@/#:.][\\w@/#:.+-]*|--[\\w-]+=\\S+|(?:--filter|-F|--cwd|--concurrency|--cache-dir|--output-logs|--log-file|--profile)[[:blank:]]+[^\\s-]\\S*|-F\\S+|--(?:affected|only|continue|parallel))[[:blank:]]+)*(?:[@\\w./-]+#)?test(?::[\\w:-]+)?(?:[[:blank:]]|$)"
+    unless: "^(?:(?:if|elif|while|until|!)[[:blank:]]+)*(?:(?:npx|bunx|pnpx|(?:pnpm|yarn)(?:[[:blank:]]+(?:exec|dlx))?|npm[[:blank:]]+exec|bun[[:blank:]]+x)[[:blank:]]+(?:(?:--yes|-y|--no-install|--|(?:--package|-p)(?:[[:blank:]]+|=)\\S+)[[:blank:]]+)*)?(?:\\S+/)?turbo(?:@[\\w.-]+)?[[:blank:]]+(?:(?:prune|gen|generate|ls|query|info|boundaries|link|unlink|login|logout|daemon|telemetry|scan|bin|watch|help|trace|devtools|docs)(?:[[:blank:]]|$)|(?:(?:[^\\s-]\\S*|--?[\\w]\\S*)[[:blank:]]+)*(?:--(?:dry(?:-run)?|graph|help|version)|-h|-V)(?:[[:blank:]=]|$))"

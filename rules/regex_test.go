@@ -3949,6 +3949,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"regal new rule",
 			},
 		},
+		{
+			ruleID: "turborepo-test-rule",
+			shouldMatch: []string{
+				"pnpm turbo run test", "npx turbo test", "turbo run build lint test",
+				"turbo run test:unit --filter=./packages/*", "bunx turbo@2.10.2 run test --affected",
+				"turbo run --filter=app test", "turbo run --filter app test", "turbo run @acme/app#test:unit",
+				"npm exec -- turbo run test -- --dry-run",
+			},
+			shouldNotMatch: []string{
+				"turbo run build", "turbo run lint --filter=test", "turbo run testing", "turbo gen workspace --name test",
+				"git diff -- packages/turbo test", "turbo run build\ndocker build test",
+				"turbo run build -- test", "turbo run build --log-file -- test", "turbo run lint --filter test", "npx -p turbo other-tool test",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -4074,6 +4088,10 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"ameba-rule": {
 			"crystal build lib/ameba/bin/ameba.cr -o bin/ameba",
 			"shards build ameba",
+		},
+		"turborepo-test-rule": {
+			"turbo prune test --docker", "turbo watch test", "pnpm turbo run test --dry=json",
+			"turbo run test --graph", "turbo run test --help",
 		},
 	} {
 		rule := findRule(t, rs, id)

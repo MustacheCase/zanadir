@@ -1409,6 +1409,12 @@ A rule that also matches on `Artifact.Name` can take `unlessPackage`, a regex
 over the workflow's actions: when one matches, the workflow's steps decide and
 its name does not count (`unlessPackage: '^acme/scan-action'`).
 
+Set `preferExpansion: true` on a `Job.Run` rule for a wrapper such as
+`turbo run test`. When an expanded command matches another command rule in
+the same category, the expanded commands supply the evidence for that
+invocation. If no expanded command matches, the wrapper can still count.
+The option defaults to `false`.
+
 An `exitsZeroUnless` with `input` requires `Job.Package` in `applyOn`; it may
 also include `Job.Run` to grade direct commands. Without `input` or `never`, it
 requires `Job.Run`. The `runMatches` regex is required unless `never: true` is

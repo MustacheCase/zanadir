@@ -314,7 +314,7 @@ func runIsSwallowed(rule *rules.Rule, job *models.Job) bool {
 	if rule == nil || rule.Regex == nil {
 		return false
 	}
-	run := job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 })
+	run := matcher.RuleRun(job, rule)
 	return shell.Swallowed(run, func(command string) bool { return len(matcher.Commands(command, rule)) > 0 })
 }
 
@@ -378,7 +378,7 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool, to
 
 	// A step matched by its name or action, with no command of the tool's
 	// own, is read whole.
-	run := job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 })
+	run := matcher.RuleRun(job, rule)
 	commands := []string{run}
 	raw := commands
 	var matched []string
@@ -807,7 +807,7 @@ func missedCode(finding *matcher.Finding) string {
 		return ""
 	}
 	var named, covered []string
-	for _, command := range matcher.Commands(job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 }), rule) {
+	for _, command := range matcher.Commands(matcher.RuleRun(job, rule), rule) {
 		for _, flag := range languageFlag.FindAllStringSubmatch(command, -1) {
 			for _, name := range strings.Split(strings.ToLower(flag[1]), ",") {
 				analysed, known := rule.Languages[name]

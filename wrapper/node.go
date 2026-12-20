@@ -36,8 +36,8 @@ var (
 		"publish", "remove", "repl", "rm", "test", "unlink", "update", "upgrade", "why", "x")
 	nxCommands = set("add", "connect", "daemon", "exec", "format", "format:check", "format:write", "g", "generate", "graph", "import",
 		"init", "list", "migrate", "release", "repair", "report", "reset", "show", "sync", "view-logs", "watch")
-	turboCommands = set("bin", "boundaries", "daemon", "gen", "generate", "info", "link", "login", "logout", "ls", "prune",
-		"query", "scan", "telemetry", "unlink", "watch")
+	turboCommands = set("bin", "boundaries", "daemon", "devtools", "docs", "gen", "generate", "help", "info", "link", "login", "logout", "ls", "prune",
+		"query", "scan", "telemetry", "trace", "unlink", "watch")
 )
 
 func set(words ...string) map[string]bool {
@@ -171,7 +171,25 @@ func (e *Expander) bun(dir string, args []string) {
 
 // turbo, lerna and nx run a package script in each workspace that has it.
 func (e *Expander) turbo(dir string, args []string) {
-	flags, pos := nodeArgs(args, "--filter", "-F", "--concurrency", "--cache-dir", "--output-logs", "--log-order", "--env-mode", "--cache", "--ui", "--graph", "--cwd")
+	// Arguments after -- belong to the task. Inspect Turbo's own flags before
+	// nodeArgs can consume a flag as the value of an option like --log-file.
+	turboArgs := args
+	if separator := slices.Index(args, "--"); separator >= 0 {
+		turboArgs = args[:separator]
+	}
+	if slices.ContainsFunc(turboArgs, func(arg string) bool {
+		name, _, _ := strings.Cut(arg, "=")
+		switch name {
+		case "--dry", "--dry-run", "--graph", "--help", "-h", "--version", "-V":
+			return true
+		default:
+			return false
+		}
+	}) {
+		return
+	}
+	flags, pos := nodeArgs(turboArgs, "--filter", "-F", "--concurrency", "--cache-dir", "--output-logs", "--log-order", "--env-mode",
+		"--cache", "--ui", "--cwd", "--log-file", "--profile", "--anon-profile")
 	dir = e.chdir(dir, flags, "--cwd")
 	if len(pos) == 0 {
 		return

@@ -95,3 +95,23 @@ rules:
     applyOn: ["Job.Package", "Job.Run"]
     categories: ["Coverage"]
     regex: "(?i)\\b(?P<name>pytest)\\b[^\\n]*\\s--cov\\b|\\b(?P<name>coverage)\\s+(?:run|report|xml|combine)\\b|\\bdiff-cover\\b|\\b(?P<name>go\\s+test)\\b[^\\n]*\\s-cover(?:profile|pkg|mode)?\\b|\\b(?P<name>jest|vitest)\\b[^\\n]*\\s--coverage\\b|\\bnyc\\b|\\bcargo\\s+(?:tarpaulin|llvm-cov)\\b|\\b(?P<name>phpunit)\\b[^\\n]*\\s--coverage-|\\bcoverlet\\b|XPlat Code Coverage|\\bgo-test-coverage\\b|(?:^|[\\s/])(?P<name>gcovr)(?:\\s|$)|\\bthreeal/(?P<name>gcovr)-action\\b|(?:^|\\n)\\(?\\s*(?:time\\s+)?(?:(?:npx|bunx|pnpx|pnpm(?:\\s+(?:exec|dlx))?|yarn(?:\\s+(?:exec|dlx))?|npm\\s+exec|bun\\s+x)(?:\\s+-\\S*)*\\s+|\\S*/)?(?P<name>c8)(?:@\\S+)?(?:\\s|$)|(?:^|\\n)node\\s+(?:--\\s+)?(?:\\S*/)?(?P<name>c8)\\.js(?:\\s|$)"
+
+  # lcov --capture collects gcov data. Anchored to the start of a command:
+  # "lcov" is also a report format other tools take as an argument
+  # (grcov -t lcov --branch ...). lcov's other modes (--remove, --add-tracefile,
+  # --summary) only process data that --capture produced.
+  - id: "lcov-rule"
+    name: "lcov"
+    applyOn: ["Job.Run"]
+    categories: ["Coverage"]
+    regex: "(?m)^(?:\\S*/)?lcov\\s(?:[^\\n]*\\s)?(?:--capture|-c)(?:\\s|$)"
+  - id: "grcov-rule"
+    name: "grcov"
+    applyOn: ["Job.Run"]
+    categories: ["Coverage"]
+    regex: "(?m)^(?:\\S*/)?grcov(?:\\s|$)"
+  - id: "kcov-rule"
+    name: "kcov"
+    applyOn: ["Job.Run"]
+    categories: ["Coverage"]
+    regex: "(?m)^(?:\\S*/)?kcov\\s"

@@ -3818,6 +3818,40 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "lcov-rule",
+			shouldMatch: []string{
+				"lcov --capture --directory . --output-file coverage.info",
+				"lcov -c -d build -o coverage.info",
+				"lcov --capture --no-external --directory . --output-file coverage.info",
+				"/usr/bin/lcov --capture -d . -o cov.info",
+			},
+			shouldNotMatch: []string{
+				`lcov --remove coverage.info "/usr/*" --output-file coverage.info`,
+				"lcov --summary coverage.info",
+				"grcov . -s . -t lcov --branch -o lcov.info",
+				"genhtml coverage.info -o html",
+				"cat lcov.info",
+			},
+		},
+		{
+			ruleID: "grcov-rule",
+			shouldMatch: []string{
+				"grcov . -s . --binary-path ./target/debug/ -t lcov --branch --ignore-not-existing -o lcov.info",
+				"grcov . --binary-path target/ --source-dir . --output-type lcov --output-path rust.info --llvm",
+				"~/.cargo/bin/grcov . -o out",
+			},
+			shouldNotMatch: []string{"echo use grcov later", "grcovr --help", "mkdir grcov-out"},
+		},
+		{
+			ruleID: "kcov-rule",
+			shouldMatch: []string{
+				"kcov --include-pattern=src coverage ./tests/run.sh",
+				"kcov /tmp/cov ./target/debug/app",
+				"$HOME/kcov/bin/kcov out ./test.sh",
+			},
+			shouldNotMatch: []string{"kcovr out", "cd kcov-master", "echo kcov"},
+		},
+		{
 			ruleID: "ameba-rule",
 			shouldMatch: []string{
 				"ameba",

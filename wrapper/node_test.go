@@ -88,19 +88,37 @@ func TestTurboFollowsWorkspacePackageScripts(t *testing.T) {
 		"packages/api/package.json": `{"name": "api", "scripts": {"test": "uv run pytest tests/", "lint": "uv run ruff check ."}}`,
 	}
 	assert.ElementsMatch(t, []string{"turbo run test", "vitest run", "uv run pytest tests/"}, expand(t, array, "bun run test"))
-	assert.ElementsMatch(t, []string{"turbo run test", "vitest run", "uv run pytest tests/"}, expand(t, array, "turbo run test"))
-	assert.ElementsMatch(t, []string{"turbo run test", "vitest run", "uv run pytest tests/"}, expand(t, array, "turbo test"))
-	assert.ElementsMatch(t, []string{"turbo run test", "vitest run", "uv run pytest tests/"}, expand(t, array, "npx turbo run test"))
-	assert.ElementsMatch(t, []string{"turbo run test", "vitest run", "uv run pytest tests/"}, expand(t, array, "bunx turbo run test"))
-	assert.ElementsMatch(t, []string{"turbo run test", "vitest run", "uv run pytest tests/"}, expand(t, array, "pnpm turbo run test"))
-	assert.ElementsMatch(t, []string{"turbo run test", "vitest run", "uv run pytest tests/"}, expand(t, array, "pnpm exec turbo run test --filter=...[origin/main]"))
+	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "turbo run test"))
+	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "turbo test"))
+	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "npx turbo run test"))
+	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "bunx turbo run test"))
+	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "pnpm turbo run test"))
+	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "pnpm exec turbo run test --filter=...[origin/main]"))
 	assert.Equal(t, []string{"uv run pytest tests/"}, expand(t, array, "turbo run test --filter=api"))
 	assert.Equal(t, []string{"vitest run"}, expand(t, array, "turbo run test --filter=@acme/web"))
 	assert.Equal(t, []string{"uv run pytest tests/"}, expand(t, array, "turbo run test -F ./packages/api"))
+	assert.Equal(t, []string{"uv run pytest tests/"}, expand(t, array, "turbo run test --filter=packages/api"))
+	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "turbo run test --filter=packages/*"))
+	assert.Equal(t, []string{"vitest run"}, expand(t, array, "turbo run test --filter=@acme/*"))
+	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "turbo run test --filter=api --filter=@acme/web"))
+	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "turbo run test --filter=missing-pkg"),
+		"a filter that names no package keeps every workspace")
+	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "turbo run test --filter=./"))
+	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "turbo run test --filter={api}"))
+	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "turbo run test -- --filter=api"))
 	assert.Equal(t, []string{"eslint ."}, expand(t, array, "turbo --cwd packages/web lint"))
-	assert.Empty(t, expand(t, array, "turbo prune test --docker && turbo watch test && turbo gen workspace"))
+	assert.Empty(t, expand(t, array, "turbo prune test --docker && turbo watch test && turbo gen workspace && turbo run"))
 	assert.ElementsMatch(t, []string{"turbo run test", "vitest run", "uv run pytest tests/"}, expand(t, array, "npm run test"),
 		"a root test script that calls turbo is followed once")
+
+	rootLint := map[string]string{
+		"package.json":              `{"workspaces": ["packages/*"], "scripts": {"lint": "eslint ."}}`,
+		"packages/web/package.json": `{"name": "web", "scripts": {"lint": "oxlint", "scan": "semgrep scan", "watch": "vitest"}}`,
+	}
+	assert.Equal(t, []string{"oxlint"}, expand(t, rootLint, "turbo run lint"),
+		"turbo does not run the root package script unless it is a root task")
+	assert.Equal(t, []string{"semgrep scan"}, expand(t, rootLint, "turbo run scan"))
+	assert.Equal(t, []string{"vitest"}, expand(t, rootLint, "turbo run watch"))
 
 	object := map[string]string{
 		"package.json":              `{"workspaces": {"packages": ["apps/*", "packages/*"]}, "scripts": {"test": "turbo run test"}}`,
@@ -110,14 +128,26 @@ func TestTurboFollowsWorkspacePackageScripts(t *testing.T) {
 	assert.ElementsMatch(t, []string{"turbo run test", "vitest run", "jest"}, expand(t, object, "bun run test"))
 
 	pnpm := map[string]string{
-		"package.json":                     `{"scripts": {"test": "turbo run test"}}`,
-		"pnpm-workspace.yaml":              "packages:\n  - 'packages/**'\n  - 'tools/*'\n",
-		"packages/sdk/package.json":        `{"name": "sdk", "scripts": {"test": "vitest run"}}`,
-		"packages/sdk/nested/package.json": `{"name": "nested", "scripts": {"test": "uv run pytest"}}`,
-		"tools/lint/package.json":          `{"name": "lint-tool", "scripts": {"test": "go test ./..."}}`,
+		"package.json":                               `{"scripts": {"test": "turbo run test"}}`,
+		"pnpm-workspace.yaml":                        "packages:\n  - 'packages/**'\n  - 'tools/*'\n",
+		"packages/sdk/package.json":                  `{"name": "sdk", "scripts": {"test": "vitest run"}}`,
+		"packages/sdk/nested/package.json":           `{"name": "nested", "scripts": {"test": "uv run pytest"}}`,
+		"packages/sdk/node_modules/dep/package.json": `{"name": "dep", "scripts": {"test": "echo from-node-modules"}}`,
+		"packages/sdk/.git/hooks/package.json":       `{"name": "git-hook", "scripts": {"test": "echo from-git"}}`,
+		"tools/lint/package.json":                    `{"name": "lint-tool", "scripts": {"test": "go test ./..."}}`,
 	}
 	assert.ElementsMatch(t, []string{"turbo run test", "vitest run", "uv run pytest", "go test ./..."}, expand(t, pnpm, "bun run test"))
 	assert.Equal(t, []string{"uv run pytest"}, expand(t, pnpm, "npx turbo run test --filter=nested"))
+	assert.NotContains(t, expand(t, pnpm, "turbo run test"), "echo from-node-modules")
+	assert.NotContains(t, expand(t, pnpm, "turbo run test"), "echo from-git")
+
+	star := map[string]string{
+		"package.json":                  `{"workspaces": ["packages/**", "no-such/**", "!**/skipped"], "scripts": {"test": "turbo run test"}}`,
+		"packages/web/package.json":     `{"name": "web", "scripts": {"test": "vitest run"}}`,
+		"packages/web/README.md":        "not a package",
+		"packages/skipped/package.json": `{"name": "skipped", "scripts": {"test": "never"}}`,
+	}
+	assert.Equal(t, []string{"vitest run"}, expand(t, star, "turbo run test"))
 
 	missing := map[string]string{
 		"package.json":              `{"workspaces": ["packages/*"], "scripts": {"test": "turbo run test"}}`,

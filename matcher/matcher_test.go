@@ -142,6 +142,29 @@ func TestMatchReportsEveryToolAJobRunInvokes(t *testing.T) {
 	assert.ElementsMatch(t, []string{"vitest", "bun test", "pytest"}, tools)
 }
 
+// A regex that needs two commands on consecutive lines matches the joined
+// script after no single invocation does.
+func TestMatchFallsBackToTheJoinedRun(t *testing.T) {
+	rule := &rules.Rule{
+		ID:         "joined-run",
+		ApplyOn:    []string{rules.FieldJobRun},
+		Categories: []string{"Unit Tests"},
+		Regex:      regexp.MustCompile(`(?s)vitest run\npytest`),
+	}
+	job := &models.Job{Run: "vitest run\npytest"}
+	findings := matcher.NewMatchService().Match([]*models.Artifact{{Jobs: []*models.Job{job}}}, []*rules.Rule{rule})
+	assert.Len(t, findings, 1)
+
+	rule.Regex = regexp.MustCompile(`(?s)vitest run\nmissing`)
+	assert.Empty(t, matcher.NewMatchService().Match([]*models.Artifact{{Jobs: []*models.Job{job}}}, []*rules.Rule{rule}))
+
+	rule.Literals = []string{"pytest"}
+	rule.Regex = regexp.MustCompile(`\bpytest\b`)
+	assert.Empty(t, matcher.NewMatchService().Match([]*models.Artifact{{
+		Jobs: []*models.Job{{Run: "vitest run"}},
+	}}, []*rules.Rule{rule}))
+}
+
 func TestMatchFollowedCommandsForTheRuleTheyExpandTo(t *testing.T) {
 	m := matcher.NewMatchService()
 	for _, tt := range []struct {

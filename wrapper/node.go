@@ -2,6 +2,7 @@ package wrapper
 
 import (
 	"encoding/json"
+	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -182,21 +183,20 @@ func (e *Expander) turbo(dir string, args []string) {
 	}
 	dirs := e.turboPackages(dir, args)
 	for _, name := range pos {
-		if name == "" || turboCommands[name] {
-			continue
-		}
 		e.runScripts(dirs, name, false)
 	}
 }
 
-// turboPackages is the current package and its workspaces, narrowed by
-// --filter when every filter names a package, a path or a glob. A filter
-// turbo would compute from git history, such as ...[origin/main], cannot be
-// resolved here, so every package is kept.
+// turboPackages is the workspaces of dir, or dir itself when it has none, as
+// turbo --cwd packages/web does. The monorepo root is left out: turbo runs a
+// root package.json script only for a root task such as //#lint. --filter
+// narrows the list when every filter names a package, a path or a glob. A
+// filter turbo would compute from git history, such as ...[origin/main],
+// cannot be resolved here, so every package is kept.
 func (e *Expander) turboPackages(dir string, args []string) []string {
 	dirs := e.workspaces(dir)
-	if e.pkg(dir) != nil {
-		dirs = append([]string{dir}, dirs...)
+	if len(dirs) == 0 && e.pkg(dir) != nil {
+		dirs = []string{dir}
 	}
 	filters := turboFilters(args)
 	if len(filters) == 0 {
@@ -247,10 +247,7 @@ func (e *Expander) resolveTurboFilter(dir, filter string, dirs []string) ([]stri
 	if strings.ContainsAny(filter, "*?") {
 		var matched []string
 		for _, ws := range dirs {
-			rel, err := filepath.Rel(dir, ws)
-			if err != nil {
-				continue
-			}
+			rel, _ := filepath.Rel(dir, ws)
 			rel = filepath.ToSlash(rel)
 			if ok, _ := path.Match(filter, rel); ok || e.pkg(ws) != nil && globName(filter, e.pkg(ws).Name) {
 				matched = append(matched, ws)
@@ -260,13 +257,6 @@ func (e *Expander) resolveTurboFilter(dir, filter string, dirs []string) ([]stri
 	}
 	if named := e.packagesNamed(dir, filter, dirs); len(named) > 0 {
 		return named, true
-	}
-	if next, ok := e.within(dir, filter); ok {
-		for _, ws := range dirs {
-			if ws == next {
-				return []string{ws}, true
-			}
-		}
 	}
 	return nil, false
 }
@@ -504,17 +494,26 @@ func globDirs(pattern string) []string {
 		matches, _ := filepath.Glob(pattern)
 		return matches
 	}
-	root := pattern
-	for strings.Contains(root, "*") {
-		parent := filepath.Dir(root)
-		if parent == root {
+	var prefix []string
+	for _, part := range strings.Split(filepath.ToSlash(pattern), "/") {
+		if strings.Contains(part, "*") {
 			break
 		}
-		root = parent
+		prefix = append(prefix, part)
+	}
+	root := filepath.FromSlash(strings.Join(prefix, "/"))
+	if root == "" {
+		root = "."
 	}
 	var matches []string
 	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry == nil || !entry.IsDir() {
+		if err != nil || entry == nil {
+			return nil
+		}
+		if entry.IsDir() && (entry.Name() == "node_modules" || entry.Name() == ".git") {
+			return fs.SkipDir
+		}
+		if !entry.IsDir() {
 			return nil
 		}
 		if globMatch(pattern, path) {

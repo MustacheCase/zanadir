@@ -4829,3 +4829,24 @@ jobs:
 		assert.Equal(t, tc.expected, verdicts[tc.category], tc.step)
 	}
 }
+
+// dependency-cruiser fails on violations only with a reporting output type;
+// graph output, --init and depcruise-baseline exit 0 whatever they find.
+func TestDependencyCruiserGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"npx depcruise src --config .dependency-cruiser.js":            Enforcing,
+		"npx depcruise src --output-type err-long":                     Enforcing,
+		"npx depcruise src --output-type dot | dot -T svg > graph.svg": "",
+		"npx depcruise --init":                                         "",
+		"npx depcruise-baseline src":                                   "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  architecture:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}

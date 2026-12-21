@@ -3949,6 +3949,23 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"regal new rule",
 			},
 		},
+		{
+			ruleID: "dependency-cruiser-rule",
+			shouldMatch: []string{
+				"depcruise src --config .dependency-cruiser.js",
+				"npx depcruise src",
+				"npx dependency-cruiser --config .dependency-cruiser.cjs src",
+				"node_modules/.bin/depcruise src --output-type err-long",
+				"depcruise -T teamcity src",
+				"npx dependency-cruise src",
+			},
+			shouldNotMatch: []string{
+				"depcruise-baseline src",
+				"depcruise-fmt -T dot result.json",
+				"cat .depcruise-g9-baseline.json",
+				"node scripts/check-depcruise-ratchet.js --check",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -3995,6 +4012,14 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 			"pre-commit run buildifier --all-files",
 			"prek run buildifier --all-files",
 			"bazel run //buildifier -- -mode=check -r .",
+		},
+		"dependency-cruiser-rule": {
+			"depcruise src --output-type dot",
+			"npx depcruise src -T archi",
+			"depcruise --output-type=json src",
+			"depcruise src -T plugin:my-reporter.js",
+			"npx depcruise --init",
+			"npx depcruise src --info",
 		},
 		"opengrep-rule":      {"opengrep test rules/", "opengrep --experimental validate rules/"},
 		"sobelow-rule":       {"mix escript.install hex sobelow --force", "mix deps.compile jason sobelow", "mix sobelow --version"},

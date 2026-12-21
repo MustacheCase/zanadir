@@ -3349,6 +3349,26 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "robot-framework-rule",
+			shouldMatch: []string{
+				"robot --outputdir results tests/",
+				"robot -d results -v BROWSER:chrome tests",
+				"python -m robot --outputdir results tests/acceptance",
+				"python -mrobot -d acceptance/results acceptance/suites",
+				"coverage run -m robot tests",
+				"pabot --processes 4 -d results tests",
+				"python -m pabot.pabot --processes 2 tests",
+				"uv run robot tests",
+			},
+			shouldNotMatch: []string{
+				"rebot --outputdir merged results/*.xml",
+				"mkdir -p robot/output",
+				"robotidy --check .",
+				"robocop check",
+				"cat robot.log", "cd robot", "cd tests/robot",
+			},
+		},
+		{
 			// The module name shows up in Install-Module and settings paths
 			// without running the checker. Only Invoke-ScriptAnalyzer does.
 			ruleID: "psscriptanalyzer-rule",
@@ -3818,6 +3838,40 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "lcov-rule",
+			shouldMatch: []string{
+				"lcov --capture --directory . --output-file coverage.info",
+				"lcov -c -d build -o coverage.info",
+				"lcov --capture --no-external --directory . --output-file coverage.info",
+				"/usr/bin/lcov --capture -d . -o cov.info",
+			},
+			shouldNotMatch: []string{
+				`lcov --remove coverage.info "/usr/*" --output-file coverage.info`,
+				"lcov --summary coverage.info",
+				"grcov . -s . -t lcov --branch -o lcov.info",
+				"genhtml coverage.info -o html",
+				"cat lcov.info",
+			},
+		},
+		{
+			ruleID: "grcov-rule",
+			shouldMatch: []string{
+				"grcov . -s . --binary-path ./target/debug/ -t lcov --branch --ignore-not-existing -o lcov.info",
+				"grcov . --binary-path target/ --source-dir . --output-type lcov --output-path rust.info --llvm",
+				"~/.cargo/bin/grcov . -o out",
+			},
+			shouldNotMatch: []string{"echo use grcov later", "grcovr --help", "mkdir grcov-out"},
+		},
+		{
+			ruleID: "kcov-rule",
+			shouldMatch: []string{
+				"kcov --include-pattern=src coverage ./tests/run.sh",
+				"kcov /tmp/cov ./target/debug/app",
+				"$HOME/kcov/bin/kcov out ./test.sh",
+			},
+			shouldNotMatch: []string{"kcovr out", "cd kcov-master", "echo kcov"},
+		},
+		{
 			ruleID: "ameba-rule",
 			shouldMatch: []string{
 				"ameba",
@@ -3939,6 +3993,7 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"tflint-rule":          {"tflint --init", "tflint -v"},
 		"behave-rule":          {"behave -d features/"},
 		"cucumber-rule":        {"bundle exec cucumber --dry-run --strict", "npx cucumber-js --dry-run"},
+		"robot-framework-rule": {"robot --dryrun tests"},
 		"kubeconform-rule":     {"kubeconform -v"},
 		"vale-rule":            {"vale sync", "vale --config .lintrc/docs/vale.ini sync", "vale --config=docs/.vale.ini sync", "vale ls-config", "vale ls-dirs", "vale ls-metrics docs/", "vale ls-vars", "vale -v", "docker run --rm -v $(pwd):/docs -w /docs jdkato/vale sync", "docker run --rm jdkato/vale:v3 ls-config"},
 		"lychee-rule":          {"lychee --dump README.md", "lychee --dump-inputs ."},

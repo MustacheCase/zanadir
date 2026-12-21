@@ -199,3 +199,15 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Unit Tests"]
     regex: "(?m)^(?:(?:npx|bunx|pnpm(?:\\s+exec)?|yarn|npm\\s+exec(?:\\s+--)?)\\s+)?(?:\\S*/)?ng\\s+test(?:\\s|$)"
+
+  # Robot Framework: robot and pabot exit with the number of failed tests.
+  # --nostatusrc makes them always exit 0; --dryrun only validates the suite.
+  - id: "robot-framework-rule"
+    name: "Robot Framework"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?m)^(?:(?:uv|poetry|pipenv|hatch|pdm)\\s+run\\s+)?(?:\\S*/)?(?:robot|pabot)(?:\\s|$)|(?:^|\\s)-m\\s?(?:robot|pabot(?:\\.pabot)?)(?:\\s|$)"
+    unless: "(?:^|\\s)--dryrun(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--nostatusrc(?:\\s|$)"
+        verdict: "advisory"

@@ -4757,23 +4757,25 @@ jobs:
 	}
 }
 
-func TestOPATestAndRegalGradeCorrectly(t *testing.T) {
+// ng test and ng lint exit non-zero on a failure; ng lint --force exits 0
+// even with lint errors, so it is only advisory.
+func TestAngularNgTestAndNgLintGradeCorrectly(t *testing.T) {
 	for _, tc := range []struct {
 		step     string
 		category string
 		expected Verdict
 	}{
-		{"run: opa test policies/ tests/ -v", "Unit Tests", Enforcing},
-		{"run: if ! opa test $dir/ -v --format pretty; then exit 1; fi", "Unit Tests", Enforcing},
-		{"run: opa test policies || true", "Unit Tests", Advisory},
-		{"run: regal lint --format=github policies", "Linter", Enforcing},
-		{"run: regal lint policies || true", "Linter", Advisory},
-		{"uses: open-policy-agent/setup-regal@v2", "Linter", ""},
+		{"run: npx ng test --watch=false --browsers=ChromeHeadless", "Unit Tests", Enforcing},
+		{`run: CHROME_BIN="$CHROME_BIN" npx ng test --watch=false`, "Unit Tests", Enforcing},
+		{"run: ng test || true", "Unit Tests", Advisory},
+		{"run: yarn ng lint", "Linter", Enforcing},
+		{"run: ng lint --force", "Linter", Advisory},
+		{"run: ng build", "Unit Tests", ""},
 	} {
 		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
 on: pull_request
 jobs:
-  rego:
+  angular:
     steps:
       - `+tc.step+`
 `)
@@ -4802,4 +4804,28 @@ func TestRobotFrameworkGradesByExitCode(t *testing.T) {
 	repair := gradeFileAssessments(t, parser.NewGithubParser(), ".github/workflows/ci.yml",
 		workflow("uv run pabot --processes 4 -d ./reports --nostatusrc ./tests"))["Unit Tests"].Repair
 	assert.Contains(t, repair, "remove `--nostatusrc`")
+}
+
+func TestOPATestAndRegalGradeCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		step     string
+		category string
+		expected Verdict
+	}{
+		{"run: opa test policies/ tests/ -v", "Unit Tests", Enforcing},
+		{"run: if ! opa test $dir/ -v --format pretty; then exit 1; fi", "Unit Tests", Enforcing},
+		{"run: opa test policies || true", "Unit Tests", Advisory},
+		{"run: regal lint --format=github policies", "Linter", Enforcing},
+		{"run: regal lint policies || true", "Linter", Advisory},
+		{"uses: open-policy-agent/setup-regal@v2", "Linter", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  rego:
+    steps:
+      - `+tc.step+`
+`)
+		assert.Equal(t, tc.expected, verdicts[tc.category], tc.step)
+	}
 }

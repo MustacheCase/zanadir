@@ -192,12 +192,13 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Unit Tests"]
     regex: "(?:^|[\\s/])crystal\\s+spec(?:\\s|$)"
-  # opa test runs Rego policy tests and exits non-zero when one fails.
-  - id: "opa-test-rule"
-    name: "opa test"
+  # The Angular CLI's test runner. "ng" is two letters, so the regex anchors it
+  # to the start of a command, after an optional package-manager launcher.
+  - id: "ng-test-rule"
+    name: "ng test"
     applyOn: ["Job.Run"]
     categories: ["Unit Tests"]
-    regex: "(?:^|[\\s/])opa\\s+test(?:\\s|$)"
+    regex: "(?m)^(?:(?:npx|bunx|pnpm(?:\\s+exec)?|yarn|npm\\s+exec(?:\\s+--)?)\\s+)?(?:\\S*/)?ng\\s+test(?:\\s|$)"
 
   # Robot Framework: robot and pabot exit with the number of failed tests.
   # --nostatusrc makes them always exit 0; --dryrun only validates the suite.
@@ -210,3 +211,10 @@ rules:
     weakenedWhen:
       - runMatches: "(?:^|\\s)--nostatusrc(?:\\s|$)"
         verdict: "advisory"
+
+  # opa test runs Rego policy tests and exits non-zero when one fails.
+  - id: "opa-test-rule"
+    name: "opa test"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    regex: "(?:^|[\\s/])opa\\s+test(?:\\s|$)"

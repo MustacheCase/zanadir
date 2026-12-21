@@ -1240,3 +1240,14 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Linter"]
     regex: "(?:^|[\\s/])regal\\s+lint(?:\\s|$)"
+
+  # qlty check exits non-zero on any issue at or above --fail-level (default
+  # fmt). --no-fail makes it exit 0 whatever it finds.
+  - id: "qlty-rule"
+    name: "Qlty"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])qlty\\s+check(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--no-fail(?:\\s|$)"
+        verdict: "advisory"

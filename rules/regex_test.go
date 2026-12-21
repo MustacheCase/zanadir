@@ -3949,6 +3949,24 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"regal new rule",
 			},
 		},
+		{
+			ruleID: "qlty-rule",
+			shouldMatch: []string{
+				"qlty check",
+				"npx qlty check",
+				"~/.qlty/bin/qlty check --upstream origin/main --no-formatters",
+				"qlty check --all --filter=actionlint,trufflehog",
+				"qlty check --no-fail --no-formatters --sarif .",
+				`qlty check "${scope[@]}"`,
+			},
+			shouldNotMatch: []string{
+				"qlty smells --all",
+				"qlty fmt",
+				"npx qlty coverage",
+				"qlty init --skip-plugins -n",
+				"qlty-check.sh",
+			},
+		},
 	}
 
 	for _, tt := range tests {

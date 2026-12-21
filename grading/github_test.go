@@ -4714,6 +4714,26 @@ jobs:
 	}
 }
 
+func TestQltyGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"qlty check --all": Enforcing,
+		"~/.qlty/bin/qlty check --upstream origin/main --no-formatters":  Enforcing,
+		"qlty check --no-fail --no-formatters --sarif . > results.sarif": Advisory,
+		"~/.qlty/bin/qlty check || true":                                 Advisory,
+		"qlty smells --all":                                              "",
+		"qlty fmt":                                                       "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 func TestLeinAndWasmPackTestGradeCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"lein test": Enforcing,

@@ -1233,3 +1233,10 @@ rules:
     weakenedWhen:
       - runMatches: "(?:^|\\s)--force(?:[=\\s]|$)"
         verdict: "advisory"
+
+  # Regal lints Rego and exits non-zero at its default --fail-level error.
+  - id: "regal-rule"
+    name: "Regal"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])regal\\s+lint(?:\\s|$)"

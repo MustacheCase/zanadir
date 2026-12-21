@@ -1240,3 +1240,11 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Linter"]
     regex: "(?:^|[\\s/])regal\\s+lint(?:\\s|$)"
+
+  # CSharpier exits 1 when a file is not formatted: `csharpier check`, or
+  # `--check` before 1.0. `csharpier format` rewrites the files instead.
+  - id: "csharpier-rule"
+    name: "CSharpier"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])(?:dotnet-)?csharpier\\s+(?:check(?:\\s|$)|(?:[^\\n;&|]*\\s)?--check(?:\\s|$))"

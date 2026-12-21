@@ -4805,3 +4805,27 @@ func TestRobotFrameworkGradesByExitCode(t *testing.T) {
 		workflow("uv run pabot --processes 4 -d ./reports --nostatusrc ./tests"))["Unit Tests"].Repair
 	assert.Contains(t, repair, "remove `--nostatusrc`")
 }
+
+func TestOPATestAndRegalGradeCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		step     string
+		category string
+		expected Verdict
+	}{
+		{"run: opa test policies/ tests/ -v", "Unit Tests", Enforcing},
+		{"run: if ! opa test $dir/ -v --format pretty; then exit 1; fi", "Unit Tests", Enforcing},
+		{"run: opa test policies || true", "Unit Tests", Advisory},
+		{"run: regal lint --format=github policies", "Linter", Enforcing},
+		{"run: regal lint policies || true", "Linter", Advisory},
+		{"uses: open-policy-agent/setup-regal@v2", "Linter", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  rego:
+    steps:
+      - `+tc.step+`
+`)
+		assert.Equal(t, tc.expected, verdicts[tc.category], tc.step)
+	}
+}

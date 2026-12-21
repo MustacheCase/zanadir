@@ -3144,6 +3144,26 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "rector-rule",
+			shouldMatch: []string{
+				"vendor/bin/rector process --dry-run",
+				"./vendor/bin/rector --dry-run --ansi",
+				"php vendor/bin/rector process --config .rector.php --dry-run",
+				"/imi/vendor/bin/rector process --dry-run",
+				"vendor/bin/rector process -n --no-progress-bar",
+				"rector process src --dry-run",
+			},
+			shouldNotMatch: []string{
+				"./_test/vendor/bin/rector process --config _test/rector.php --no-diffs",
+				"vendor/bin/rector process",
+				"vendor/bin/rector-dry-run",
+				"myrector process --dry-run",
+				"vendor/bin/rector-ci --dry-run",
+				"vendor/bin/rector process --dry-runner",
+				"vendor/bin/rector process\nvendor/bin/php-cs-fixer fix --dry-run",
+			},
+		},
+		{
 			ruleID: "pre-commit-rule",
 			shouldMatch: []string{
 				"pre-commit run --all-files", "pre-commit run --show-diff-on-failure --color=always --all-files", "uvx pre-commit run -a",

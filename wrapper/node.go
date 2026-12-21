@@ -171,22 +171,23 @@ func (e *Expander) bun(dir string, args []string) {
 
 // turbo, lerna and nx run a package script in each workspace that has it.
 func (e *Expander) turbo(dir string, args []string) {
-	// Arguments after -- belong to the task. Inspect Turbo's own flags before
-	// nodeArgs can consume a flag as the value of an option like --log-file.
-	turboArgs := args
-	if separator := slices.Index(args, "--"); separator >= 0 {
-		turboArgs = args[:separator]
-	}
-	if slices.ContainsFunc(turboArgs, func(arg string) bool {
+	// Arguments after -- belong to the task. Leave bare output options out
+	// of the arguments passed to nodeArgs so it can read the next flag.
+	turboArgs := make([]string, 0, len(args))
+	for i, arg := range args {
+		if arg == "--" {
+			break
+		}
 		name, _, _ := strings.Cut(arg, "=")
 		switch name {
 		case "--dry", "--dry-run", "--graph", "--help", "-h", "--version", "-V":
-			return true
-		default:
-			return false
+			return
+		case "--log-file", "--profile", "--anon-profile":
+			if arg == name && (i+1 == len(args) || strings.HasPrefix(args[i+1], "-")) {
+				continue
+			}
 		}
-	}) {
-		return
+		turboArgs = append(turboArgs, arg)
 	}
 	flags, pos := nodeArgs(turboArgs, "--filter", "-F", "--concurrency", "--cache-dir", "--output-logs", "--log-order", "--env-mode",
 		"--cache", "--ui", "--cwd", "--log-file", "--profile", "--anon-profile")

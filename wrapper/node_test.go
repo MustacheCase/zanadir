@@ -107,8 +107,10 @@ func TestTurboFollowsWorkspacePackageScripts(t *testing.T) {
 	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "turbo run test --filter={api}"))
 	assert.ElementsMatch(t, []string{"vitest run", "uv run pytest tests/"}, expand(t, array, "turbo run test -- --filter=api"))
 	assert.Equal(t, []string{"eslint ."}, expand(t, array, "turbo --cwd packages/web lint"))
+	assert.Equal(t, []string{"uv run pytest tests/"}, expand(t, array, "turbo run --log-file --filter api test"))
 	assert.Empty(t, expand(t, array, "turbo prune test --docker && turbo watch test && turbo gen workspace && turbo run"))
 	assert.Empty(t, expand(t, array, "turbo run test --log-file --dry=json"), "a dry run only prints the plan")
+	assert.Empty(t, expand(t, array, "turbo run build --log-file test"), "a log filename does not name a task")
 	assert.Empty(t, expand(t, array, "turbo run build --log-file -- test"), "a forwarded argument does not name a task")
 	assert.ElementsMatch(t, []string{"turbo run test", "vitest run", "uv run pytest tests/"}, expand(t, array, "npm run test"),
 		"a root test script that calls turbo is followed once")

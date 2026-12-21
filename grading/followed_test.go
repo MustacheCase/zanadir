@@ -129,6 +129,8 @@ func TestRepositoryGradesTurborepoTestTasks(t *testing.T) {
 		{"turbo run test", Advisory},
 		{"pnpm turbo run test", Advisory},
 		{"turbo run --filter=app test", Advisory},
+		{"turbo run --log-file --filter=app test:unit", Enforcing},
+		{"turbo run --log-file --filter app test:unit", Enforcing},
 		{"turbo run test:browser", Advisory},
 		{"turbo run test:unit", Enforcing},
 		{"turbo run test:browser; turbo run test:unit || true", Advisory},
@@ -136,6 +138,7 @@ func TestRepositoryGradesTurborepoTestTasks(t *testing.T) {
 		{"turbo run build --log-file test", ""},
 		{"turbo run build --log-file -- test", ""},
 		{"turbo prune test --docker", ""},
+		{"turbo --cwd . prune test --docker", ""},
 		{"turbo watch test", ""},
 		{"turbo run test --dry=json", ""},
 		{"turbo run test --log-file --dry=json", ""},
@@ -151,8 +154,8 @@ func TestRepositoryGradesTurborepoTestTasks(t *testing.T) {
 		t.Run(tt.run, func(t *testing.T) {
 			dir := testrepo.Write(t, map[string]string{
 				"package.json":              `{"private": true, "workspaces": ["packages/*"]}`,
-				"turbo.json":                `{"tasks": {"test": {}, "test:unit": {}, "test:browser": {}, "build": {}}}`,
-				"packages/app/package.json": `{"name": "app", "scripts": {"test": "jest || true", "test:unit": "node run-tests.js", "test:browser": "cypress run || true"}}`,
+				"turbo.json":                `{"tasks": {"test": {}, "test:unit": {}, "test:browser": {}, "build": {}, "app": {}}}`,
+				"packages/app/package.json": `{"name": "app", "scripts": {"test": "jest || true", "test:unit": "node run-tests.js", "test:browser": "cypress run || true", "app": "jest || true"}}`,
 				".github/workflows/ci.yml":  "on: pull_request\njobs:\n  check:\n    steps:\n      - run: " + tt.run + "\n",
 			})
 			artifacts, err := scanner.NewRepositoryScanner().Scan(dir)

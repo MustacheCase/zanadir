@@ -2,7 +2,9 @@ package wrapper
 
 import (
 	"encoding/json"
+	"io/fs"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -34,6 +36,8 @@ var (
 		"publish", "remove", "repl", "rm", "test", "unlink", "update", "upgrade", "why", "x")
 	nxCommands = set("add", "connect", "daemon", "exec", "format", "format:check", "format:write", "g", "generate", "graph", "import",
 		"init", "list", "migrate", "release", "repair", "report", "reset", "show", "sync", "view-logs", "watch")
+	turboCommands = set("bin", "boundaries", "daemon", "gen", "generate", "info", "link", "login", "logout", "ls", "prune",
+		"query", "scan", "telemetry", "unlink", "watch")
 )
 
 func set(words ...string) map[string]bool {
@@ -167,13 +171,108 @@ func (e *Expander) bun(dir string, args []string) {
 
 // turbo, lerna and nx run a package script in each workspace that has it.
 func (e *Expander) turbo(dir string, args []string) {
-	_, pos := nodeArgs(args, "--filter", "-F", "--concurrency", "--cache-dir", "--output-logs", "--log-order", "--env-mode", "--cache", "--ui", "--graph")
-	if len(pos) > 0 && pos[0] == "run" {
+	flags, pos := nodeArgs(args, "--filter", "-F", "--concurrency", "--cache-dir", "--output-logs", "--log-order", "--env-mode", "--cache", "--ui", "--graph", "--cwd")
+	dir = e.chdir(dir, flags, "--cwd")
+	if len(pos) == 0 {
+		return
+	}
+	if pos[0] == "run" {
 		pos = pos[1:]
+	} else if turboCommands[pos[0]] {
+		return
 	}
+	dirs := e.turboPackages(dir, args)
 	for _, name := range pos {
-		e.runScripts(e.workspaces(dir), name, false)
+		e.runScripts(dirs, name, false)
 	}
+}
+
+// turboPackages is the workspaces of dir, or dir itself when it has none, as
+// turbo --cwd packages/web does. The monorepo root is left out: turbo runs a
+// root package.json script only for a root task such as //#lint. --filter
+// narrows the list when every filter names a package, a path or a glob. A
+// filter turbo would compute from git history, such as ...[origin/main],
+// cannot be resolved here, so every package is kept.
+func (e *Expander) turboPackages(dir string, args []string) []string {
+	dirs := e.workspaces(dir)
+	if len(dirs) == 0 && e.pkg(dir) != nil {
+		dirs = []string{dir}
+	}
+	filters := turboFilters(args)
+	if len(filters) == 0 {
+		return dirs
+	}
+	var selected []string
+	for _, filter := range filters {
+		matched, ok := e.resolveTurboFilter(dir, filter, dirs)
+		if !ok {
+			return dirs
+		}
+		for _, match := range matched {
+			if !slices.Contains(selected, match) {
+				selected = append(selected, match)
+			}
+		}
+	}
+	return selected
+}
+
+func turboFilters(args []string) []string {
+	var filters []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			break
+		}
+		name, value, eq := strings.Cut(arg, "=")
+		if name != "--filter" && name != "-F" {
+			continue
+		}
+		if !eq && i+1 < len(args) {
+			i++
+			value = args[i]
+		}
+		if value != "" {
+			filters = append(filters, value)
+		}
+	}
+	return filters
+}
+
+func (e *Expander) resolveTurboFilter(dir, filter string, dirs []string) ([]string, bool) {
+	filter = strings.TrimSpace(strings.TrimPrefix(filter, "./"))
+	if filter == "" || strings.ContainsAny(filter, "[]{}!^") || strings.Contains(filter, "...") {
+		return nil, false
+	}
+	if strings.ContainsAny(filter, "*?") {
+		var matched []string
+		for _, ws := range dirs {
+			rel, _ := filepath.Rel(dir, ws)
+			rel = filepath.ToSlash(rel)
+			if ok, _ := path.Match(filter, rel); ok || e.pkg(ws) != nil && globName(filter, e.pkg(ws).Name) {
+				matched = append(matched, ws)
+			}
+		}
+		return matched, true
+	}
+	if named := e.packagesNamed(dir, filter, dirs); len(named) > 0 {
+		return named, true
+	}
+	return nil, false
+}
+
+func globName(pattern, name string) bool {
+	ok, _ := path.Match(pattern, name)
+	return ok
+}
+
+func (e *Expander) packagesNamed(dir, name string, dirs []string) []string {
+	for _, ws := range dirs {
+		if p := e.pkg(ws); p != nil && (p.Name == name || ws == filepath.Join(dir, name)) {
+			return []string{ws}
+		}
+	}
+	return nil
 }
 
 func (e *Expander) lerna(dir string, args []string) {
@@ -338,7 +437,7 @@ func (e *Expander) pkg(dir string) *nodePackage {
 }
 
 // workspaces lists the packages a package.json's workspaces or a
-// pnpm-workspace.yaml names. A ** matches one directory level.
+// pnpm-workspace.yaml names. A ** matches any number of directory levels.
 func (e *Expander) workspaces(dir string) []string {
 	if dirs, ok := e.workspaceDirs[dir]; ok {
 		return dirs
@@ -362,7 +461,7 @@ func (e *Expander) workspaces(dir string) []string {
 	}
 	var dirs, excluded []string
 	for i, pattern := range patterns {
-		pattern = filepath.Join(dir, filepath.FromSlash(strings.ReplaceAll(strings.TrimPrefix(strings.TrimPrefix(pattern, "!"), "./"), "**", "*")))
+		pattern = filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(pattern, "!"), "./")))
 		if strings.HasPrefix(patterns[i], "!") {
 			excluded = append(excluded, pattern)
 		}
@@ -372,10 +471,9 @@ func (e *Expander) workspaces(dir string) []string {
 		if slices.Contains(excluded, pattern) {
 			continue
 		}
-		matches, _ := filepath.Glob(pattern)
-		for _, match := range matches {
+		for _, match := range globDirs(pattern) {
 			if path, ok := e.within(dir, match); ok && len(dirs) < maxWorkspaces && !slices.Contains(dirs, path) &&
-				!slices.ContainsFunc(excluded, func(x string) bool { ok, _ := filepath.Match(x, path); return ok }) && e.pkg(path) != nil {
+				!slices.ContainsFunc(excluded, func(x string) bool { return globMatch(x, path) }) && e.pkg(path) != nil {
 				dirs = append(dirs, path)
 			}
 		}
@@ -386,10 +484,66 @@ func (e *Expander) workspaces(dir string) []string {
 
 // workspaceNamed finds a workspace by its package name or its path.
 func (e *Expander) workspaceNamed(dir, name string) []string {
-	for _, ws := range e.workspaces(dir) {
-		if e.pkg(ws).Name == name || ws == filepath.Join(dir, name) {
-			return []string{ws}
-		}
+	return e.packagesNamed(dir, name, e.workspaces(dir))
+}
+
+// globDirs lists directories a workspace pattern names. ** matches any number
+// of path segments, as npm, yarn and pnpm do.
+func globDirs(pattern string) []string {
+	if !strings.Contains(pattern, "**") {
+		matches, _ := filepath.Glob(pattern)
+		return matches
 	}
-	return nil
+	var prefix []string
+	for _, part := range strings.Split(filepath.ToSlash(pattern), "/") {
+		if strings.Contains(part, "*") {
+			break
+		}
+		prefix = append(prefix, part)
+	}
+	root := filepath.FromSlash(strings.Join(prefix, "/"))
+	if root == "" {
+		root = "."
+	}
+	var matches []string
+	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry == nil {
+			return nil
+		}
+		if entry.IsDir() && (entry.Name() == "node_modules" || entry.Name() == ".git") {
+			return fs.SkipDir
+		}
+		if !entry.IsDir() {
+			return nil
+		}
+		if globMatch(pattern, path) {
+			matches = append(matches, path)
+		}
+		return nil
+	})
+	return matches
+}
+
+func globMatch(pattern, name string) bool {
+	return globMatchParts(strings.Split(filepath.ToSlash(pattern), "/"), strings.Split(filepath.ToSlash(name), "/"))
+}
+
+func globMatchParts(pattern, name []string) bool {
+	for len(pattern) > 0 {
+		if pattern[0] == "**" {
+			if globMatchParts(pattern[1:], name) {
+				return true
+			}
+			return len(name) > 0 && globMatchParts(pattern, name[1:])
+		}
+		if len(name) == 0 {
+			return false
+		}
+		ok, _ := path.Match(pattern[0], name[0])
+		if !ok {
+			return false
+		}
+		pattern, name = pattern[1:], name[1:]
+	}
+	return len(name) == 0
 }

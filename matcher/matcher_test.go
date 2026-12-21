@@ -123,6 +123,48 @@ func TestMatchRunCommands(t *testing.T) {
 	assert.Equal(t, "SCA", findings[0].Category)
 }
 
+// A rule that names what it matched used to keep only the first runner in
+// the step, so pytest after vitest in a turbo expansion never appeared.
+func TestMatchReportsEveryToolAJobRunInvokes(t *testing.T) {
+	rule := &rules.Rule{
+		ID:         "unit-test-command-rule",
+		ApplyOn:    []string{rules.FieldJobRun},
+		Categories: []string{"Unit Tests"},
+		Regex:      regexp.MustCompile(`(?i)\b(?:pytest|vitest)\b|\b(?:bun)\s+test\b`),
+	}
+	job := &models.Job{Run: "vitest run\nbun test\nuv run pytest tests/\nvitest run"}
+	findings := matcher.NewMatchService().Match([]*models.Artifact{{Jobs: []*models.Job{job}}}, []*rules.Rule{rule})
+
+	var tools []string
+	for _, finding := range findings {
+		tools = append(tools, finding.Tool)
+	}
+	assert.ElementsMatch(t, []string{"vitest", "bun test", "pytest"}, tools)
+}
+
+// A regex that needs two commands on consecutive lines matches the joined
+// script after no single invocation does.
+func TestMatchFallsBackToTheJoinedRun(t *testing.T) {
+	rule := &rules.Rule{
+		ID:         "joined-run",
+		ApplyOn:    []string{rules.FieldJobRun},
+		Categories: []string{"Unit Tests"},
+		Regex:      regexp.MustCompile(`(?s)vitest run\npytest`),
+	}
+	job := &models.Job{Run: "vitest run\npytest"}
+	findings := matcher.NewMatchService().Match([]*models.Artifact{{Jobs: []*models.Job{job}}}, []*rules.Rule{rule})
+	assert.Len(t, findings, 1)
+
+	rule.Regex = regexp.MustCompile(`(?s)vitest run\nmissing`)
+	assert.Empty(t, matcher.NewMatchService().Match([]*models.Artifact{{Jobs: []*models.Job{job}}}, []*rules.Rule{rule}))
+
+	rule.Literals = []string{"pytest"}
+	rule.Regex = regexp.MustCompile(`\bpytest\b`)
+	assert.Empty(t, matcher.NewMatchService().Match([]*models.Artifact{{
+		Jobs: []*models.Job{{Run: "vitest run"}},
+	}}, []*rules.Rule{rule}))
+}
+
 func TestMatchFollowedCommandsForTheRuleTheyExpandTo(t *testing.T) {
 	m := matcher.NewMatchService()
 	for _, tt := range []struct {

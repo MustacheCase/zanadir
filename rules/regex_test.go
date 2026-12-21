@@ -3887,6 +3887,38 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"cat .ameba.yml",
 			},
 		},
+		{
+			ruleID: "ng-test-rule",
+			shouldMatch: []string{
+				"ng test",
+				"npx ng test --watch=false --browsers=ChromeHeadless",
+				"pnpm exec ng test --watch=false",
+				"yarn ng test",
+				"./node_modules/.bin/ng test --project app",
+			},
+			shouldNotMatch: []string{
+				"ng build --configuration production",
+				"ng serve",
+				`echo "running test suites"`,
+				"ng testing",
+				"cd ng && make test",
+			},
+		},
+		{
+			ruleID: "ng-lint-rule",
+			shouldMatch: []string{
+				"ng lint",
+				"npx ng lint",
+				"yarn ng lint",
+				"./node_modules/.bin/ng lint",
+				"ng lint ngx-utils",
+			},
+			shouldNotMatch: []string{
+				"ng lint-staged",
+				"npx eslint .",
+				"ng build",
+			},
+		},
 	}
 
 	for _, tt := range tests {

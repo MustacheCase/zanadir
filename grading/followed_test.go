@@ -49,6 +49,37 @@ func TestScriptNamedAfterItsToolGradesItsOwnCommand(t *testing.T) {
 	}
 }
 
+// turbo run test expands to every workspace package's test script. The
+// report has to name pytest even when another package runs vitest (#916).
+func TestTurboWorkspaceTestsReportPytest(t *testing.T) {
+	dir := testrepo.Write(t, map[string]string{
+		"package.json": `{
+  "workspaces": ["packages/*"],
+  "scripts": {"test": "turbo run test"}
+}`,
+		"packages/web/package.json": `{"name": "web", "scripts": {"test": "vitest run"}}`,
+		"packages/api/package.json": `{"name": "api", "scripts": {"test": "uv run pytest tests/"}}`,
+		".github/workflows/ci.yml":  "on: pull_request\njobs:\n  check:\n    steps:\n      - run: bun run test\n",
+	})
+	artifacts, err := scanner.NewRepositoryScanner().Scan(dir)
+	require.NoError(t, err)
+	rs, err := rules.NewRulesService()
+	require.NoError(t, err)
+
+	var findings []*matcher.Finding
+	for _, c := range models.CategoryTitles {
+		findings = append(findings, matcher.NewMatchService().Match(artifacts, rs.GetCategoryRules(c))...)
+	}
+	assessment := ByCategory(findings, nil)["Unit Tests"]
+	assert.Equal(t, Enforcing, assessment.Verdict)
+	var tools []string
+	for _, tool := range assessment.Tools {
+		tools = append(tools, tool.Name)
+	}
+	assert.Contains(t, tools, "pytest")
+	assert.Contains(t, tools, "vitest")
+}
+
 func TestFollowedTestWrappersKeepUnitTestCoverage(t *testing.T) {
 	for _, tt := range []struct {
 		name, config, run string

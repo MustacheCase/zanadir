@@ -211,6 +211,7 @@ func resetTo(dir string) error {
 // A web page cannot fetch the archive (codeload sends it no CORS header), so
 // remote_js.go turns the fallback off.
 var (
+	maxBuildFiles   = 200
 	maxFetches      = 1000
 	archiveFallback = true
 )
@@ -255,6 +256,7 @@ func fetchFiles(ctx context.Context, repo Repository, token, dir string, opts Op
 	}
 
 	var fetches []fetch
+	deep := deepBuildFiles(tree.Tree)
 	files, kept, heads := 0, int64(0), int64(0)
 	for _, entry := range tree.Tree {
 		first, _, _ := strings.Cut(entry.Path, "/")
@@ -271,7 +273,7 @@ func fetchFiles(ctx context.Context, repo Repository, token, dir string, opts Op
 		var size int64
 		switch contentOf(entry.Path, skills) {
 		case whole:
-			if entry.Size <= maxFileBytes {
+			if entry.Size <= maxFileBytes && (!deep[entry.Path] || skills.holds(entry.Path)) {
 				size = entry.Size
 			}
 			if kept += size; kept > maxKeptBytes {
@@ -723,8 +725,43 @@ func keepContent(name string) bool {
 	case ".renovaterc", ".renovaterc.json", ".renovaterc.json5", "renovate.json", "renovate.json5", "tox.ini", ".gitattributes", "package.json":
 		return true
 	}
+	if isBuildFile(base) {
+		return true
+	}
 	// Makefile.common and the like are included by the Makefile.
 	return strings.HasPrefix(base, "jenkinsfile") || strings.HasPrefix(base, "makefile") || strings.HasPrefix(base, "gnumakefile")
+}
+
+// isBuildFile matches the Gradle and Maven files grading reads settings from.
+func isBuildFile(name string) bool {
+	switch strings.ToLower(path.Base(name)) {
+	case "build.gradle", "build.gradle.kts", "pom.xml":
+		return true
+	}
+	return false
+}
+
+// deepBuildFiles are the build files past the most downloaded one at a time:
+// a monorepo can hold hundreds, which would use up maxFetches. Those nearest
+// the root are kept, since they configure the rest.
+func deepBuildFiles(tree []treeEntry) map[string]bool {
+	var names []string
+	for _, entry := range tree {
+		if entry.Type == "blob" && isBuildFile(entry.Path) {
+			names = append(names, entry.Path)
+		}
+	}
+	if len(names) <= maxBuildFiles {
+		return nil
+	}
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Or(cmp.Compare(strings.Count(a, "/"), strings.Count(b, "/")), strings.Compare(a, b))
+	})
+	deep := map[string]bool{}
+	for _, name := range names[maxBuildFiles:] {
+		deep[name] = true
+	}
+	return deep
 }
 
 // extract unpacks a GitHub tarball, whose entries sit under one top-level

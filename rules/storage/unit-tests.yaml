@@ -52,6 +52,8 @@ rules:
     weakenedWhen:
       - runMatches: "(?:^|\\s)[\"']?-Dmaven\\.test\\.failure\\.ignore(?:=true)?[\"']?(?:\\s|$)"
         verdict: "advisory"
+    # The same setting in pom.xml, and ignoreFailures on Gradle's Test tasks.
+    buildSetting: "test-failures"
 
   # Steps that run or publish test results stand in for a test command zanadir
   # cannot see, such as Azure's DotNetCoreCLI test input, a Jenkins junit step

@@ -55,6 +55,9 @@ type FileRule struct {
 	// NoPullRequests marks a tool that does not support pull request runs,
 	// so fix never suggests one.
 	NoPullRequests bool `yaml:"noPullRequests"`
+	// BuildSetting names the build-file setting that stops this tool failing
+	// the build, one of BuildSettings.
+	BuildSetting string `yaml:"buildSetting"`
 }
 
 // FileExitsZeroUnless marks a tool that exits 0 on findings: its commands,
@@ -97,6 +100,9 @@ type FileWeakenedWhen struct {
 // which imports this one; a test in grading keeps the two in step.
 var WeakenedVerdicts = []string{"advisory", "partial"}
 
+// BuildSettings are the build-file settings a rule may name.
+var BuildSettings = []string{models.TestFailures, models.AndroidLint}
+
 // FileRules is a rule file.
 type FileRules struct {
 	Rules []FileRule `yaml:"rules"`
@@ -126,6 +132,7 @@ type Rule struct {
 	Weakened       []WeakenedWhen
 	ExitsZero      *ExitsZeroUnless
 	NoPullRequests bool
+	BuildSetting   string
 }
 
 // ExitsZeroUnless is a compiled FileExitsZeroUnless.
@@ -235,6 +242,7 @@ func (s *service) convertRules(rules []FileRule) []*Rule {
 			Weakened:       weakened,
 			ExitsZero:      exitsZero,
 			NoPullRequests: r.NoPullRequests,
+			BuildSetting:   r.BuildSetting,
 		})
 	}
 	return convertedRules
@@ -289,6 +297,10 @@ func validateRules(fileRules []FileRule) error {
 					return fmt.Errorf("rule %q: --language %s analyses unknown language %q, expected one of %s", r.ID, name, analysed, strings.Join(knownEcosystems, ", "))
 				}
 			}
+		}
+		if r.BuildSetting != "" && (!slices.Contains(BuildSettings, r.BuildSetting) || !slices.Contains(r.ApplyOn, FieldJobRun)) {
+			return fmt.Errorf("rule %q: buildSetting %q needs %s in applyOn and one of %s",
+				r.ID, r.BuildSetting, FieldJobRun, strings.Join(BuildSettings, ", "))
 		}
 		if err := validateUnless(r); err != nil {
 			return err

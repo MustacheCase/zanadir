@@ -497,9 +497,10 @@ zanadir fix --repo owner/name
 
 `--repo` lists the repository's files at one commit and downloads only the
 ones zanadir reads (CI and build files, plus the start of JSON files for
-infrastructure detection) into a temporary directory. Every other file is an
-empty placeholder, since only its name matters. It then scans the directory
-exactly as a checkout and removes it. That is a handful of GitHub API
+infrastructure detection) into a temporary directory. Of a monorepo's
+`build.gradle` and `pom.xml` files, it downloads the 200 nearest the root.
+Every other file is an empty placeholder, since only its name matters. It then
+scans the directory exactly as a checkout and removes it. That is a handful of GitHub API
 requests per scan, however large the repository. The API also shows what no
 file does: workflows GitHub has turned off, which then count for nothing;
 code scanning's default setup, which counts as the CodeQL workflow it runs,
@@ -922,6 +923,21 @@ A manual run may be the release itself, which the file cannot tell, so it is
 `unknown`. Only a schedule, detached from anything that ships, is `advisory`,
 and `continue-on-error` is `advisory` here as everywhere: a signing step that
 can fail silently publishes unsigned artifacts.
+
+A build file can also turn a check's failure off, so zanadir reads the
+settings of the tool a step runs: lint's `abortOnError = false` for Android
+Lint, `ignoreFailures = true` on Gradle's `Test` tasks and Surefire's
+`testFailureIgnore` (or `maven.test.failure.ignore`) for Maven. A control is
+`advisory` when no module the command checks can fail the build, `partial` when
+only some can, and `unknown` when a condition or an expression decides:
+
+```
+  Unit Tests is partial (.github/workflows/ci.yml): core/build.gradle.kts sets `ignoreFailures = true`, so test failures in 1 of 2 modules do not fail the build
+```
+
+It reads `build.gradle`, `build.gradle.kts` and `pom.xml` from the step's
+working directory down. Convention plugins, `apply from:` scripts and parents
+outside the repository are not read.
 
 SCA is also held to the repository's detected ecosystems. If an enforcing
 language-specific scanner leaves another detected language without an enforcing

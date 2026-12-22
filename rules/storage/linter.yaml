@@ -1240,3 +1240,11 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Linter"]
     regex: "(?:^|[\\s/])regal\\s+lint(?:\\s|$)"
+
+  # Rector exits non-zero in --dry-run (-n) mode when it would change a file.
+  # Without it Rector rewrites the files and exits 0, so only a dry run counts.
+  - id: "rector-rule"
+    name: "Rector"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])rector\\s(?:[^\\n]*\\s)?(?:--dry-run|-n)(?:\\s|$)"

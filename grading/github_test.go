@@ -4694,6 +4694,26 @@ jobs:
 	}
 }
 
+// Rector fails only in a dry run (--dry-run or -n). Without it Rector rewrites
+// the files and exits 0, so it is not a linter step.
+func TestRectorGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"vendor/bin/rector process --dry-run --ansi":                           Enforcing,
+		"php vendor/bin/rector process --config .rector.php --dry-run || true": Advisory,
+		"vendor/bin/rector process --no-diffs":                                 "",
+		"composer require --dev rector/rector":                                 "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  refactor:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 // PHP-CS-Fixer fails only in check mode: the check command or fix --dry-run.
 // Plain fix rewrites the files and exits 0, so it is not a linter step.
 func TestPhpCsFixerGradesCorrectly(t *testing.T) {

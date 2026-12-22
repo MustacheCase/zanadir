@@ -171,8 +171,8 @@ func (e *Expander) bun(dir string, args []string) {
 
 // turbo, lerna and nx run a package script in each workspace that has it.
 func (e *Expander) turbo(dir string, args []string) {
-	// Arguments after -- belong to the task. Leave bare output options out
-	// of the arguments passed to nodeArgs so it can read the next flag.
+	// Arguments after -- belong to the task. Omit options whose optional
+	// value is absent so nodeArgs won't consume the next flag as a value.
 	turboArgs := make([]string, 0, len(args))
 	for i, arg := range args {
 		if arg == "--" {
@@ -182,7 +182,7 @@ func (e *Expander) turbo(dir string, args []string) {
 		switch name {
 		case "--dry", "--dry-run", "--graph", "--help", "-h", "--version", "-V":
 			return
-		case "--log-file", "--profile", "--anon-profile":
+		case "--log-file", "--profile", "--anon-profile", "--force", "--summarize", "--env-mode":
 			if arg == name && (i+1 == len(args) || strings.HasPrefix(args[i+1], "-")) {
 				continue
 			}
@@ -190,7 +190,7 @@ func (e *Expander) turbo(dir string, args []string) {
 		turboArgs = append(turboArgs, arg)
 	}
 	flags, pos := nodeArgs(turboArgs, "--filter", "-F", "--concurrency", "--cache-dir", "--output-logs", "--log-order", "--env-mode",
-		"--cache", "--ui", "--cwd", "--log-file", "--profile", "--anon-profile")
+		"--cache", "--ui", "--cwd", "--log-file", "--profile", "--anon-profile", "--force", "--summarize")
 	dir = e.chdir(dir, flags, "--cwd")
 	if len(pos) == 0 {
 		return

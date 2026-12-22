@@ -222,8 +222,9 @@ rules:
   # Turborepo runs named tasks and fails if any task fails. Match a test task
   # within one invocation, before any arguments forwarded with a bare --.
   # Existing workspace expansion can supply more specific test evidence.
-  # A bare log or profile option can precede another flag. Skip the leading
-  # options before checking whether the first positional word is a subcommand.
+  # Keep the option lists in regex and unless aligned with wrapper/node.go.
+  # Options with optional values can stand alone before another flag. In
+  # Turbo 2.10, --force test and --summarize test consume test as a value.
   - id: "turborepo-test-rule"
     name: "Turborepo"
     applyOn: ["Job.Run"]
@@ -234,17 +235,19 @@ rules:
       (?:(?:--yes|-y|--no-install|--|(?:--package|-p)(?:[[:blank:]]+|=)\\S+)[[:blank:]]+)*)?\
       (?:\\S+/)?turbo(?:@[\\w.-]+)?[[:blank:]]+\
       (?:(?:[\\w@/#:.][\\w@/#:.+-]*|\
-      (?:--(?:log-file|(?:anon-)?profile)[[:blank:]]+)*(?:--[\\w-]+=\\S+|\
-      (?:--(?:filter|cwd|concurrency|cache-dir|output-logs|log-file|(?:anon-)?profile)|-F)[[:blank:]]+[^\\s-]\\S*|\
-      -F\\S+|--(?:affected|only|continue|parallel)))[[:blank:]]+)*\
+      (?:--(?:log-file|(?:anon-)?profile|force|summarize|env-mode)[[:blank:]]+)*(?:--[\\w-]+=\\S+|\
+      --(?:force|summarize)[[:blank:]]+(?:true|false)|\
+      (?:--(?:filter|cwd|concurrency|cache-dir|output-logs|log-order|env-mode|cache|ui|log-file|(?:anon-)?profile)|-F)[[:blank:]]+[^\\s-]\\S*|\
+      -F\\S+|--(?:affected|only|continue|parallel|no-cache|no-daemon)))[[:blank:]]+)*\
       (?:[@\\w./-]+#)?test(?::[\\w:-]+)?(?:[[:blank:]]|$)"
     unless: "^(?:(?:if|elif|while|until|!)[[:blank:]]+)*\
       (?:(?:npx|bunx|pnpx|(?:pnpm|yarn)(?:[[:blank:]]+(?:exec|dlx))?|npm[[:blank:]]+exec|bun[[:blank:]]+x)[[:blank:]]+\
       (?:(?:--yes|-y|--no-install|--|(?:--package|-p)(?:[[:blank:]]+|=)\\S+)[[:blank:]]+)*)?\
       (?:\\S+/)?turbo(?:@[\\w.-]+)?[[:blank:]]+\
       (?:(?:\
-      (?:--(?:log-file|(?:anon-)?profile)[[:blank:]]+)*(?:--[\\w-]+=\\S+|\
-      (?:--(?:filter|cwd|concurrency|cache-dir|output-logs|log-file|(?:anon-)?profile)|-F)[[:blank:]]+[^\\s-]\\S*|\
-      -F\\S+|--(?:affected|only|continue|parallel))[[:blank:]]+)*\
+      (?:--(?:log-file|(?:anon-)?profile|force|summarize|env-mode)[[:blank:]]+)*(?:--[\\w-]+=\\S+|\
+      --(?:force|summarize)[[:blank:]]+(?:true|false)|\
+      (?:--(?:filter|cwd|concurrency|cache-dir|output-logs|log-order|env-mode|cache|ui|log-file|(?:anon-)?profile)|-F)[[:blank:]]+[^\\s-]\\S*|\
+      -F\\S+|--(?:affected|only|continue|parallel|no-cache|no-daemon))[[:blank:]]+)*\
       (?:prune|gen|generate|ls|query|info|boundaries|link|unlink|login|logout|daemon|telemetry|scan|bin|watch|help|trace|devtools|docs)(?:[[:blank:]]|$)|\
       (?:(?:[^\\s-]\\S*|--?[\\w]\\S*)[[:blank:]]+)*(?:--(?:dry(?:-run)?|graph|help|version)|-h|-V)(?:[[:blank:]=]|$))"

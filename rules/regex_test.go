@@ -3956,6 +3956,12 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"turbo run test:unit --filter=./packages/*", "bunx turbo@2.10.2 run test --affected",
 				"turbo run --filter=app test", "turbo run --filter app test", "turbo run @acme/app#test:unit",
 				"turbo run --log-file --filter=app test", "turbo run --log-file --filter app test",
+				"turbo run --no-cache test", "turbo run --no-daemon test",
+				"turbo run --env-mode loose test", "turbo run --ui stream test",
+				"turbo run --cache local:rw test", "turbo run --log-order grouped test",
+				"turbo run --force true test", "turbo run --summarize false test",
+				"turbo run --force --filter app test", "turbo run --summarize --no-daemon test",
+				"turbo run --force=true --summarize=true test", "turbo run test --force",
 				"turbo --cwd . run prune test",
 				"npm exec -- turbo run test -- --dry-run",
 			},
@@ -3964,6 +3970,10 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"git diff -- packages/turbo test", "turbo run build\ndocker build test",
 				"turbo run build -- test", "turbo run build --log-file -- test", "turbo run lint --filter test", "npx -p turbo other-tool test",
 				"turbo run build --log-file test",
+				"turbo run --force test", "turbo run --summarize test",
+				"turbo run --filter test", "turbo run --no-cache --filter test",
+				"turbo run --ui test", "turbo run --cache test", "turbo run --env-mode test",
+				"turbo run --log-order test", "turbo run --no-daemon build -- test",
 			},
 		},
 	}
@@ -4095,6 +4105,7 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"turborepo-test-rule": {
 			"turbo prune test --docker", "turbo watch test", "pnpm turbo run test --dry=json",
 			"turbo --cwd . prune test --docker", "pnpm turbo --cwd=. prune test --docker",
+			"turbo --ui stream prune test --docker", "turbo --no-daemon watch test",
 			"turbo run test --graph", "turbo run test --help",
 		},
 	} {

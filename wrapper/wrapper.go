@@ -102,9 +102,16 @@ func (e *Expander) script(dir, script string) {
 	e.depth++
 	defer func() { e.depth-- }()
 	swallowed := shell.SwallowedCommands(script)
-	for _, command := range shell.Commands(script) {
-		words := unwrap(shell.Words(command))
-		if len(words) == 0 {
+	vars := newScriptVars()
+	commands, chained := shell.ChainedCommands(script)
+	for i, command := range commands {
+		vars.open(command)
+		if vars.assign(command, chained[i]) {
+			continue
+		}
+		words, ok := resolve(vars.expand(command))
+		vars.write(command)
+		if !ok || len(words) == 0 {
 			continue
 		}
 		if filepath.Base(words[0]) == "cd" {
@@ -252,10 +259,31 @@ func unwrap(words []string) []string {
 		for len(words) > 1 && strings.HasPrefix(words[0], "-") {
 			words = words[1:]
 		}
+	case len(words) > 1 && words[0] == "uvx":
+		// Only pre-commit is read through uvx: other tools keep their uvx command.
+		if tool := shell.RunnerTool(words); len(tool) > 0 && strings.Split(tool[0], "@")[0] == "pre-commit" {
+			words = append([]string{"pre-commit"}, tool[1:]...)
+		}
 	case len(words) > 2 && (words[0] == "pnpm" || words[0] == "yarn" || words[0] == "npm") && (words[1] == "exec" || words[1] == "dlx"):
 		words = words[2:]
 	}
 	return words
+}
+
+// resolve returns the words of the commands a use may stand for. They are
+// read only when every candidate reads the same, so a branch that runs a
+// different command leaves the use unknown.
+func resolve(candidates []string) ([]string, bool) {
+	var words []string
+	for i, c := range candidates {
+		w := unwrap(shell.Words(c))
+		if i == 0 {
+			words = w
+		} else if !slices.Equal(w, words) {
+			return nil, false
+		}
+	}
+	return words, true
 }
 
 // findFile returns the first of names in dir, compared exactly, so a

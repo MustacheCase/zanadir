@@ -15,6 +15,12 @@ func TestCommands(t *testing.T) {
 	assert.Nil(t, shell.Commands(" \n "))
 }
 
+func TestChainedCommands(t *testing.T) {
+	commands, chained := shell.ChainedCommands("a && b || c; d\ne &&\n  f | g\n\nh")
+	assert.Equal(t, []string{"a", "b", "c", "d", "e", "f", "g", "h"}, commands)
+	assert.Equal(t, []bool{false, true, true, false, false, true, false, false}, chained)
+}
+
 // A bash backtick that opens a substitution has no space before it.
 func TestCommandsJoinPowerShellContinuations(t *testing.T) {
 	assert.Equal(t, []string{"Invoke-Pester   -Path tests   -CI", "echo done"},

@@ -4849,3 +4849,40 @@ jobs:
 		assert.Equal(t, tc.expected, verdicts[tc.category], tc.step)
 	}
 }
+
+func TestTurborepoTasksGradeCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"pnpm turbo run test":                       Enforcing,
+		"npx turbo test":                            Enforcing,
+		"turbo run build lint test":                 Enforcing,
+		"turbo run test:unit --filter=./packages/*": Enforcing,
+		"bunx turbo@2.10.2 run test --affected":     Enforcing,
+		"turbo run --filter=app test":               Enforcing,
+		"turbo run app#test":                        Enforcing,
+		"pnpm turbo run test || true":               Advisory,
+		"turbo prune test --docker":                 "",
+		"turbo gen workspace --name test":           "",
+		"turbo run lint --filter=test":              "",
+		"turbo run build && docker build test":      "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
+func TestTurborepoPreservesPrettierCheckArguments(t *testing.T) {
+	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    steps:
+      - run: turbo run prettier -- --check
+`)
+	assert.Equal(t, Enforcing, verdicts["Linter"])
+}

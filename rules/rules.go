@@ -47,6 +47,9 @@ type FileRule struct {
 	// Unless excludes a match: on Job.Run a command, such as a test runner
 	// told to skip the tests, and on the other fields their whole text.
 	Unless string `yaml:"unless"`
+	// PreferExpansion lets another command rule in the category take over when
+	// a wrapper's expansion shows what the step actually runs.
+	PreferExpansion bool `yaml:"preferExpansion"`
 	// UnlessPackage stops an Artifact.Name match in a workflow with a step
 	// whose package matches it: the tool's own action shows what it does.
 	UnlessPackage   string               `yaml:"unlessPackage"`
@@ -122,6 +125,7 @@ type Rule struct {
 	Literals       []string
 	Unless         *regexp.Regexp
 	UnlessPackage  *regexp.Regexp
+	ExpansionRules []*Rule
 	IsChecked      bool
 	Weakened       []WeakenedWhen
 	ExitsZero      *ExitsZeroUnless
@@ -419,6 +423,20 @@ func (s *service) createRulesCollection(custom []FileRule) (*Collection, error) 
 		idMap[r.ID] = r
 		for _, category := range r.Categories {
 			categoryMap[category] = append(categoryMap[category], r)
+		}
+	}
+	for i, definition := range rules {
+		if !definition.PreferExpansion {
+			continue
+		}
+		rule := convertedRules[i]
+		for j, candidate := range convertedRules {
+			if rules[j].PreferExpansion || !slices.Contains(candidate.ApplyOn, FieldJobRun) {
+				continue
+			}
+			if slices.ContainsFunc(candidate.Categories, func(c string) bool { return slices.Contains(rule.Categories, c) }) {
+				rule.ExpansionRules = append(rule.ExpansionRules, candidate)
+			}
 		}
 	}
 

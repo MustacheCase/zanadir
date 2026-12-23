@@ -103,9 +103,10 @@ func (e *Expander) script(dir, script string) {
 	defer func() { e.depth-- }()
 	swallowed := shell.SwallowedCommands(script)
 	vars := newScriptVars()
-	for _, command := range shell.Commands(script) {
+	commands, chained := shell.ChainedCommands(script)
+	for i, command := range commands {
 		vars.open(command)
-		if vars.assign(command) {
+		if vars.assign(command, chained[i]) {
 			continue
 		}
 		words, ok := resolve(vars.expand(command))
@@ -113,7 +114,6 @@ func (e *Expander) script(dir, script string) {
 		if !ok || len(words) == 0 {
 			continue
 		}
-		written := command
 		if filepath.Base(words[0]) == "cd" {
 			if len(words) > 1 {
 				if next, ok := e.within(dir, words[1]); ok {
@@ -123,9 +123,9 @@ func (e *Expander) script(dir, script string) {
 			continue
 		}
 		before := len(e.lines)
-		e.ignored(swallowed(written), func() { e.follow(dir, words) })
+		e.ignored(swallowed(command), func() { e.follow(dir, words) })
 		if len(e.lines) > before {
-			e.followed = append(e.followed, FollowedCommand{Command: written, Expansion: slices.Clone(e.lines[before:])})
+			e.followed = append(e.followed, FollowedCommand{Command: command, Expansion: slices.Clone(e.lines[before:])})
 		}
 	}
 }
@@ -260,30 +260,14 @@ func unwrap(words []string) []string {
 			words = words[1:]
 		}
 	case len(words) > 1 && words[0] == "uvx":
-		// uvx takes --from, --with and --python with a value, as in
-		// "uvx --from pre-commit==4.6.2 pre-commit". Only pre-commit is read
-		// through it: other tools keep their uvx command.
-		if i := uvxTool(words[1:]); i >= 0 && words[1+i] == "pre-commit" {
-			words = words[1+i:]
+		// Only pre-commit is read through uvx: other tools keep their uvx command.
+		if tool := shell.RunnerTool(words); len(tool) > 0 && strings.Split(tool[0], "@")[0] == "pre-commit" {
+			words = append([]string{"pre-commit"}, tool[1:]...)
 		}
 	case len(words) > 2 && (words[0] == "pnpm" || words[0] == "yarn" || words[0] == "npm") && (words[1] == "exec" || words[1] == "dlx"):
 		words = words[2:]
 	}
 	return words
-}
-
-// uvxTool returns the index in args of the tool uvx runs, past its flags, or
-// -1 when a flag without a value ends the list.
-func uvxTool(args []string) int {
-	for i := 0; i < len(args); i++ {
-		if !strings.HasPrefix(args[i], "-") {
-			return i
-		}
-		if (args[i] == "--from" || args[i] == "--with" || args[i] == "--python") && i+1 < len(args) {
-			i++
-		}
-	}
-	return -1
 }
 
 // resolve returns the words of the commands a use may stand for. They are

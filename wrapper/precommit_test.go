@@ -118,13 +118,22 @@ func TestPreCommitReadsNoBranchThatDiffers(t *testing.T) {
 	assert.Nil(t, expand(t, files, "runner=(pre-commit)\nif [ -n \"$X\" ]; then\n  runner=(make lint)\nfi\n\"${runner[@]}\" run --all-files"))
 }
 
-// $NAME without braces is a use of the variable too. A quoted "$NAME" is not
-// expanded: the quotes stay on the word, so it is left unknown.
 func TestPreCommitFollowsABareVariableRunner(t *testing.T) {
 	files := map[string]string{".pre-commit-config.yaml": precommitConfig}
 	reference := expand(t, files, "pre-commit run --all-files")
 	assert.NotEmpty(t, reference)
 	assert.Equal(t, reference, expand(t, files, "runner=pre-commit\n$runner run --all-files"))
+	assert.Equal(t, reference, expand(t, files, "runner=pre-commit\n\"$runner\" run --all-files"))
+}
+
+func TestPreCommitReadsAChainedAssignmentAsConditional(t *testing.T) {
+	files := map[string]string{".pre-commit-config.yaml": precommitConfig}
+	reference := expand(t, files, "pre-commit run --all-files")
+	assert.NotEmpty(t, reference)
+	assert.Nil(t, expand(t, files, "runner=(make lint)\n[ -n \"$CI\" ] && runner=(pre-commit)\n\"${runner[@]}\" run --all-files"))
+	assert.Nil(t, expand(t, files, "runner=(pre-commit)\n[ -n \"$CI\" ] && runner=(make lint)\n\"${runner[@]}\" run --all-files"))
+	assert.Nil(t, expand(t, files, "runner=(make lint)\ncommand -v make || runner=(pre-commit)\n\"${runner[@]}\" run --all-files"))
+	assert.Equal(t, reference, expand(t, files, "runner=(pre-commit)\ncommand -v pre-commit || runner=(uvx pre-commit)\n\"${runner[@]}\" run --all-files"))
 }
 
 // uvx is read through only for pre-commit; its flags with a value are skipped.
@@ -134,6 +143,8 @@ func TestUvxReadsPreCommitOnly(t *testing.T) {
 	assert.NotEmpty(t, reference)
 	assert.Equal(t, reference, expand(t, files, "uvx --from pre-commit==4.6.2 pre-commit run --all-files"))
 	assert.Equal(t, reference, expand(t, files, "uvx --with foo --python 3.12 pre-commit run --all-files"))
+	assert.Equal(t, reference, expand(t, files, "uvx -p 3.12 pre-commit run --all-files"))
+	assert.Equal(t, reference, expand(t, files, "uvx pre-commit@4.6.2 run --all-files"))
 	assert.Nil(t, expand(t, files, "uvx ruff check ."), "a tool other than pre-commit is not read through uvx")
 	assert.Nil(t, expand(t, files, "uvx --help"), "a uvx with only flags names no tool")
 }

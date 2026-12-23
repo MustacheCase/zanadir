@@ -6,36 +6,28 @@ import (
 	"strings"
 )
 
-// maxCandidates bounds how many values a use is expanded to, so a script that
-// assigns a variable in many branches cannot blow up the expansion.
+// maxCandidates bounds how many commands one use of a variable expands to.
 const maxCandidates = 8
 
 var (
-	// literalAssign matches a command that only sets a variable to a literal:
-	// NAME=(a b c) for an array, or NAME=value for a scalar.
+	// NAME=(a b c) or NAME=value, with nothing that runs.
 	literalAssign = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)=(?:\(([^()$` + "`" + `]*)\)|("[^"$` + "`" + `]*"|'[^'$` + "`" + `]*'|[^\s"'$` + "`" + `()]+))$`)
-	// variableRef matches a use of a variable: ${NAME}, ${NAME[@]} or
-	// ${NAME[*]}, with the double quotes an array is usually given in, or $NAME.
+	// "${NAME[@]}", ${NAME[*]}, ${NAME} or $NAME.
 	variableRef = regexp.MustCompile(`"?\$\{([A-Za-z_][A-Za-z0-9_]*)(?:\[[@*]\])?\}"?|\$([A-Za-z_][A-Za-z0-9_]*)`)
-	// blockOpen and blockClose are the keywords that begin and end a block
-	// whose commands may not run.
-	blockOpen  = map[string]bool{"if": true, "while": true, "until": true, "for": true, "select": true, "case": true}
-	blockClose = map[string]bool{"fi": true, "done": true, "esac": true}
-	// branchWords begin a command of a branch, such as "then NAME=value".
+	blockOpen   = map[string]bool{"if": true, "while": true, "until": true, "for": true, "select": true, "case": true}
+	blockClose  = map[string]bool{"fi": true, "done": true, "esac": true}
 	branchWords = map[string]bool{"then": true, "else": true, "elif": true, "do": true}
 )
 
-// varState is what a script's commands are known to set a variable to. values
-// holds each value it may have. unknown is set once it is written by something
-// other than a literal, after which a use of it is not expanded.
+// varState holds every literal a variable may have. Once anything else writes
+// it, it is unknown and no longer expanded.
 type varState struct {
 	values  []string
 	unknown bool
+	mention *regexp.Regexp
 }
 
-// scriptVars follows the variables of one script in the order its commands run.
-// A variable is only tracked once a literal assignment sets it, so a use of a
-// variable the script never sets is left as it is.
+// scriptVars tracks only variables a literal assignment in the script sets.
 type scriptVars struct {
 	vars  map[string]*varState
 	depth int
@@ -45,13 +37,11 @@ func newScriptVars() *scriptVars {
 	return &scriptVars{vars: map[string]*varState{}}
 }
 
-// assign reports whether command only sets a variable to a literal, which runs
-// nothing, and records the value. A literal in a branch of a block may or may
-// not be the one that runs, so it adds to the values of the variable rather
-// than replacing them.
-func (s *scriptVars) assign(command string) bool {
+// assign records a literal assignment. One in a block, or after && or ||, may
+// not run, so it adds a value instead of replacing them.
+func (s *scriptVars) assign(command string, chained bool) bool {
 	text := strings.TrimSpace(command)
-	conditional := s.depth > 0
+	conditional := s.depth > 0 || chained
 	if words := strings.Fields(text); len(words) > 0 && branchWords[words[0]] {
 		conditional = true
 		text = strings.TrimSpace(strings.TrimPrefix(text, words[0]))
@@ -62,7 +52,6 @@ func (s *scriptVars) assign(command string) bool {
 	}
 	name, value := m[1], m[3]
 	if value == "" {
-		// An array: its words, joined, stand in for "${NAME[@]}".
 		value = strings.Join(strings.Fields(m[2]), " ")
 	} else if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
 		value = value[1 : len(value)-1]
@@ -70,7 +59,8 @@ func (s *scriptVars) assign(command string) bool {
 	state := s.vars[name]
 	switch {
 	case state == nil:
-		s.vars[name] = &varState{values: []string{value}}
+		mention := regexp.MustCompile(`(?:^|[^$A-Za-z0-9_{])` + regexp.QuoteMeta(name) + `(?:[^A-Za-z0-9_]|$)`)
+		s.vars[name] = &varState{values: []string{value}, mention: mention}
 	case !conditional:
 		state.values = []string{value}
 		state.unknown = false
@@ -80,8 +70,6 @@ func (s *scriptVars) assign(command string) bool {
 	return true
 }
 
-// open tracks the blocks a command begins and ends, so that an assignment
-// inside one is read as conditional.
 func (s *scriptVars) open(command string) {
 	if words := strings.Fields(command); len(words) > 0 {
 		switch {
@@ -93,22 +81,17 @@ func (s *scriptVars) open(command string) {
 	}
 }
 
-// write marks the variables that command writes without a literal as unknown.
-// Any bare mention of a variable is taken as a write, such as "read NAME",
-// "for NAME in", "export NAME", "NAME+=(x)" or "printf -v NAME", so a
-// use after it is not expanded. A use, "$NAME" or "${NAME}", is not a write.
+// write takes any bare mention of a variable ("read NAME", "NAME+=(x)",
+// "printf -v NAME") as a write that makes it unknown.
 func (s *scriptVars) write(command string) {
-	for name, state := range s.vars {
-		mention := regexp.MustCompile(`(?:^|[^$A-Za-z0-9_{])` + regexp.QuoteMeta(name) + `(?:[^A-Za-z0-9_]|$)`)
-		if mention.MatchString(command) {
+	for _, state := range s.vars {
+		if state.mention.MatchString(command) {
 			state.unknown = true
 		}
 	}
 }
 
-// expand returns the commands command may stand for once the variables it uses
-// are replaced by their values: one for each combination of values. A use of a
-// variable that is not known is left as it is.
+// expand returns command with each combination of its known variables' values.
 func (s *scriptVars) expand(command string) []string {
 	candidates := []string{command}
 	seen := map[string]bool{}
@@ -136,7 +119,6 @@ func (s *scriptVars) expand(command string) []string {
 	return candidates
 }
 
-// replaceVar replaces the uses of the variable name in command with value.
 func replaceVar(command, name, value string) string {
 	return variableRef.ReplaceAllStringFunc(command, func(ref string) string {
 		m := variableRef.FindStringSubmatch(ref)

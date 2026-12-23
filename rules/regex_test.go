@@ -3144,6 +3144,26 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "rector-rule",
+			shouldMatch: []string{
+				"vendor/bin/rector process --dry-run",
+				"./vendor/bin/rector --dry-run --ansi",
+				"php vendor/bin/rector process --config .rector.php --dry-run",
+				"/imi/vendor/bin/rector process --dry-run",
+				"vendor/bin/rector process -n --no-progress-bar",
+				"rector process src --dry-run",
+			},
+			shouldNotMatch: []string{
+				"./_test/vendor/bin/rector process --config _test/rector.php --no-diffs",
+				"vendor/bin/rector process",
+				"vendor/bin/rector-dry-run",
+				"myrector process --dry-run",
+				"vendor/bin/rector-ci --dry-run",
+				"vendor/bin/rector process --dry-runner",
+				"vendor/bin/rector process\nvendor/bin/php-cs-fixer fix --dry-run",
+			},
+		},
+		{
 			ruleID: "pre-commit-rule",
 			shouldMatch: []string{
 				"pre-commit run --all-files", "pre-commit run --show-diff-on-failure --color=always --all-files", "uvx pre-commit run -a",
@@ -3966,6 +3986,33 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"node scripts/check-depcruise-ratchet.js --check",
 			},
 		},
+		{
+			ruleID: "turborepo-test-rule",
+			shouldMatch: []string{
+				"pnpm turbo run test", "npx turbo test", "turbo run build lint test",
+				"turbo run test:unit --filter=./packages/*", "bunx turbo@2.10.2 run test --affected",
+				"turbo run --filter=app test", "turbo run --filter app test", "turbo run @acme/app#test:unit",
+				"turbo run --log-file --filter=app test", "turbo run --log-file --filter app test",
+				"turbo run --no-cache test", "turbo run --no-daemon test",
+				"turbo run --env-mode loose test", "turbo run --ui stream test",
+				"turbo run --cache local:rw test", "turbo run --log-order grouped test",
+				"turbo run --force true test", "turbo run --summarize false test",
+				"turbo run --force --filter app test", "turbo run --summarize --no-daemon test",
+				"turbo run --force=true --summarize=true test", "turbo run test --force",
+				"turbo --cwd . run prune test",
+				"npm exec -- turbo run test -- --dry-run",
+			},
+			shouldNotMatch: []string{
+				"turbo run build", "turbo run lint --filter=test", "turbo run testing", "turbo gen workspace --name test",
+				"git diff -- packages/turbo test", "turbo run build\ndocker build test",
+				"turbo run build -- test", "turbo run build --log-file -- test", "turbo run lint --filter test", "npx -p turbo other-tool test",
+				"turbo run build --log-file test",
+				"turbo run --force test", "turbo run --summarize test",
+				"turbo run --filter test", "turbo run --no-cache --filter test",
+				"turbo run --ui test", "turbo run --cache test", "turbo run --env-mode test",
+				"turbo run --log-order test", "turbo run --no-daemon build -- test",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -4099,6 +4146,12 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"ameba-rule": {
 			"crystal build lib/ameba/bin/ameba.cr -o bin/ameba",
 			"shards build ameba",
+		},
+		"turborepo-test-rule": {
+			"turbo prune test --docker", "turbo watch test", "pnpm turbo run test --dry=json",
+			"turbo --cwd . prune test --docker", "pnpm turbo --cwd=. prune test --docker",
+			"turbo --ui stream prune test --docker", "turbo --no-daemon watch test",
+			"turbo run test --graph", "turbo run test --help",
 		},
 	} {
 		rule := findRule(t, rs, id)

@@ -13,13 +13,23 @@ import (
 // Commands splits a script into commands, dropping comments: they name tools
 // without running them.
 func Commands(script string) []string {
-	var commands []string
-	for _, command := range split(joinContinuations(script), true) {
-		if command = strings.TrimSpace(command); command != "" {
+	commands, _ := ChainedCommands(script)
+	return commands
+}
+
+// ChainedCommands returns Commands(script) and, for each, whether an && or ||
+// before it decides whether it runs.
+func ChainedCommands(script string) (commands []string, chained []bool) {
+	parts, ends := splitAt(joinContinuations(script), true)
+	after := ""
+	for i, part := range parts {
+		if command := strings.TrimSpace(part); command != "" {
 			commands = append(commands, command)
+			chained = append(chained, after == "&&" || after == "||")
+			after = ends[i]
 		}
 	}
-	return commands
+	return commands, chained
 }
 
 // A line goes on after a backslash, or PowerShell's backtick after a space.
@@ -36,10 +46,14 @@ var heredoc = regexp.MustCompile(`<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
 // starting a word begins a comment that runs to the end of the line, and a
 // heredoc's body is text, not commands.
 func split(text string, commands bool) []string {
-	var parts []string
+	parts, _ := splitAt(text, commands)
+	return parts
+}
+
+func splitAt(text string, commands bool) (parts, ends []string) {
 	var current strings.Builder
-	cut := func() {
-		parts = append(parts, current.String())
+	cut := func(end string) {
+		parts, ends = append(parts, current.String()), append(ends, end)
 		current.Reset()
 	}
 	quote, depth := byte(0), 0
@@ -70,26 +84,28 @@ func split(text string, commands bool) []string {
 			if body := heredoc.FindStringSubmatch(current.String()); body != nil {
 				i = skipHeredoc(text, i, body[1])
 			}
-			cut()
+			cut("\n")
 			continue
 		case top && commands && (c == ';' || c == '|' || c == '&' && i+1 < len(text) && text[i+1] == '&'):
+			end := string(c)
 			if i+1 < len(text) && (text[i+1] == '|' || text[i+1] == '&') && c != ';' {
 				i++
+				end = text[i-1 : i+1]
 			}
-			cut()
+			cut(end)
 			continue
 		case top && !commands && (c == ' ' || c == '\t'):
 			if current.Len() > 0 {
-				cut()
+				cut(" ")
 			}
 			continue
 		}
 		current.WriteByte(c)
 	}
 	if current.Len() > 0 || commands {
-		cut()
+		cut("")
 	}
-	return parts
+	return parts, ends
 }
 
 // Words returns a command's program and arguments, past VAR=value and the
@@ -384,10 +400,10 @@ var (
 	valueFlags = set("-p", "--package", "--from", "--with", "--python")
 )
 
-// runnerTool returns the words after a leading package runner and the runner's
+// RunnerTool returns the words after a leading package runner and the runner's
 // own flags ("npx --yes eslint --version" gives "eslint --version"), or nil
 // when words do not start with a runner.
-func runnerTool(words []string) []string {
+func RunnerTool(words []string) []string {
 	program, rest := filepath.Base(words[0]), words[1:]
 	switch {
 	case runners[program]:
@@ -431,7 +447,7 @@ func Passive(words []string) bool {
 	if len(words) > 2 && strings.HasPrefix(filepath.Base(words[0]), "python") && words[1] == "-m" {
 		words = words[2:]
 	}
-	if tool := runnerTool(words); len(tool) == 2 && selfDescribingFlags[tool[1]] {
+	if tool := RunnerTool(words); len(tool) == 2 && selfDescribingFlags[tool[1]] {
 		return true
 	}
 	program := filepath.Base(words[0])

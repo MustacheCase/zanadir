@@ -62,9 +62,8 @@ type Job struct {
 	// Empty is the root.
 	WorkingDirectory string
 	// Followed are the commands in Run that stand for a package script or
-	// build target, and the lines each one expanded to. Rules drop a wrapper
-	// only when its expansion matches that rule; otherwise the wrapper text
-	// can still prove that the job runs the tool.
+	// build target, and the lines each one expanded to. The wrapper text can
+	// still supply evidence when none of the expanded lines do.
 	Followed []FollowedCommand
 	// ContinueOnError covers GitLab's allow_failure too.
 	ContinueOnError bool
@@ -91,9 +90,8 @@ type FollowedCommand struct {
 	Expansion []string
 }
 
-// RuleRunFor removes wrapper commands only when the supplied rule also matches
-// their expansion. This keeps wrapper-based evidence (for example npm test)
-// when its script body does not itself identify a recognised test command.
+// RuleRunFor removes a followed wrapper when matchesExpansion accepts one of
+// its expanded lines. A nil predicate removes every followed wrapper.
 func (j *Job) RuleRunFor(matchesExpansion func(string) bool) string {
 	run := j.Run
 	for _, followed := range j.Followed {

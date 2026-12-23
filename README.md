@@ -10,6 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MustacheCase/zanadir" alt="License: MIT"></a>
   <a href="https://github.com/marketplace/actions/zanadir-action"><img src="https://img.shields.io/badge/GitHub%20Marketplace-zanadir--action-blue?logo=github" alt="zanadir-action on GitHub Marketplace"></a>
   <a href="https://github.com/avelino/awesome-go#continuous-integration"><img src="https://awesome.re/mentioned-badge.svg" alt="Mentioned in Awesome Go"></a>
+  <a href="https://www.tensorblock.co/mcp/servers/github-mustachecase-zanadir-3f6714ad"><img src="https://mcp-index.tensorblock.co/v1/servers/github-mustachecase-zanadir-3f6714ad/badge.svg" alt="Indexed on TensorBlock MCP Index"></a>
 </p>
 
 zanadir is an open-source CI/CD security tool. It reads a repository's
@@ -1407,6 +1408,12 @@ the map leaves out counts as covering the code, and an empty list
 A rule that also matches on `Artifact.Name` can take `unlessPackage`, a regex
 over the workflow's actions: when one matches, the workflow's steps decide and
 its name does not count (`unlessPackage: '^acme/scan-action'`).
+
+Set `preferExpansion: true` on a `Job.Run` rule for a wrapper such as
+`turbo run test`. When an expanded command matches another command rule in
+the same category, the expanded commands supply the evidence for that
+invocation. If no expanded command matches, the wrapper can still count.
+The option defaults to `false`.
 
 An `exitsZeroUnless` with `input` requires `Job.Package` in `applyOn`; it may
 also include `Job.Run` to grade direct commands. Without `input` or `never`, it

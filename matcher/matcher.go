@@ -95,20 +95,59 @@ func (runs scripts) matchingSteps(artifact *models.Artifact, rule *rules.Rule, f
 				text = job.Package
 			}
 		case rules.FieldJobRun:
-			run := job.RuleRunFor(func(expanded string) bool { return matches(rule, expanded) })
-			text = runs.invocations(run, rule.Unless)
+			matched = append(matched, runs.matchingRun(job, rule)...)
+			continue
 		case rules.FieldJobEnv:
 			text = envLines(job.Env)
 		default:
 			continue
 		}
 		// A rule that can match "" would otherwise match every step that
-		// lacks the field. A run's excepted commands are already dropped.
-		if text != "" && (field == rules.FieldJobRun && runs.mayMatch(rule, job.RuleRunFor(func(expanded string) bool { return matches(rule, expanded) })) && rule.Regex.MatchString(text) || field != rules.FieldJobRun && matches(rule, text)) {
+		// lacks the field.
+		if text != "" && matches(rule, text) {
 			matched = append(matched, hit{job, text})
 		}
 	}
 	return matched
+}
+
+// matchingRun yields one hit per tool a job's commands invoke. A rule that
+// covers several runners, such as unit-test-command-rule, would otherwise
+// name only the first match: a Turborepo test step that expands to vitest
+// and pytest would report vitest alone.
+func (runs scripts) matchingRun(job *models.Job, rule *rules.Rule) []hit {
+	var run string
+	if len(rule.ExpansionRules) > 0 {
+		run = RuleRun(job, rule)
+	} else {
+		run = job.RuleRunFor(func(expanded string) bool { return matches(rule, expanded) })
+	}
+	if run == "" || !runs.mayMatch(rule, run) {
+		return nil
+	}
+	var matched []hit
+	seen := map[string]bool{}
+	for _, invoked := range runs.of(run).invoked {
+		if !matches(rule, invoked) {
+			continue
+		}
+		tool := rule.Tool(invoked)
+		if seen[tool] {
+			continue
+		}
+		seen[tool] = true
+		matched = append(matched, hit{job, invoked})
+	}
+	if len(matched) > 0 {
+		return matched
+	}
+	// A regex that needs the joined script, rather than one command, still
+	// matches as it did when the whole run was one hit.
+	text := runs.invocations(run, rule.Unless)
+	if text != "" && rule.Regex.MatchString(text) {
+		return []hit{{job, text}}
+	}
+	return nil
 }
 
 func envLines(env map[string]string) string {
@@ -166,6 +205,19 @@ func (runs scripts) of(run string) *script {
 
 func (runs scripts) mayMatch(rule *rules.Rule, run string) bool {
 	return mayMatch(rule, runs.of(run).lowered)
+}
+
+// RuleRun returns the step commands used for grading, after removing wrapper
+// commands for which the expansion supplies evidence.
+func RuleRun(job *models.Job, rule *rules.Rule) string {
+	if rule == nil || rule.Regex == nil {
+		return job.Run
+	}
+	return job.RuleRunFor(func(expanded string) bool {
+		return len(Commands(expanded, rule)) > 0 || slices.ContainsFunc(rule.ExpansionRules, func(candidate *rules.Rule) bool {
+			return len(Commands(expanded, candidate)) > 0
+		})
+	})
 }
 
 // invocations keeps the commands of a run script that run something, one per

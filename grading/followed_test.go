@@ -49,6 +49,44 @@ func TestScriptNamedAfterItsToolGradesItsOwnCommand(t *testing.T) {
 	}
 }
 
+// turbo run test expands to every workspace package's test script. The
+// report has to name pytest even when another package runs vitest (#916).
+func TestTurboWorkspaceTestsReportPytest(t *testing.T) {
+	rs, err := rules.NewRulesService()
+	require.NoError(t, err)
+	for _, tt := range []struct {
+		name, suffix string
+		want         Verdict
+	}{
+		{"failures block the build", "", Enforcing},
+		{"both scripts swallow failures", " || true", Advisory},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := testrepo.Write(t, map[string]string{
+				"package.json": `{
+  "workspaces": ["packages/*"],
+  "scripts": {"test": "turbo run test"}
+}`,
+				"packages/web/package.json": `{"name": "web", "scripts": {"test": "vitest run` + tt.suffix + `"}}`,
+				"packages/api/package.json": `{"name": "api", "scripts": {"test": "uv run pytest tests/` + tt.suffix + `"}}`,
+				".github/workflows/ci.yml":  "on: pull_request\njobs:\n  check:\n    steps:\n      - run: bun run test\n",
+			})
+			artifacts, err := scanner.NewRepositoryScanner().Scan(dir)
+			require.NoError(t, err)
+
+			findings := matcher.NewMatchService().Match(artifacts, rs.GetCategoryRules(models.UnitTests))
+			assessment := ByCategory(findings, nil)["Unit Tests"]
+			assert.Equal(t, tt.want, assessment.Verdict)
+			var tools []string
+			for _, tool := range assessment.Tools {
+				tools = append(tools, tool.Name)
+				assert.Equal(t, tt.want, tool.Verdict, tool.Name)
+			}
+			assert.ElementsMatch(t, []string{"pytest", "vitest"}, tools)
+		})
+	}
+}
+
 func TestFollowedTestWrappersKeepUnitTestCoverage(t *testing.T) {
 	for _, tt := range []struct {
 		name, config, run string
@@ -76,6 +114,63 @@ func TestFollowedTestWrappersKeepUnitTestCoverage(t *testing.T) {
 				findings = append(findings, matcher.NewMatchService().Match(artifacts, rs.GetCategoryRules(c))...)
 			}
 			assert.Equal(t, Enforcing, ByCategory(findings, nil)["Unit Tests"].Verdict)
+		})
+	}
+}
+
+func TestRepositoryGradesTurborepoTestTasks(t *testing.T) {
+	rs, err := rules.NewRulesService()
+	require.NoError(t, err)
+	unitTests := rs.GetCategoryRules(models.UnitTests)
+	for _, tt := range []struct {
+		run  string
+		want Verdict
+	}{
+		{"turbo run test", Advisory},
+		{"pnpm turbo run test", Advisory},
+		{"turbo run --filter=app test", Advisory},
+		{"turbo run --log-file --filter=app test:unit", Enforcing},
+		{"turbo run --log-file --filter app test:unit", Enforcing},
+		{"turbo run --no-cache --env-mode loose test:unit", Enforcing},
+		{"turbo run --ui stream --cache local:rw --log-order grouped test:unit", Enforcing},
+		{"turbo run --force true --summarize --no-daemon test:unit || true", Advisory},
+		{"turbo run --no-cache --env-mode loose test", Advisory},
+		{"turbo run --env-mode --filter app test:unit", Enforcing},
+		{"turbo run --force test", ""},
+		{"turbo run --summarize test", ""},
+		{"turbo run --no-cache --filter test", ""},
+		{"turbo --ui stream prune test --docker", ""},
+		{"turbo run test:browser", Advisory},
+		{"turbo run test:unit", Enforcing},
+		{"turbo run test:browser; turbo run test:unit || true", Advisory},
+		{"turbo run test:browser; turbo run test:unit", Enforcing},
+		{"turbo run build --log-file test", ""},
+		{"turbo run build --log-file -- test", ""},
+		{"turbo prune test --docker", ""},
+		{"turbo --cwd . prune test --docker", ""},
+		{"turbo watch test", ""},
+		{"turbo run test --dry=json", ""},
+		{"turbo run test --log-file --dry=json", ""},
+		{"turbo run --dry-run test", ""},
+		{"turbo run test --graph", ""},
+		{"turbo run test --graph=tasks.html", ""},
+		{"turbo run test --help", ""},
+		{"turbo help test", ""},
+		{"git diff -- packages/turbo test", ""},
+		{"turbo run build --filter test", ""},
+		{"turbo run build -- test", ""},
+	} {
+		t.Run(tt.run, func(t *testing.T) {
+			dir := testrepo.Write(t, map[string]string{
+				"package.json":              `{"private": true, "workspaces": ["packages/*"]}`,
+				"turbo.json":                `{"tasks": {"test": {}, "test:unit": {}, "test:browser": {}, "build": {}, "app": {}}}`,
+				"packages/app/package.json": `{"name": "app", "scripts": {"test": "jest || true", "test:unit": "node run-tests.js", "test:browser": "cypress run || true", "app": "jest || true"}}`,
+				".github/workflows/ci.yml":  "on: pull_request\njobs:\n  check:\n    steps:\n      - run: " + tt.run + "\n",
+			})
+			artifacts, err := scanner.NewRepositoryScanner().Scan(dir)
+			require.NoError(t, err)
+			findings := matcher.NewMatchService().Match(artifacts, unitTests)
+			assert.Equal(t, tt.want, ByCategory(findings, nil)["Unit Tests"].Verdict)
 		})
 	}
 }

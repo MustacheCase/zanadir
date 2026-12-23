@@ -2,6 +2,7 @@ package matcher_test
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/MustacheCase/zanadir/matcher"
@@ -123,6 +124,48 @@ func TestMatchRunCommands(t *testing.T) {
 	assert.Equal(t, "SCA", findings[0].Category)
 }
 
+// A rule that names what it matched used to keep only the first runner in
+// the step, so pytest after vitest in a turbo expansion never appeared.
+func TestMatchReportsEveryToolAJobRunInvokes(t *testing.T) {
+	rule := &rules.Rule{
+		ID:         "unit-test-command-rule",
+		ApplyOn:    []string{rules.FieldJobRun},
+		Categories: []string{"Unit Tests"},
+		Regex:      regexp.MustCompile(`(?i)\b(?:pytest|vitest)\b|\b(?:bun)\s+test\b`),
+	}
+	job := &models.Job{Run: "vitest run\nbun test\nuv run pytest tests/\nvitest run"}
+	findings := matcher.NewMatchService().Match([]*models.Artifact{{Jobs: []*models.Job{job}}}, []*rules.Rule{rule})
+
+	var tools []string
+	for _, finding := range findings {
+		tools = append(tools, finding.Tool)
+	}
+	assert.ElementsMatch(t, []string{"vitest", "bun test", "pytest"}, tools)
+}
+
+// A regex that needs two commands on consecutive lines matches the joined
+// script after no single invocation does.
+func TestMatchFallsBackToTheJoinedRun(t *testing.T) {
+	rule := &rules.Rule{
+		ID:         "joined-run",
+		ApplyOn:    []string{rules.FieldJobRun},
+		Categories: []string{"Unit Tests"},
+		Regex:      regexp.MustCompile(`(?s)vitest run\npytest`),
+	}
+	job := &models.Job{Run: "vitest run\npytest"}
+	findings := matcher.NewMatchService().Match([]*models.Artifact{{Jobs: []*models.Job{job}}}, []*rules.Rule{rule})
+	assert.Len(t, findings, 1)
+
+	rule.Regex = regexp.MustCompile(`(?s)vitest run\nmissing`)
+	assert.Empty(t, matcher.NewMatchService().Match([]*models.Artifact{{Jobs: []*models.Job{job}}}, []*rules.Rule{rule}))
+
+	rule.Literals = []string{"pytest"}
+	rule.Regex = regexp.MustCompile(`\bpytest\b`)
+	assert.Empty(t, matcher.NewMatchService().Match([]*models.Artifact{{
+		Jobs: []*models.Job{{Run: "vitest run"}},
+	}}, []*rules.Rule{rule}))
+}
+
 func TestMatchFollowedCommandsForTheRuleTheyExpandTo(t *testing.T) {
 	m := matcher.NewMatchService()
 	for _, tt := range []struct {
@@ -145,6 +188,58 @@ func TestMatchFollowedCommandsForTheRuleTheyExpandTo(t *testing.T) {
 			}
 			findings := m.Match([]*models.Artifact{{Jobs: []*models.Job{job}}}, []*rules.Rule{rule})
 			assert.Equal(t, tt.want, len(findings) > 0)
+		})
+	}
+}
+
+func TestRuleRunRespectsTheCommandRule(t *testing.T) {
+	job := &models.Job{
+		Run:      "npm run vitest\nvitest run || true",
+		Followed: []models.FollowedCommand{{Command: "npm run vitest", Expansion: []string{"vitest run || true"}}},
+	}
+	for _, tt := range []struct {
+		name string
+		rule *rules.Rule
+		want string
+	}{
+		{"no rule", nil, job.Run},
+		{"no command pattern", &rules.Rule{}, job.Run},
+		{"expansion matches the rule", &rules.Rule{Regex: regexp.MustCompile(`\bvitest\b`)}, "\nvitest run || true"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, matcher.RuleRun(job, tt.rule))
+		})
+	}
+}
+
+func TestMatchPrefersRecognisedWorkspaceTests(t *testing.T) {
+	runner := &rules.Rule{
+		ID: "runner", ApplyOn: []string{rules.FieldJobRun}, Categories: []string{"Unit Tests"},
+		Regex: regexp.MustCompile(`\b(?:vitest|pytest)\b`),
+	}
+	wrapper := &rules.Rule{
+		ID: "turbo", Name: "Turborepo", ApplyOn: []string{rules.FieldJobRun}, Categories: []string{"Unit Tests"},
+		Regex: regexp.MustCompile(`^turbo run test$`), ExpansionRules: []*rules.Rule{runner},
+	}
+	for _, tt := range []struct {
+		name      string
+		expansion []string
+		want      []string
+	}{
+		{"known test runners", []string{"vitest run || true", "uv run pytest || true"}, []string{"vitest", "pytest"}},
+		{"custom test script", []string{"node scripts/run-tests.js"}, []string{"Turborepo"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			job := &models.Job{
+				Run:      "turbo run test\n" + strings.Join(tt.expansion, "\n"),
+				Followed: []models.FollowedCommand{{Command: "turbo run test", Expansion: tt.expansion}},
+			}
+			findings := matcher.NewMatchService().Match([]*models.Artifact{{Jobs: []*models.Job{job}}}, []*rules.Rule{wrapper, runner})
+			var names []string
+			for _, finding := range findings {
+				names = append(names, finding.Tool)
+			}
+			assert.ElementsMatch(t, tt.want, names)
 		})
 	}
 }

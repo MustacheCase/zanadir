@@ -3144,6 +3144,26 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "rector-rule",
+			shouldMatch: []string{
+				"vendor/bin/rector process --dry-run",
+				"./vendor/bin/rector --dry-run --ansi",
+				"php vendor/bin/rector process --config .rector.php --dry-run",
+				"/imi/vendor/bin/rector process --dry-run",
+				"vendor/bin/rector process -n --no-progress-bar",
+				"rector process src --dry-run",
+			},
+			shouldNotMatch: []string{
+				"./_test/vendor/bin/rector process --config _test/rector.php --no-diffs",
+				"vendor/bin/rector process",
+				"vendor/bin/rector-dry-run",
+				"myrector process --dry-run",
+				"vendor/bin/rector-ci --dry-run",
+				"vendor/bin/rector process --dry-runner",
+				"vendor/bin/rector process\nvendor/bin/php-cs-fixer fix --dry-run",
+			},
+		},
+		{
 			ruleID: "pre-commit-rule",
 			shouldMatch: []string{
 				"pre-commit run --all-files", "pre-commit run --show-diff-on-failure --color=always --all-files", "uvx pre-commit run -a",
@@ -3346,6 +3366,26 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{
 				"gem install cucumber-rails", "cat cucumber.yml", "cucumber-tag-expressions",
 				"cd test/cucumber", "pushd e2e/cucumber",
+			},
+		},
+		{
+			ruleID: "robot-framework-rule",
+			shouldMatch: []string{
+				"robot --outputdir results tests/",
+				"robot -d results -v BROWSER:chrome tests",
+				"python -m robot --outputdir results tests/acceptance",
+				"python -mrobot -d acceptance/results acceptance/suites",
+				"coverage run -m robot tests",
+				"pabot --processes 4 -d results tests",
+				"python -m pabot.pabot --processes 2 tests",
+				"uv run robot tests",
+			},
+			shouldNotMatch: []string{
+				"rebot --outputdir merged results/*.xml",
+				"mkdir -p robot/output",
+				"robotidy --check .",
+				"robocop check",
+				"cat robot.log", "cd robot", "cd tests/robot",
 			},
 		},
 		{
@@ -3818,6 +3858,40 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "lcov-rule",
+			shouldMatch: []string{
+				"lcov --capture --directory . --output-file coverage.info",
+				"lcov -c -d build -o coverage.info",
+				"lcov --capture --no-external --directory . --output-file coverage.info",
+				"/usr/bin/lcov --capture -d . -o cov.info",
+			},
+			shouldNotMatch: []string{
+				`lcov --remove coverage.info "/usr/*" --output-file coverage.info`,
+				"lcov --summary coverage.info",
+				"grcov . -s . -t lcov --branch -o lcov.info",
+				"genhtml coverage.info -o html",
+				"cat lcov.info",
+			},
+		},
+		{
+			ruleID: "grcov-rule",
+			shouldMatch: []string{
+				"grcov . -s . --binary-path ./target/debug/ -t lcov --branch --ignore-not-existing -o lcov.info",
+				"grcov . --binary-path target/ --source-dir . --output-type lcov --output-path rust.info --llvm",
+				"~/.cargo/bin/grcov . -o out",
+			},
+			shouldNotMatch: []string{"echo use grcov later", "grcovr --help", "mkdir grcov-out"},
+		},
+		{
+			ruleID: "kcov-rule",
+			shouldMatch: []string{
+				"kcov --include-pattern=src coverage ./tests/run.sh",
+				"kcov /tmp/cov ./target/debug/app",
+				"$HOME/kcov/bin/kcov out ./test.sh",
+			},
+			shouldNotMatch: []string{"kcovr out", "cd kcov-master", "echo kcov"},
+		},
+		{
 			ruleID: "ameba-rule",
 			shouldMatch: []string{
 				"ameba",
@@ -3831,6 +3905,95 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"ameba-performance",
 				"crystal-ameba/github-action-extra",
 				"cat .ameba.yml",
+			},
+		},
+		{
+			ruleID: "ng-test-rule",
+			shouldMatch: []string{
+				"ng test",
+				"npx ng test --watch=false --browsers=ChromeHeadless",
+				"pnpm exec ng test --watch=false",
+				"yarn ng test",
+				"./node_modules/.bin/ng test --project app",
+			},
+			shouldNotMatch: []string{
+				"ng build --configuration production",
+				"ng serve",
+				`echo "running test suites"`,
+				"ng testing",
+				"cd ng && make test",
+			},
+		},
+		{
+			ruleID: "ng-lint-rule",
+			shouldMatch: []string{
+				"ng lint",
+				"npx ng lint",
+				"yarn ng lint",
+				"./node_modules/.bin/ng lint",
+				"ng lint ngx-utils",
+			},
+			shouldNotMatch: []string{
+				"ng lint-staged",
+				"npx eslint .",
+				"ng build",
+			},
+		},
+		{
+			ruleID: "opa-test-rule",
+			shouldMatch: []string{
+				"opa test policies/ tests/ -v",
+				"opa test --schema build/policy/schema --bundle build/policy",
+				"opa test -v $test ${test/_test.rego/.rego}",
+				"opa test --coverage --threshold 100 test/",
+				"./opa test rules",
+			},
+			shouldNotMatch: []string{
+				"opa eval -d policy.rego \"data.x\"",
+				"opa check policies/",
+				"opa fmt --diff .",
+				"cvat_opa test cvat/apps/*/rules",
+				"conftest test deploy.yaml",
+			},
+		},
+		{
+			ruleID: "regal-rule",
+			shouldMatch: []string{
+				"regal lint policies/",
+				"regal lint --format=github policies",
+				"regal lint --format github .",
+			},
+			shouldNotMatch: []string{
+				"regal version",
+				"regal fix policies/",
+				"regal new rule",
+			},
+		},
+		{
+			ruleID: "turborepo-test-rule",
+			shouldMatch: []string{
+				"pnpm turbo run test", "npx turbo test", "turbo run build lint test",
+				"turbo run test:unit --filter=./packages/*", "bunx turbo@2.10.2 run test --affected",
+				"turbo run --filter=app test", "turbo run --filter app test", "turbo run @acme/app#test:unit",
+				"turbo run --log-file --filter=app test", "turbo run --log-file --filter app test",
+				"turbo run --no-cache test", "turbo run --no-daemon test",
+				"turbo run --env-mode loose test", "turbo run --ui stream test",
+				"turbo run --cache local:rw test", "turbo run --log-order grouped test",
+				"turbo run --force true test", "turbo run --summarize false test",
+				"turbo run --force --filter app test", "turbo run --summarize --no-daemon test",
+				"turbo run --force=true --summarize=true test", "turbo run test --force",
+				"turbo --cwd . run prune test",
+				"npm exec -- turbo run test -- --dry-run",
+			},
+			shouldNotMatch: []string{
+				"turbo run build", "turbo run lint --filter=test", "turbo run testing", "turbo gen workspace --name test",
+				"git diff -- packages/turbo test", "turbo run build\ndocker build test",
+				"turbo run build -- test", "turbo run build --log-file -- test", "turbo run lint --filter test", "npx -p turbo other-tool test",
+				"turbo run build --log-file test",
+				"turbo run --force test", "turbo run --summarize test",
+				"turbo run --filter test", "turbo run --no-cache --filter test",
+				"turbo run --ui test", "turbo run --cache test", "turbo run --env-mode test",
+				"turbo run --log-order test", "turbo run --no-daemon build -- test",
 			},
 		},
 	}
@@ -3907,6 +4070,7 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"tflint-rule":          {"tflint --init", "tflint -v"},
 		"behave-rule":          {"behave -d features/"},
 		"cucumber-rule":        {"bundle exec cucumber --dry-run --strict", "npx cucumber-js --dry-run"},
+		"robot-framework-rule": {"robot --dryrun tests"},
 		"kubeconform-rule":     {"kubeconform -v"},
 		"vale-rule":            {"vale sync", "vale --config .lintrc/docs/vale.ini sync", "vale --config=docs/.vale.ini sync", "vale ls-config", "vale ls-dirs", "vale ls-metrics docs/", "vale ls-vars", "vale -v", "docker run --rm -v $(pwd):/docs -w /docs jdkato/vale sync", "docker run --rm jdkato/vale:v3 ls-config"},
 		"lychee-rule":          {"lychee --dump README.md", "lychee --dump-inputs ."},
@@ -3957,6 +4121,12 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"ameba-rule": {
 			"crystal build lib/ameba/bin/ameba.cr -o bin/ameba",
 			"shards build ameba",
+		},
+		"turborepo-test-rule": {
+			"turbo prune test --docker", "turbo watch test", "pnpm turbo run test --dry=json",
+			"turbo --cwd . prune test --docker", "pnpm turbo --cwd=. prune test --docker",
+			"turbo --ui stream prune test --docker", "turbo --no-daemon watch test",
+			"turbo run test --graph", "turbo run test --help",
 		},
 	} {
 		rule := findRule(t, rs, id)

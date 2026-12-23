@@ -120,6 +120,11 @@ func (s *scriptVars) expand(command string) []string {
 }
 
 func replaceVar(command, name, value string) string {
+	// "$NAME" with one word as its value is read as that word, so the program
+	// name is not left in quotes, which shell.Words would keep.
+	if value != "" && !strings.ContainsAny(value, " \t") {
+		command = strings.ReplaceAll(command, `"$`+name+`"`, value)
+	}
 	return variableRef.ReplaceAllStringFunc(command, func(ref string) string {
 		m := variableRef.FindStringSubmatch(ref)
 		if m[1]+m[2] == name {

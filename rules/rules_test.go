@@ -385,6 +385,7 @@ func TestEmbeddedSCAEcosystems(t *testing.T) {
 		"govulncheck-rule":           {language.Go},
 		"nancy-rule":                 {language.Go},
 		"pip-audit-rule":             {language.Python},
+		"pysentry-rule":              {language.Python},
 		"safety-rule":                {language.Python},
 		"bundler-audit-rule":         {language.Ruby},
 		"cargo-audit-rule":           {language.Rust},

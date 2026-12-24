@@ -4694,6 +4694,26 @@ jobs:
 	}
 }
 
+// Rector fails only in a dry run (--dry-run or -n). Without it Rector rewrites
+// the files and exits 0, so it is not a linter step.
+func TestRectorGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"vendor/bin/rector process --dry-run --ansi":                           Enforcing,
+		"php vendor/bin/rector process --config .rector.php --dry-run || true": Advisory,
+		"vendor/bin/rector process --no-diffs":                                 "",
+		"composer require --dev rector/rector":                                 "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  refactor:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 // PHP-CS-Fixer fails only in check mode: the check command or fix --dry-run.
 // Plain fix rewrites the files and exits 0, so it is not a linter step.
 func TestPhpCsFixerGradesCorrectly(t *testing.T) {
@@ -4848,4 +4868,41 @@ jobs:
 `)
 		assert.Equal(t, tc.expected, verdicts[tc.category], tc.step)
 	}
+}
+
+func TestTurborepoTasksGradeCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"pnpm turbo run test":                       Enforcing,
+		"npx turbo test":                            Enforcing,
+		"turbo run build lint test":                 Enforcing,
+		"turbo run test:unit --filter=./packages/*": Enforcing,
+		"bunx turbo@2.10.2 run test --affected":     Enforcing,
+		"turbo run --filter=app test":               Enforcing,
+		"turbo run app#test":                        Enforcing,
+		"pnpm turbo run test || true":               Advisory,
+		"turbo prune test --docker":                 "",
+		"turbo gen workspace --name test":           "",
+		"turbo run lint --filter=test":              "",
+		"turbo run build && docker build test":      "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  build:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
+func TestTurborepoPreservesPrettierCheckArguments(t *testing.T) {
+	verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    steps:
+      - run: turbo run prettier -- --check
+`)
+	assert.Equal(t, Enforcing, verdicts["Linter"])
 }

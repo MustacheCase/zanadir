@@ -268,6 +268,9 @@ func grade(finding *matcher.Finding) (Verdict, string) {
 var neverSkips = regexp.MustCompile(`^(?:always\(\)|success\(\)|!\s*cancelled\(\)|` +
 	`github\.(?:actor|triggering_actor|event\.pull_request\.user\.login)\s*!=\s*'[^']*\[bot\]')$`)
 
+// expressionMarks takes off the ${{ }} an if: may be written in.
+var expressionMarks = strings.NewReplacer("${{", "", "}}", "")
+
 // unconditional reports whether an if: can be graded as if it were not there:
 // it is empty, or neverSkips reads every part of it. Anything else, a || or a
 // parenthesis included, may skip the control.
@@ -275,7 +278,7 @@ func unconditional(condition string) bool {
 	if condition == "" {
 		return true
 	}
-	condition = strings.NewReplacer("${{", "", "}}", "").Replace(condition)
+	condition = expressionMarks.Replace(condition)
 	for _, part := range strings.Split(condition, "&&") {
 		if !neverSkips.MatchString(strings.TrimSpace(part)) {
 			return false

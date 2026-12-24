@@ -739,7 +739,7 @@ func TestWeakenedReportsOnlyWhatItShould(t *testing.T) {
 		// Enforcing, so it must not be reported at all.
 		weakFinding("SAST", "/repo/.github/workflows/sast.yml", &models.Job{}),
 		// Unreadable, so the category stays quiet rather than being called weak.
-		weakFinding("SCA", "/repo/.github/workflows/sca.yml", &models.Job{If: "always()"}),
+		weakFinding("SCA", "/repo/.github/workflows/sca.yml", &models.Job{If: "github.event_name == 'push'"}),
 	}
 
 	weaknesses, _ := graded(nil, "/repo", nil, findings, nil, silent)

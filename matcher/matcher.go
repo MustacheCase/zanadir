@@ -116,7 +116,12 @@ func (runs scripts) matchingSteps(artifact *models.Artifact, rule *rules.Rule, f
 // name only the first match: a Turborepo test step that expands to vitest
 // and pytest would report vitest alone.
 func (runs scripts) matchingRun(job *models.Job, rule *rules.Rule) []hit {
-	run := job.RuleRunFor(func(expanded string) bool { return matches(rule, expanded) })
+	var run string
+	if len(rule.ExpansionRules) > 0 {
+		run = RuleRun(job, rule)
+	} else {
+		run = job.RuleRunFor(func(expanded string) bool { return matches(rule, expanded) })
+	}
 	if run == "" || !runs.mayMatch(rule, run) {
 		return nil
 	}
@@ -200,6 +205,19 @@ func (runs scripts) of(run string) *script {
 
 func (runs scripts) mayMatch(rule *rules.Rule, run string) bool {
 	return mayMatch(rule, runs.of(run).lowered)
+}
+
+// RuleRun returns the step commands used for grading, after removing wrapper
+// commands for which the expansion supplies evidence.
+func RuleRun(job *models.Job, rule *rules.Rule) string {
+	if rule == nil || rule.Regex == nil {
+		return job.Run
+	}
+	return job.RuleRunFor(func(expanded string) bool {
+		return len(Commands(expanded, rule)) > 0 || slices.ContainsFunc(rule.ExpansionRules, func(candidate *rules.Rule) bool {
+			return len(Commands(expanded, candidate)) > 0
+		})
+	})
 }
 
 // invocations keeps the commands of a run script that run something, one per

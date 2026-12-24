@@ -36,8 +36,8 @@ var (
 		"publish", "remove", "repl", "rm", "test", "unlink", "update", "upgrade", "why", "x")
 	nxCommands = set("add", "connect", "daemon", "exec", "format", "format:check", "format:write", "g", "generate", "graph", "import",
 		"init", "list", "migrate", "release", "repair", "report", "reset", "show", "sync", "view-logs", "watch")
-	turboCommands = set("bin", "boundaries", "daemon", "gen", "generate", "info", "link", "login", "logout", "ls", "prune",
-		"query", "scan", "telemetry", "unlink", "watch")
+	turboCommands = set("bin", "boundaries", "daemon", "devtools", "docs", "gen", "generate", "help", "info", "link", "login", "logout", "ls", "prune",
+		"query", "scan", "telemetry", "trace", "unlink", "watch")
 )
 
 func set(words ...string) map[string]bool {
@@ -171,7 +171,26 @@ func (e *Expander) bun(dir string, args []string) {
 
 // turbo, lerna and nx run a package script in each workspace that has it.
 func (e *Expander) turbo(dir string, args []string) {
-	flags, pos := nodeArgs(args, "--filter", "-F", "--concurrency", "--cache-dir", "--output-logs", "--log-order", "--env-mode", "--cache", "--ui", "--graph", "--cwd")
+	// Arguments after -- belong to the task. Omit options whose optional
+	// value is absent so nodeArgs won't consume the next flag as a value.
+	turboArgs := make([]string, 0, len(args))
+	for i, arg := range args {
+		if arg == "--" {
+			break
+		}
+		name, _, _ := strings.Cut(arg, "=")
+		switch name {
+		case "--dry", "--dry-run", "--graph", "--help", "-h", "--version", "-V":
+			return
+		case "--log-file", "--profile", "--anon-profile", "--force", "--summarize", "--env-mode":
+			if arg == name && (i+1 == len(args) || strings.HasPrefix(args[i+1], "-")) {
+				continue
+			}
+		}
+		turboArgs = append(turboArgs, arg)
+	}
+	flags, pos := nodeArgs(turboArgs, "--filter", "-F", "--concurrency", "--cache-dir", "--output-logs", "--log-order", "--env-mode",
+		"--cache", "--ui", "--cwd", "--log-file", "--profile", "--anon-profile", "--force", "--summarize")
 	dir = e.chdir(dir, flags, "--cwd")
 	if len(pos) == 0 {
 		return

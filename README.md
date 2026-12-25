@@ -145,6 +145,12 @@ provenance attestation:
 gh attestation verify zanadir_<version>_linux_amd64.tar.gz --repo MustacheCase/zanadir
 ```
 
+The Docker image has one too, for releases after 0.34.0:
+
+```sh
+gh attestation verify oci://docker.io/mustachecase/zanadir:<version> --repo MustacheCase/zanadir
+```
+
 Or with Homebrew (the tap is this repository) or Go:
 
 ```sh
@@ -282,7 +288,7 @@ different questions, and work well together.
 | --- | --- | --- |
 | Question | How healthy are this project's security practices? | Which CI controls are missing, and can the ones present fail a build? |
 | Scope | 20 checks across the project: branch protection, code review, maintenance, pinned dependencies, token permissions, signed releases, known vulnerabilities, fuzzing and more | 13 categories of CI controls, each matched against the many tools that provide it |
-| Reads | The forge's API: GitHub and GitLab repositories, recent pull requests and check runs | The CI configuration: six CI platforms, the Makefiles, Taskfiles, tox, composite actions and templates its jobs call |
+| Reads | The forge's API: GitHub and GitLab repositories, recent pull requests and check runs | The CI configuration: six CI platforms, the Makefiles, Taskfiles, mise tasks, tox, composite actions and templates its jobs call |
 | SAST, for example | Looks for CodeQL or SonarCloud; its docs note other tools may score low | Recognises Semgrep, CodeQL, gosec, Bandit, Brakeman, SonarQube and others, and grades whether each can fail the build |
 | Result | A 0-10 score per check and overall | Covered or not per category, graded enforcing, partial, advisory or unknown, with fixes |
 

@@ -711,6 +711,12 @@ To publish the report from a GitHub Actions workflow:
 Uncovered categories then appear in the repository's **Security** tab alongside
 your other scanners.
 
+### The job summary
+
+In GitHub Actions, a scan also adds its report in markdown to the run's job
+summary, with one line at the end asking for a star. It needs no flag. When
+`--output-file` already writes to `$GITHUB_STEP_SUMMARY`, nothing is added.
+
 ### Posting the report to a pull request
 
 SARIF puts uncovered categories in the **Security** tab, which people visit
@@ -1064,10 +1070,13 @@ as `${{ inputs.args }}` is `unknown`, even if the expression mentions the flag.
 zanadir cannot see an exit code set in a workflow's `env:`, such as
 `TRIVY_EXIT_CODE`, so such a step reads as `advisory`.
 
-Two deliberate silences. An `if:` condition is never interpreted, because it
+Two deliberate silences. An `if:` condition is not interpreted, because it
 can reference arbitrary context and reading one wrong is worse than admitting
-it cannot be read - the control is reported `unknown` instead. And a category
-is judged by its strongest control, so one properly wired scanner keeps the
+it cannot be read - the control is reported `unknown` instead. The exception
+is one that skips nothing, or only a bot: `always()`, `success()`,
+`!cancelled()` and comparisons such as `github.actor != 'dependabot[bot]'`,
+alone or joined by `&&`, grade as if there were no `if:`. And a category is
+judged by its strongest control, so one properly wired scanner keeps the
 category quiet however many weak ones sit beside it.
 
 ### Required checks
@@ -1195,15 +1204,15 @@ named by an expression cannot be read and is skipped.
 | a pipeline whose `pr:` names branches | `enforcing` |
 | `continueOnError: true` on the step or its job | `advisory` |
 | `trigger: none`, `pr: none` and only `schedules:` | `advisory` |
-| any `condition:` other than `succeeded()` | `unknown` |
+| any `condition:` other than `succeeded()` or `always()` | `unknown` |
 | a pipeline with no `pr:` | `unknown` |
 
 With no `pr:`, an Azure Repos pull request is validated by a branch policy
 outside the repository, so the file cannot say whether the pipeline gates it.
-`succeeded()` is ignored because it is the default every step already has. A
-step with `enabled: false` never runs and counts for nothing. Tasks are read
-like actions, with `inputs:` as their inputs, so `SnykSecurityScan` with
-`failOnIssues: false` grades `advisory`.
+`succeeded()` is ignored because it is the default every step already has, and
+`always()` because it never skips one. A step with `enabled: false` never runs
+and counts for nothing. Tasks are read like actions, with `inputs:` as their
+inputs, so `SnykSecurityScan` with `failOnIssues: false` grades `advisory`.
 
 In SARIF a weakened control is a `note`, pointing at the file that produced
 the verdict, while a missing category stays a `warning`.

@@ -687,6 +687,23 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"pip-auditor", "pip install audit"},
 		},
 		{
+			ruleID: "pysentry-rule",
+			shouldMatch: []string{
+				"uvx pysentry-rs",
+				"uv run pysentry-rs",
+				"pysentry-rs --fail-on high",
+				"uvx pysentry-rs@0.5.1 --format sarif --output results.sarif",
+				"~/.cargo/bin/pysentry --fail-on critical .",
+				"nyudenkov/pysentry@v0.5.1",
+			},
+			shouldNotMatch: []string{
+				"pysentry-pre-commit",
+				"cat pysentry.toml",
+				"python pysentry_helper.py",
+				"pysentryish",
+			},
+		},
+		{
 			// "safety" is a common word, so only its sub-commands and action.
 			ruleID: "safety-rule",
 			shouldMatch: []string{
@@ -3984,6 +4001,24 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"depcruise-fmt -T dot result.json",
 				"cat .depcruise-g9-baseline.json",
 				"node scripts/check-depcruise-ratchet.js --check",
+			},
+		},
+		{
+			ruleID: "qlty-rule",
+			shouldMatch: []string{
+				"qlty check",
+				"npx qlty check",
+				"~/.qlty/bin/qlty check --upstream origin/main --no-formatters",
+				"qlty check --all --filter=actionlint,trufflehog",
+				"qlty check --no-fail --no-formatters --sarif .",
+				`qlty check "${scope[@]}"`,
+			},
+			shouldNotMatch: []string{
+				"qlty smells --all",
+				"qlty fmt",
+				"npx qlty coverage",
+				"qlty init --skip-plugins -n",
+				"qlty-check.sh",
 			},
 		},
 		{

@@ -711,6 +711,12 @@ To publish the report from a GitHub Actions workflow:
 Uncovered categories then appear in the repository's **Security** tab alongside
 your other scanners.
 
+### The job summary
+
+In GitHub Actions, a scan also adds its report in markdown to the run's job
+summary, with one line at the end asking for a star. It needs no flag. When
+`--output-file` already writes to `$GITHUB_STEP_SUMMARY`, nothing is added.
+
 ### Posting the report to a pull request
 
 SARIF puts uncovered categories in the **Security** tab, which people visit

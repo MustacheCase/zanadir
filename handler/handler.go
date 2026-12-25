@@ -410,7 +410,7 @@ func (h *Handler) Execute(cfg *config.Config) error {
 	coverage := score.Of(result.skipped, len(suggestions))
 	debugf("Coverage score: %s", coverage)
 
-	err = h.OutputService.Response(output.Report{
+	report := output.Report{
 		Suggestions:   suggestions,
 		Format:        cfg.Output,
 		DestPath:      cfg.OutputFile,
@@ -422,11 +422,12 @@ func (h *Handler) Execute(cfg *config.Config) error {
 		Platforms:     result.platforms,
 		Gate:          reportGate(result.gate),
 		Covered:       result.covered,
-	})
-	if err != nil {
+	}
+	if err = h.OutputService.Response(report); err != nil {
 		debugf("Output error: %v", err)
 		return err
 	}
+	h.addStepSummary(cfg, report)
 
 	if cfg.Badge != "" {
 		if err := score.Write(cfg.Badge, coverage); err != nil {
@@ -482,14 +483,18 @@ func (h *Handler) compare(cfg *config.Config, head *scanResult, debugf debugFunc
 		return fmt.Errorf("scanning the base: %w", err)
 	}
 	found := regressions(base, head)
-	err = h.OutputService.Response(output.Report{
+	report := output.Report{
 		Format:   cfg.Output,
 		DestPath: cfg.OutputFile,
 		Writer:   cfg.Out,
 		Compare:  &output.Comparison{Base: cmp.Or(cfg.Compare, cfg.CompareDir), Regressions: found},
-	})
-	if err != nil || len(found) == 0 {
+	}
+	if err = h.OutputService.Response(report); err != nil {
 		return err
+	}
+	h.addStepSummary(cfg, report)
+	if len(found) == 0 {
+		return nil
 	}
 	categories := make([]string, 0, len(found))
 	for _, r := range found {

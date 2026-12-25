@@ -22,6 +22,7 @@ type Expander struct {
 	root      string
 	makefiles map[string]*makefile
 	taskfiles map[string]*taskfile
+	misefiles map[string]map[string]*miseTask
 	toxfiles  map[string]map[string]map[string]string
 	gomakes   map[string]*gomakeBuild
 	packages  map[string]*nodePackage
@@ -58,6 +59,7 @@ func New(root string) *Expander {
 		root:      root,
 		makefiles: map[string]*makefile{},
 		taskfiles: map[string]*taskfile{},
+		misefiles: map[string]map[string]*miseTask{},
 		toxfiles:  map[string]map[string]map[string]string{},
 		gomakes:   map[string]*gomakeBuild{},
 		packages:  map[string]*nodePackage{},
@@ -137,6 +139,8 @@ func (e *Expander) follow(dir string, words []string) {
 		e.make(dir, words[1:])
 	case "task":
 		e.task(dir, words[1:])
+	case "mise":
+		e.mise(dir, words[1:])
 	case "tox":
 		e.tox(dir, words[1:])
 	case "go":

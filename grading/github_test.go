@@ -154,6 +154,75 @@ jobs:
 	assert.Equal(t, Advisory, verdicts["SAST"])
 }
 
+// An if: that skips nothing, or only a bot, grades as if it were not there; any
+// other stays unread (#944).
+func TestUnconditionalIfGradesLikeNoIf(t *testing.T) {
+	for _, tt := range []struct {
+		condition string
+		expected  Verdict
+	}{
+		{"always()", Enforcing},
+		{"${{ always() }}", Enforcing},
+		{"success()", Enforcing},
+		{"!cancelled()", Enforcing},
+		{"${{ ! cancelled() }}", Enforcing},
+		{"github.actor != 'dependabot[bot]'", Enforcing},
+		{"github.triggering_actor != 'dependabot[bot]'", Enforcing},
+		{"github.event.pull_request.user.login!='dependabot[bot]'", Enforcing},
+		{"${{ github.actor != 'dependabot[bot]' && github.actor != 'renovate[bot]' }}", Enforcing},
+		{"always() && github.actor != 'Renovate[bot]'", Enforcing},
+		{"github.actor != 'alice'", Unknown},
+		{"github.actor == 'dependabot[bot]'", Unknown},
+		{"github.event.sender.login != 'dependabot[bot]'", Unknown},
+		{"github.event_name == 'push'", Unknown},
+		{"failure()", Unknown},
+		{"cancelled()", Unknown},
+		{"!always()", Unknown},
+		{"(always())", Unknown},
+		{"always() || github.event_name == 'push'", Unknown},
+		{"always() && github.event_name == 'push'", Unknown},
+		{"github.event_name == 'push' && always()", Unknown},
+		{"always() || github.actor != 'dependabot[bot]'", Unknown},
+	} {
+		for level, workflow := range map[string]string{
+			"step": "on: pull_request\njobs:\n  check:\n    steps:\n      - run: pytest\n        if: \"" + tt.condition + "\"\n",
+			"job":  "on: pull_request\njobs:\n  check:\n    if: \"" + tt.condition + "\"\n    steps:\n      - run: pytest\n",
+		} {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tt.expected, verdicts["Unit Tests"], "%s if: %s", level, tt.condition)
+		}
+	}
+}
+
+// The step's condition, its job's and a continue-on-error expression are read together.
+func TestUnconditionalIfNeedsEveryLevel(t *testing.T) {
+	for _, tt := range []struct {
+		name, job, step string
+		expected        Verdict
+	}{
+		{"both levels", "if: always()", "if: github.actor != 'dependabot[bot]'", Enforcing},
+		{"over several lines", "if: |\n      github.actor != 'dependabot[bot]' &&\n      github.actor != 'renovate[bot]'", "if: success()", Enforcing},
+		{"continue-on-error off", "if: always()\n    continue-on-error: false", "if: always()", Enforcing},
+		{"continue-on-error on", "if: always()\n    continue-on-error: true", "if: always()", Advisory},
+		{"continue-on-error decided at run time", "if: always()\n    continue-on-error: ${{ matrix.experimental }}", "if: always()", Unknown},
+		{"a job condition nobody can read", "if: github.ref == 'refs/heads/main'", "if: always()", Unknown},
+		{"a step condition nobody can read", "if: always()", "if: matrix.os == 'ubuntu-latest'", Unknown},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    `+tt.job+`
+    steps:
+      - run: pytest
+        `+tt.step+`
+`)
+			assert.Equal(t, tt.expected, verdicts["Unit Tests"])
+		})
+	}
+}
+
 // revive exits 0 on findings unless -set_exit_status is given, and a -config
 // file can set the exit code some other way.
 func TestReviveExitsZeroUnlessSetExitStatus(t *testing.T) {
@@ -1273,6 +1342,30 @@ jobs:
       - run: `+run+`
 `)
 			assert.Equal(t, expected, verdicts["Linter"], run)
+		})
+	}
+}
+
+func TestPySentryGradesCorrectly(t *testing.T) {
+	cases := []struct {
+		step     string
+		expected Verdict
+	}{
+		{"run: uvx pysentry-rs", Enforcing},
+		{"run: pysentry-rs --fail-on critical", Enforcing},
+		{"uses: nyudenkov/pysentry@v0.5.1", Enforcing},
+		{"run: uvx pysentry-rs || true", Advisory},
+	}
+	for _, tc := range cases {
+		t.Run(tc.step, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  sca:
+    steps:
+      - `+tc.step+`
+`)
+			assert.Equal(t, tc.expected, verdicts["SCA"], tc.step)
 		})
 	}
 }
@@ -4734,6 +4827,47 @@ jobs:
 	}
 }
 
+func TestQltyGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"qlty check --all": Enforcing,
+		"~/.qlty/bin/qlty check --upstream origin/main --no-formatters":  Enforcing,
+		"qlty check --no-fail --no-formatters --sarif . > results.sarif": Advisory,
+		"~/.qlty/bin/qlty check || true":                                 Advisory,
+		"qlty smells --all":                                              "",
+		"qlty fmt":                                                       "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+// CSharpier exits 1 when a file is not formatted: `csharpier check`, or
+// `--check` before 1.0. `csharpier format` rewrites the files instead.
+func TestCSharpierGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"dotnet csharpier check .": Enforcing,
+		`if ! dotnet csharpier check .; then echo "::error::run dotnet csharpier format ."; exit 1; fi`: Enforcing,
+		"dotnet tool run csharpier check . || true":                                                     Advisory,
+		"dotnet csharpier format .":                                                                     "",
+		"dotnet tool install --global csharpier":                                                        "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 func TestLeinAndWasmPackTestGradeCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"lein test": Enforcing,
@@ -4847,6 +4981,27 @@ jobs:
       - `+tc.step+`
 `)
 		assert.Equal(t, tc.expected, verdicts[tc.category], tc.step)
+	}
+}
+
+// dependency-cruiser fails on violations only with a reporting output type;
+// graph output, --init and depcruise-baseline exit 0 whatever they find.
+func TestDependencyCruiserGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"npx depcruise src --config .dependency-cruiser.js":            Enforcing,
+		"npx depcruise src --output-type err-long":                     Enforcing,
+		"npx depcruise src --output-type dot | dot -T svg > graph.svg": "",
+		"npx depcruise --init":                                         "",
+		"npx depcruise-baseline src":                                   "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  architecture:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
 	}
 }
 

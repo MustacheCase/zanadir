@@ -485,7 +485,7 @@ func substitute(text string, ref *regexp.Regexp, values map[string]string) strin
 }
 
 // azureCondition drops succeeded(), the default every step has anyway. Any
-// other condition is kept, and grading never interprets one.
+// other condition is kept for grading, which reads only one that never skips.
 func azureCondition(condition string) string {
 	condition = strings.TrimSpace(condition)
 	if strings.EqualFold(condition, "succeeded()") {

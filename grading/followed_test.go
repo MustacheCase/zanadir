@@ -175,6 +175,40 @@ func TestRepositoryGradesTurborepoTestTasks(t *testing.T) {
 	}
 }
 
+// dhth/hours runs its linters, govulncheck and actionlint as mise tasks (#942).
+func TestMiseTasksGradeLikeTheirCommands(t *testing.T) {
+	rs, err := rules.NewRulesService()
+	require.NoError(t, err)
+	for _, tt := range []struct {
+		name, suffix string
+		want         Verdict
+	}{
+		{"enforcing", "", Enforcing},
+		{"swallowed", " || true", Advisory},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := testrepo.Write(t, map[string]string{
+				"go.mod": "module example.com/hours\n\ngo 1.26\n",
+				"mise.toml": "[tasks.lint]\nrun = \"golangci-lint run\"\n\n[tasks.vulncheck]\nrun = \"govulncheck ./...\"\n\n" +
+					"[tasks.\"lint:actions\"]\nrun = \"actionlint\"\n",
+				".github/workflows/ci.yml": "on: pull_request\njobs:\n  check:\n    steps:\n" +
+					"      - run: mise run lint" + tt.suffix + "\n      - run: mise run vulncheck" + tt.suffix + "\n" +
+					"      - run: mise run lint:actions" + tt.suffix + "\n",
+			})
+			artifacts, err := scanner.NewRepositoryScanner().Scan(dir)
+			require.NoError(t, err)
+			var findings []*matcher.Finding
+			for _, c := range models.CategoryTitles {
+				findings = append(findings, matcher.NewMatchService().Match(artifacts, rs.GetCategoryRules(c))...)
+			}
+			verdicts := ByCategory(findings, nil)
+			for _, category := range []string{"Linter", "SCA", "Workflow Security"} {
+				assert.Equal(t, tt.want, verdicts[category].Verdict, category)
+			}
+		})
+	}
+}
+
 func TestTaskfileStaticVarGradesLinter(t *testing.T) {
 	dir := testrepo.Write(t, map[string]string{
 		".github/workflows/ci.yml": "on: pull_request\njobs:\n  check:\n    steps:\n      - run: make lint\n",

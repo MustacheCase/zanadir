@@ -1241,6 +1241,28 @@ rules:
     categories: ["Linter"]
     regex: "(?:^|[\\s/])regal\\s+lint(?:\\s|$)"
 
+  # dependency-cruiser exits with the number of error-level rule violations,
+  # but only with a reporting output type (err, the default, err-long, null,
+  # teamcity, azure-devops). Graph and export output types exit 0, and
+  # --init and --info only write a config or print versions.
+  - id: "dependency-cruiser-rule"
+    name: "dependency-cruiser"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])(?:depcruise|dependency-cruiser?)(?:\\s|$)"
+    unless: "(?:^|\\s)(?:-T|--output-type)(?:=|\\s+)(?:anon|archi|baseline|cdot|csv|d2|ddot|dot|err-html|fdot|flat|html|identity|json|markdown|mermaid|metrics|text|dot-webpage|x-dot-webpage|plugin:\\S*)(?:\\s|$)|(?:^|\\s)--(?:init|info)(?:[\\s=]|$)"
+
+  # qlty check exits non-zero on any issue at or above --fail-level (default
+  # fmt). --no-fail makes it exit 0 whatever it finds.
+  - id: "qlty-rule"
+    name: "Qlty"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])qlty\\s+check(?:\\s|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--no-fail(?:\\s|$)"
+        verdict: "advisory"
+
   # CSharpier exits 1 when a file is not formatted: `csharpier check`, or
   # `--check` before 1.0. `csharpier format` rewrites the files instead.
   - id: "csharpier-rule"

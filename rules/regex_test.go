@@ -701,6 +701,23 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldNotMatch: []string{"pip-auditor", "pip install audit"},
 		},
 		{
+			ruleID: "pysentry-rule",
+			shouldMatch: []string{
+				"uvx pysentry-rs",
+				"uv run pysentry-rs",
+				"pysentry-rs --fail-on high",
+				"uvx pysentry-rs@0.5.1 --format sarif --output results.sarif",
+				"~/.cargo/bin/pysentry --fail-on critical .",
+				"nyudenkov/pysentry@v0.5.1",
+			},
+			shouldNotMatch: []string{
+				"pysentry-pre-commit",
+				"cat pysentry.toml",
+				"python pysentry_helper.py",
+				"pysentryish",
+			},
+		},
+		{
 			// "safety" is a common word, so only its sub-commands and action.
 			ruleID: "safety-rule",
 			shouldMatch: []string{
@@ -3984,6 +4001,41 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "dependency-cruiser-rule",
+			shouldMatch: []string{
+				"depcruise src --config .dependency-cruiser.js",
+				"npx depcruise src",
+				"npx dependency-cruiser --config .dependency-cruiser.cjs src",
+				"node_modules/.bin/depcruise src --output-type err-long",
+				"depcruise -T teamcity src",
+				"npx dependency-cruise src",
+			},
+			shouldNotMatch: []string{
+				"depcruise-baseline src",
+				"depcruise-fmt -T dot result.json",
+				"cat .depcruise-g9-baseline.json",
+				"node scripts/check-depcruise-ratchet.js --check",
+			},
+		},
+		{
+			ruleID: "qlty-rule",
+			shouldMatch: []string{
+				"qlty check",
+				"npx qlty check",
+				"~/.qlty/bin/qlty check --upstream origin/main --no-formatters",
+				"qlty check --all --filter=actionlint,trufflehog",
+				"qlty check --no-fail --no-formatters --sarif .",
+				`qlty check "${scope[@]}"`,
+			},
+			shouldNotMatch: []string{
+				"qlty smells --all",
+				"qlty fmt",
+				"npx qlty coverage",
+				"qlty init --skip-plugins -n",
+				"qlty-check.sh",
+			},
+		},
+		{
 			ruleID: "csharpier-rule",
 			shouldMatch: []string{
 				"dotnet csharpier check .",
@@ -4080,6 +4132,14 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 			"pre-commit run buildifier --all-files",
 			"prek run buildifier --all-files",
 			"bazel run //buildifier -- -mode=check -r .",
+		},
+		"dependency-cruiser-rule": {
+			"depcruise src --output-type dot",
+			"npx depcruise src -T archi",
+			"depcruise --output-type=json src",
+			"depcruise src -T plugin:my-reporter.js",
+			"npx depcruise --init",
+			"npx depcruise src --info",
 		},
 		"opengrep-rule":      {"opengrep test rules/", "opengrep --experimental validate rules/"},
 		"sobelow-rule":       {"mix escript.install hex sobelow --force", "mix deps.compile jason sobelow", "mix sobelow --version"},

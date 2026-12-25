@@ -79,7 +79,7 @@ func TestGrade(t *testing.T) {
 		},
 		{
 			name:     "continue-on-error outranks an unreadable condition",
-			finding:  finding(pullRequest, &models.Job{ContinueOnError: true, If: "always()"}),
+			finding:  finding(pullRequest, &models.Job{ContinueOnError: true, If: "github.event_name == 'push'"}),
 			expected: Advisory,
 		},
 		{
@@ -165,7 +165,7 @@ func TestByCategoryKeepsTheStrongestVerdict(t *testing.T) {
 			name: "an unreadable control keeps the category quiet",
 			findings: []*matcher.Finding{
 				at("weak.yml", finding(pullRequest, &models.Job{ContinueOnError: true})),
-				at("cond.yml", finding(pullRequest, &models.Job{If: "always()"})),
+				at("cond.yml", finding(pullRequest, &models.Job{If: "github.event_name == 'push'"})),
 			},
 			expectedVerdict:  Unknown,
 			expectedLocation: "cond.yml",
@@ -407,7 +407,7 @@ func TestGradeToolSpecificFlags(t *testing.T) {
 			// An explicit flag is a statement of fact; an if: is a guess.
 			name:     "a tool-specific flag outranks a condition that cannot be read",
 			rule:     exitCodeZero,
-			job:      &models.Job{Run: "trivy fs --exit-code 0 .", If: "always()"},
+			job:      &models.Job{Run: "trivy fs --exit-code 0 .", If: "github.event_name == 'push'"},
 			expected: Advisory,
 		},
 		{
@@ -481,7 +481,7 @@ func TestGradeManualJob(t *testing.T) {
 		t.Errorf("Grade() = %q, want advisory", got)
 	}
 	// It outranks a condition that cannot be read.
-	if got := Grade(finding(pullRequest, &models.Job{Manual: true, If: "always()"})); got != Advisory {
+	if got := Grade(finding(pullRequest, &models.Job{Manual: true, If: "github.event_name == 'push'"})); got != Advisory {
 		t.Errorf("Grade() = %q, want advisory", got)
 	}
 }

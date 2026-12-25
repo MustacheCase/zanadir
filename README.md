@@ -286,10 +286,6 @@ different questions, and work well together.
 | SAST, for example | Looks for CodeQL or SonarCloud; its docs note other tools may score low | Recognises Semgrep, CodeQL, gosec, Bandit, Brakeman, SonarQube and others, and grades whether each can fail the build |
 | Result | A 0-10 score per check and overall | Covered or not per category, graded enforcing, partial, advisory or unknown, with fixes |
 
-When following a Taskfile, zanadir resolves static `vars:` references (including
-task-level overrides). Shell-backed values and other Go template expressions
-are not evaluated.
-
 Use Scorecard for a project-wide security posture, and zanadir to find out
 whether the CI you have would actually stop a bad change, and what to add.
 

@@ -228,3 +228,60 @@ func TestCheckLeavesOutIgnoredAndMissingFiles(t *testing.T) {
 		assert.Empty(t, New(dir, nil).Check(models.TestFailures, workingDirectory, "gradle test", all).Verdict, workingDirectory)
 	}
 }
+
+func TestCheckCommands(t *testing.T) {
+	files := map[string]string{
+		"build.gradle":         "test { ignoreFailures = true }",
+		"src/test/java/A.java": "",
+	}
+	match := func(command string) bool { return !strings.HasPrefix(command, "echo ") }
+	for _, tt := range []struct {
+		name, kind, run, want string
+	}{
+		{"assignment on its own line", models.TestFailures, "CI=true\n./gradlew test", "advisory"},
+		{"unmatched command", models.TestFailures, "echo start\n./gradlew test", "advisory"},
+		{"no matched command", models.TestFailures, "echo done", ""},
+		{"another build tool", models.TestFailures, "make test", ""},
+		{"lint with maven", models.AndroidLint, "mvn lint", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := New(testrepo.Write(t, files), nil).Check(tt.kind, "", tt.run, match)
+			assert.Equal(t, tt.want, got.Verdict)
+		})
+	}
+}
+
+func TestCheckMissingRoot(t *testing.T) {
+	all := func(string) bool { return true }
+	missing := filepath.Join(t.TempDir(), "missing")
+	assert.Empty(t, New(missing, nil).Check(models.TestFailures, "", "gradle test", all).Verdict)
+}
+
+func TestMavenMissingModule(t *testing.T) {
+	got := check(t, models.TestFailures, "mvn test", map[string]string{
+		"pom.xml":           pomFile("<modules><module>a</module><module>gone</module></modules>"),
+		"a/pom.xml":         pomFile(surefire("true")),
+		"a/src/test/A.java": "",
+	})
+	assert.Equal(t, "advisory", got.Verdict)
+}
+
+// An execution that does not set testFailureIgnore changes nothing.
+func TestMavenExecutionWithoutSetting(t *testing.T) {
+	const build = "<build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId>" +
+		"<configuration><testFailureIgnore>true</testFailureIgnore></configuration>" +
+		"<executions><execution><id>flaky</id></execution></executions></plugin></plugins></build>"
+	got := check(t, models.TestFailures, "mvn test", map[string]string{
+		"pom.xml":              pomFile(build),
+		"src/test/java/A.java": "",
+	})
+	assert.Equal(t, "advisory", got.Verdict)
+}
+
+func TestGradleUnterminatedString(t *testing.T) {
+	got := check(t, models.TestFailures, "./gradlew test", map[string]string{
+		"build.gradle":         "test { ignoreFailures = true }\ndef x = 'open",
+		"src/test/java/A.java": "",
+	})
+	assert.Equal(t, "advisory", got.Verdict)
+}

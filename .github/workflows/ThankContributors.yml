@@ -33,7 +33,11 @@ jobs:
             | select([$merged[] | select(.user.login == $who)] | length == 1)
             | "\(.number) \(.user.login)"' pulls.json |
           while read -r number login; do
-            if gh api "repos/$REPO/issues/$number/comments" --paginate --jq '.[].body' | grep -qF "$marker"; then
+            if ! bodies=$(gh api "repos/$REPO/issues/$number/comments" --paginate --jq '.[].body'); then
+              echo "::warning::Could not read the comments on #$number; the next run tries again."
+              continue
+            fi
+            if grep -qF "$marker" <<<"$bodies"; then
               continue
             fi
             body="$marker

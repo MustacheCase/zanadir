@@ -1346,6 +1346,30 @@ jobs:
 	}
 }
 
+func TestPySentryGradesCorrectly(t *testing.T) {
+	cases := []struct {
+		step     string
+		expected Verdict
+	}{
+		{"run: uvx pysentry-rs", Enforcing},
+		{"run: pysentry-rs --fail-on critical", Enforcing},
+		{"uses: nyudenkov/pysentry@v0.5.1", Enforcing},
+		{"run: uvx pysentry-rs || true", Advisory},
+	}
+	for _, tc := range cases {
+		t.Run(tc.step, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  sca:
+    steps:
+      - `+tc.step+`
+`)
+			assert.Equal(t, tc.expected, verdicts["SCA"], tc.step)
+		})
+	}
+}
+
 func TestInterrogateGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"interrogate -v --fail-under 80 mmengine":                       Enforcing,

@@ -158,6 +158,15 @@ rules:
     ecosystems: ["Python"]
     regex: "(?i)\\bpip-audit\\b|pypa/gh-action-pip-audit"
 
+  # pysentry exits non-zero on a vulnerability at or above --fail-on
+  # (default medium).
+  - id: "pysentry-rule"
+    name: "PySentry"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["SCA"]
+    ecosystems: ["Python"]
+    regex: "(?:^|[\\s/])pysentry(?:-rs)?(?:[\\s@]|$)|nyudenkov/pysentry"
+
   # "safety" is a common word, so only its check and scan sub-commands, in
   # lower case so a workflow named "Safety Check" is not taken for it, or
   # pyupio's action and image. safety check fails on findings unless told to

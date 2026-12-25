@@ -154,6 +154,75 @@ jobs:
 	assert.Equal(t, Advisory, verdicts["SAST"])
 }
 
+// An if: that skips nothing, or only a bot, grades as if it were not there; any
+// other stays unread (#944).
+func TestUnconditionalIfGradesLikeNoIf(t *testing.T) {
+	for _, tt := range []struct {
+		condition string
+		expected  Verdict
+	}{
+		{"always()", Enforcing},
+		{"${{ always() }}", Enforcing},
+		{"success()", Enforcing},
+		{"!cancelled()", Enforcing},
+		{"${{ ! cancelled() }}", Enforcing},
+		{"github.actor != 'dependabot[bot]'", Enforcing},
+		{"github.triggering_actor != 'dependabot[bot]'", Enforcing},
+		{"github.event.pull_request.user.login!='dependabot[bot]'", Enforcing},
+		{"${{ github.actor != 'dependabot[bot]' && github.actor != 'renovate[bot]' }}", Enforcing},
+		{"always() && github.actor != 'Renovate[bot]'", Enforcing},
+		{"github.actor != 'alice'", Unknown},
+		{"github.actor == 'dependabot[bot]'", Unknown},
+		{"github.event.sender.login != 'dependabot[bot]'", Unknown},
+		{"github.event_name == 'push'", Unknown},
+		{"failure()", Unknown},
+		{"cancelled()", Unknown},
+		{"!always()", Unknown},
+		{"(always())", Unknown},
+		{"always() || github.event_name == 'push'", Unknown},
+		{"always() && github.event_name == 'push'", Unknown},
+		{"github.event_name == 'push' && always()", Unknown},
+		{"always() || github.actor != 'dependabot[bot]'", Unknown},
+	} {
+		for level, workflow := range map[string]string{
+			"step": "on: pull_request\njobs:\n  check:\n    steps:\n      - run: pytest\n        if: \"" + tt.condition + "\"\n",
+			"job":  "on: pull_request\njobs:\n  check:\n    if: \"" + tt.condition + "\"\n    steps:\n      - run: pytest\n",
+		} {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tt.expected, verdicts["Unit Tests"], "%s if: %s", level, tt.condition)
+		}
+	}
+}
+
+// The step's condition, its job's and a continue-on-error expression are read together.
+func TestUnconditionalIfNeedsEveryLevel(t *testing.T) {
+	for _, tt := range []struct {
+		name, job, step string
+		expected        Verdict
+	}{
+		{"both levels", "if: always()", "if: github.actor != 'dependabot[bot]'", Enforcing},
+		{"over several lines", "if: |\n      github.actor != 'dependabot[bot]' &&\n      github.actor != 'renovate[bot]'", "if: success()", Enforcing},
+		{"continue-on-error off", "if: always()\n    continue-on-error: false", "if: always()", Enforcing},
+		{"continue-on-error on", "if: always()\n    continue-on-error: true", "if: always()", Advisory},
+		{"continue-on-error decided at run time", "if: always()\n    continue-on-error: ${{ matrix.experimental }}", "if: always()", Unknown},
+		{"a job condition nobody can read", "if: github.ref == 'refs/heads/main'", "if: always()", Unknown},
+		{"a step condition nobody can read", "if: always()", "if: matrix.os == 'ubuntu-latest'", Unknown},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    `+tt.job+`
+    steps:
+      - run: pytest
+        `+tt.step+`
+`)
+			assert.Equal(t, tt.expected, verdicts["Unit Tests"])
+		})
+	}
+}
+
 // revive exits 0 on findings unless -set_exit_status is given, and a -config
 // file can set the exit code some other way.
 func TestReviveExitsZeroUnlessSetExitStatus(t *testing.T) {

@@ -235,8 +235,9 @@ func grade(finding *matcher.Finding) (Verdict, string) {
 			}
 			return verdict, repair
 		}
-		// An if: can reference arbitrary context, so it is never interpreted.
-		if job.If != "" || job.JobIf != "" {
+		// An if: can reference arbitrary context, so only one that skips nothing,
+		// or only a bot, is read.
+		if !unconditional(job.If) || !unconditional(job.JobIf) {
 			return Unknown, ""
 		}
 	}
@@ -259,6 +260,31 @@ func grade(finding *matcher.Finding) (Verdict, string) {
 		return verdict, pullRequestRepair(finding.Artifact.Location)
 	}
 	return verdict, ""
+}
+
+// neverSkips matches one part of a condition that skips nothing, or only a bot:
+// a status check that is true while nothing has failed, or a login that is not
+// a bot's. A bot's login ends in [bot], which no person's can.
+var neverSkips = regexp.MustCompile(`^(?:always\(\)|success\(\)|!\s*cancelled\(\)|` +
+	`github\.(?:actor|triggering_actor|event\.pull_request\.user\.login)\s*!=\s*'[^']*\[bot\]')$`)
+
+// expressionMarks takes off the ${{ }} an if: may be written in.
+var expressionMarks = strings.NewReplacer("${{", "", "}}", "")
+
+// unconditional reports whether an if: can be graded as if it were not there:
+// it is empty, or neverSkips reads every part of it. Anything else, a || or a
+// parenthesis included, may skip the control.
+func unconditional(condition string) bool {
+	if condition == "" {
+		return true
+	}
+	condition = expressionMarks.Replace(condition)
+	for _, part := range strings.Split(condition, "&&") {
+		if !neverSkips.MatchString(strings.TrimSpace(part)) {
+			return false
+		}
+	}
+	return true
 }
 
 // platformOf names the CI system a configuration file belongs to, from its path.

@@ -461,7 +461,7 @@ func apply(to *setting, value setting, conditional bool) {
 		*to = value
 		return
 	}
-	if value.state != to.state && !(to.state == unset && value.state == fails) {
+	if value.state != to.state && (to.state != unset || value.state != fails) {
 		*to = setting{state: unclear, file: value.file, text: value.text}
 	}
 }

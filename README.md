@@ -497,8 +497,9 @@ zanadir fix --repo owner/name
 
 `--repo` lists the repository's files at one commit and downloads only the
 ones zanadir reads (CI and build files, plus the start of JSON files for
-infrastructure detection) into a temporary directory. Of a monorepo's
-`build.gradle` and `pom.xml` files, it downloads the 200 nearest the root.
+infrastructure detection) into a temporary directory. A monorepo with more
+than 200 `build.gradle` and `pom.xml` files gets none of them, so its build
+settings are not reported.
 Every other file is an empty placeholder, since only its name matters. It then
 scans the directory exactly as a checkout and removes it. That is a handful of GitHub API
 requests per scan, however large the repository. The API also shows what no
@@ -929,7 +930,9 @@ settings of the tool a step runs: lint's `abortOnError = false` for Android
 Lint, `ignoreFailures = true` on Gradle's `Test` tasks and Surefire's
 `testFailureIgnore` (or `maven.test.failure.ignore`) for Maven. A control is
 `advisory` when no module the command checks can fail the build, `partial` when
-only some can, and `unknown` when a condition or an expression decides:
+only some can, and `unknown` when it cannot tell: a setting under a condition
+or in a block that may not run, one on `test` alone while the command runs
+other test tasks, or a Failsafe that still fails the build:
 
 ```
   Unit Tests is partial (.github/workflows/ci.yml): core/build.gradle.kts sets `ignoreFailures = true`, so test failures in 1 of 2 modules do not fail the build

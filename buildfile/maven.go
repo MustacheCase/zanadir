@@ -11,8 +11,11 @@ import (
 
 const failureIgnore = "maven.test.failure.ignore"
 
-// The phases that run the tests.
-var testPhases = []string{"test", "package", "verify", "install", "deploy"}
+// The phases that run the tests, and those that run Failsafe's too.
+var (
+	testPhases        = []string{"test", "package", "integration-test", "verify", "install", "deploy"}
+	integrationPhases = []string{"integration-test", "verify", "install", "deploy"}
+)
 
 func parseMaven(dir string, words []string) (invocation, bool) {
 	inv := invocation{maven: true, dir: dir, properties: map[string]string{}}
@@ -56,12 +59,15 @@ func parseMaven(dir string, words []string) (invocation, bool) {
 			inv.properties[name] = unquote(value)
 		case slices.Contains(testPhases, word) || word == "surefire:test":
 			tests = true
+			inv.integration = inv.integration || slices.Contains(integrationPhases, word)
 		}
 	}
 	return inv, tests
 }
 
 type pom struct {
+	ArtifactID string     `xml:"artifactId"`
+	Parent     string     `xml:"parent>artifactId"`
 	Modules    []string   `xml:"modules>module"`
 	Properties properties `xml:"properties"`
 	Build      pomBuild   `xml:"build"`
@@ -108,6 +114,11 @@ type declared struct {
 	properties             map[string]setting
 	// doubt is set by a profile whose activation cannot be told.
 	doubt bool
+	// executions are testFailureIgnore of the runs besides default-test.
+	executions []string
+	// failsafe is set when Failsafe is declared, with its testFailureIgnore.
+	failsafe      bool
+	failsafeValue string
 }
 
 func (d *declared) read(file string, props properties, build pomBuild) {
@@ -115,23 +126,28 @@ func (d *declared) read(file string, props properties, build pomBuild) {
 		d.properties[p.XMLName.Local] = setting{file: file, text: strings.TrimSpace(p.Value)}
 	}
 	for _, p := range slices.Concat(build.Managed, build.Plugins) {
-		if strings.TrimSpace(p.ArtifactID) != "maven-surefire-plugin" {
-			continue
-		}
 		value := strings.TrimSpace(p.Configuration.TestFailureIgnore)
-		for _, e := range p.Executions {
-			set := strings.TrimSpace(e.Configuration.TestFailureIgnore)
-			switch {
-			case set == "" || value != "":
-			case strings.TrimSpace(e.ID) == "default-test":
-				value = set
-			// Another execution runs only some of the tests.
-			case set != "false":
-				d.doubt = true
+		switch strings.TrimSpace(p.ArtifactID) {
+		case "maven-failsafe-plugin":
+			d.failsafe = true
+			if value != "" {
+				d.failsafeValue = value
 			}
-		}
-		if value != "" {
-			d.surefire, d.surefireFile = value, file
+		case "maven-surefire-plugin":
+			for _, e := range p.Executions {
+				set := strings.TrimSpace(e.Configuration.TestFailureIgnore)
+				switch {
+				case set == "":
+				// It overrides the plugin's configuration for the usual run.
+				case strings.TrimSpace(e.ID) == "default-test":
+					value = set
+				default:
+					d.executions = append(slices.Clip(d.executions), set)
+				}
+			}
+			if value != "" {
+				d.surefire, d.surefireFile = value, file
+			}
 		}
 	}
 }
@@ -162,13 +178,34 @@ func (d *declared) failures(inv invocation) setting {
 			value = "${" + name + "}"
 		}
 	}
+	ignoring := strings.EqualFold(value, "true")
+	// Another execution runs only some of the tests.
+	differs := func(set string) bool { return strings.EqualFold(set, "true") != ignoring }
 	switch {
-	case strings.EqualFold(value, "true"):
+	case slices.ContainsFunc(d.executions, differs):
+		return setting{state: unclear}
+	case ignoring && inv.integration && d.failsafe && !d.failsafeIgnores(inv):
+		return setting{state: unclear}
+	case ignoring:
 		return setting{state: ignored, file: file, text: text}
 	case d.doubt || strings.Contains(value, "${"):
 		return setting{state: unclear}
 	}
 	return setting{state: fails}
+}
+
+// failsafeIgnores reports whether integration test failures are ignored too.
+func (d *declared) failsafeIgnores(inv invocation) bool {
+	if _, skipped := inv.properties["skipITs"]; skipped {
+		return true
+	}
+	if d.failsafeValue != "" {
+		return strings.EqualFold(d.failsafeValue, "true")
+	}
+	if set, ok := inv.properties[failureIgnore]; ok {
+		return strings.EqualFold(set, "true")
+	}
+	return strings.EqualFold(d.properties[failureIgnore].text, "true")
 }
 
 func readPOM(text string) (pom, bool) {
@@ -184,21 +221,27 @@ func readPOM(text string) (pom, bool) {
 func (f *Files) mavenModules(fsys fs.FS, inv invocation) []module {
 	var modules []module
 	seen := map[string]bool{}
-	var walk func(file string, inherited declared)
-	walk = func(file string, inherited declared) {
+	// A POM inherits from its parent, which need not be the one listing it.
+	known := map[string]declared{}
+	var walk func(file string, listed bool)
+	walk = func(file string, listed bool) {
 		if !fs.ValidPath(file) || seen[file] {
 			return
 		}
 		seen[file] = true
 		text, ok := f.read(fsys, file)
-		if !ok {
-			return
-		}
-		p, ok := readPOM(text)
-		if !ok {
-			return
+		var p pom
+		if ok {
+			p, ok = readPOM(text)
 		}
 		dir := path.Dir(file)
+		if !ok {
+			if listed && (len(inv.only) == 0 || slices.Contains(inv.only, dir)) {
+				modules = append(modules, module{setting: setting{state: unclear}, dir: dir, unread: true})
+			}
+			return
+		}
+		inherited := known[strings.TrimSpace(p.Parent)]
 		here := inherited
 		here.properties = map[string]setting{}
 		for name, value := range inherited.properties {
@@ -221,6 +264,10 @@ func (f *Files) mavenModules(fsys fs.FS, inv invocation) []module {
 			}
 		}
 
+		if id := strings.TrimSpace(p.ArtifactID); id != "" {
+			known[id] = here
+		}
+
 		tests := isDir(fsys, path.Join(dir, "src", "test"))
 		// An aggregator without sources has no tests of its own.
 		single := len(children) == 0
@@ -233,13 +280,15 @@ func (f *Files) mavenModules(fsys fs.FS, inv invocation) []module {
 			if !strings.HasSuffix(next, ".xml") {
 				next = path.Join(next, "pom.xml")
 			}
-			walk(next, here)
+			walk(next, true)
 		}
 	}
-	walk(path.Join(inv.dir, "pom.xml"), declared{properties: map[string]setting{}})
+	walk(path.Join(inv.dir, "pom.xml"), false)
 
 	// A module without tests counts only when no module has any.
-	tested := slices.DeleteFunc(slices.Clone(modules), func(m module) bool { return !isDir(fsys, path.Join(m.dir, "src", "test")) })
+	tested := slices.DeleteFunc(slices.Clone(modules), func(m module) bool {
+		return !m.unread && !isDir(fsys, path.Join(m.dir, "src", "test"))
+	})
 	if len(tested) > 0 {
 		return tested
 	}

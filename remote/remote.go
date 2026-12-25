@@ -741,25 +741,30 @@ func isBuildFile(name string) bool {
 	return false
 }
 
-// deepBuildFiles are the build files past the most downloaded one at a time:
-// a monorepo can hold hundreds, which would use up maxFetches. Those nearest
-// the root are kept, since they configure the rest.
+// deepBuildFiles are the build files not downloaded: those of dependencies and
+// test data, and all of them in a repository with more than a download can
+// take. Reading only some would miss what the others say and grade wrongly,
+// while reading none only leaves the settings unreported.
 func deepBuildFiles(tree []treeEntry) map[string]bool {
+	deep := map[string]bool{}
 	var names []string
 	for _, entry := range tree {
-		if entry.Type == "blob" && isBuildFile(entry.Path) {
-			names = append(names, entry.Path)
+		if entry.Type != "blob" || !isBuildFile(entry.Path) {
+			continue
 		}
+		dirs := strings.Split(path.Dir(entry.Path), "/")
+		if slices.ContainsFunc(dirs, func(dir string) bool {
+			return utils.IsDependencyDir(dir) || dir == "testdata" || dir == "fixtures"
+		}) {
+			deep[entry.Path] = true
+			continue
+		}
+		names = append(names, entry.Path)
 	}
-	if len(names) <= maxBuildFiles {
-		return nil
-	}
-	slices.SortFunc(names, func(a, b string) int {
-		return cmp.Or(cmp.Compare(strings.Count(a, "/"), strings.Count(b, "/")), strings.Compare(a, b))
-	})
-	deep := map[string]bool{}
-	for _, name := range names[maxBuildFiles:] {
-		deep[name] = true
+	if len(names) > maxBuildFiles {
+		for _, name := range names {
+			deep[name] = true
+		}
 	}
 	return deep
 }

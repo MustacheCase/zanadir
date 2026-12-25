@@ -36,9 +36,18 @@ func parseGradle(kind, dir string, words []string) (invocation, bool) {
 		if _, ok := option(words, &i, "-x", "--exclude-task", "--tests"); ok {
 			continue
 		}
-		m := gradleTasks[kind].FindStringSubmatch(unquote(words[i]))
+		word := unquote(words[i])
+		task := word[strings.LastIndex(word, ":")+1:]
+		m := gradleTasks[kind].FindStringSubmatch(word)
 		if m == nil {
+			// Another test task, such as integrationTest, fails on its own.
+			if kind == models.TestFailures && !strings.HasPrefix(word, "-") && strings.HasSuffix(task, "Test") {
+				inv.otherTask = true
+			}
 			continue
+		}
+		if kind == models.TestFailures && task != "test" {
+			inv.aggregate = true
 		}
 		if m[1] == "" {
 			all = true
@@ -65,6 +74,55 @@ var (
 type gradleProject struct {
 	own, below setting
 	android    bool
+	// otherTests says the file adds a Test task besides test, and layout that
+	// it says itself where the sources are.
+	otherTests, layout bool
+}
+
+var (
+	anotherTestTask = regexp.MustCompile(`\b(?:register|create)\s*<\s*Test\s*>|\b(?:register|create|task)\b[^\n]*(?:,\s*|type\s*:\s*)Test\b|\bjvm-test-suite\b|\btesting\s*\{`)
+	sourceLayout    = regexp.MustCompile(`\bsourceSets\b`)
+	includeWord     = regexp.MustCompile(`(?:^|[^\w.])include(?:Flat)?\b`)
+	literalInclude  = regexp.MustCompile(`^include\s*\(?\s*(?:["'][^"'$]+["']\s*,\s*)*["'][^"'$]+["']\s*\)?$`)
+	quoted          = regexp.MustCompile(`["']([^"']+)["']`)
+)
+
+// includedDirs are the project directories the settings file in dir lists, or
+// false when the list cannot be read whole.
+func (f *Files) includedDirs(fsys fs.FS, dir string) ([]string, bool) {
+	for _, name := range gradleSettingsFiles {
+		script, ok := f.read(fsys, path.Join(dir, name))
+		if !ok {
+			continue
+		}
+		if strings.Contains(script, "projectDir") {
+			return nil, false
+		}
+		dirs := []string{dir}
+		for _, s := range statements(script) {
+			if strings.HasPrefix(s.text, "apply") {
+				return nil, false
+			}
+			if !includeWord.MatchString(maskStrings(s.text)) {
+				continue
+			}
+			if len(s.blocks) > 0 || !literalInclude.MatchString(s.text) {
+				return nil, false
+			}
+			for _, m := range quoted.FindAllStringSubmatch(s.text, -1) {
+				// "a:b" makes a and a/b both projects.
+				project := dir
+				for _, part := range strings.Split(strings.Trim(m[1], ":"), ":") {
+					project = path.Join(project, part)
+					if !slices.Contains(dirs, project) {
+						dirs = append(dirs, project)
+					}
+				}
+			}
+		}
+		return dirs, len(dirs) > 1
+	}
+	return nil, false
 }
 
 func (f *Files) gradleModules(fsys fs.FS, kind string, inv invocation) []module {
@@ -80,18 +138,7 @@ func (f *Files) gradleModules(fsys fs.FS, kind string, inv invocation) []module 
 
 	projects := map[string]gradleProject{}
 	var dirs []string
-	_ = fs.WalkDir(fsys, inv.dir, func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || !entry.IsDir() {
-			return nil
-		}
-		if name != inv.dir {
-			base := entry.Name()
-			// A directory with its own settings file is another build.
-			if strings.HasPrefix(base, ".") || utils.IsDependencyDir(base) || utils.IsTestDir(base) ||
-				base == "build" || base == "buildSrc" || base == "src" || exists(name, gradleSettingsFiles) {
-				return fs.SkipDir
-			}
-		}
+	load := func(name string) {
 		for _, file := range gradleBuildFiles {
 			if text, ok := f.read(fsys, path.Join(name, file)); ok {
 				projects[name] = readGradle(kind, path.Join(name, file), text)
@@ -99,20 +146,47 @@ func (f *Files) gradleModules(fsys fs.FS, kind string, inv invocation) []module 
 				break
 			}
 		}
-		return nil
-	})
+	}
+	if included, ok := f.includedDirs(fsys, inv.dir); ok {
+		for _, name := range included {
+			if fs.ValidPath(name) {
+				load(name)
+			}
+		}
+	} else {
+		_ = fs.WalkDir(fsys, inv.dir, func(name string, entry fs.DirEntry, err error) error {
+			if err != nil || !entry.IsDir() {
+				return nil
+			}
+			if name != inv.dir {
+				base := entry.Name()
+				// A directory with its own settings file is another build.
+				if strings.HasPrefix(base, ".") || utils.IsDependencyDir(base) || utils.IsTestDir(base) ||
+					base == "build" || base == "buildSrc" || base == "src" || exists(name, gradleSettingsFiles) {
+					return fs.SkipDir
+				}
+			}
+			load(name)
+			return nil
+		})
+	}
 
 	// checks reports whether a module has anything for the command to check.
 	checks := func(dir string) bool {
 		if kind == models.AndroidLint {
-			return projects[dir].android && isDir(fsys, path.Join(dir, "src"))
+			// A convention plugin may hide that a module is Android.
+			_, err := fs.Stat(fsys, path.Join(dir, "src", "main", "AndroidManifest.xml"))
+			return err == nil || projects[dir].android && isDir(fsys, path.Join(dir, "src"))
+		}
+		if projects[dir].layout {
+			return true
 		}
 		sources, _ := fs.ReadDir(fsys, path.Join(dir, "src"))
 		return slices.ContainsFunc(sources, func(e fs.DirEntry) bool {
 			return e.IsDir() && strings.Contains(strings.ToLower(e.Name()), "test")
 		})
 	}
-	effective := func(dir string) setting {
+	declared := func(dir string) setting {
 		if own := projects[dir].own; own.state != unset {
 			return own
 		}
@@ -123,6 +197,22 @@ func (f *Files) gradleModules(fsys fs.FS, kind string, inv invocation) []module 
 			}
 		}
 		return setting{state: fails}
+	}
+	otherTests := func(dir string) bool {
+		for ; !projects[dir].otherTests; dir = path.Dir(dir) {
+			if dir == inv.dir || dir == "." {
+				return false
+			}
+		}
+		return true
+	}
+	effective := func(dir string) setting {
+		found := declared(dir)
+		// A setting on test alone says nothing about the other test tasks.
+		if found.state == ignored && !found.every && (inv.otherTask || inv.aggregate && otherTests(dir)) {
+			found.state = unclear
+		}
+		return found
 	}
 
 	selected := dirs
@@ -152,20 +242,31 @@ type statement struct {
 	text     string
 	previous string
 	blocks   []string
+	// scope is the blocks' headers in one line.
+	scope string
 }
 
+// Bounds on a script's blocks, which keep a hostile file from using up memory.
+const (
+	maxBlockDepth = 32
+	maxHeader     = 200
+)
+
 // statements splits a Gradle script into lines and blocks, leaving out
-// comments and reading braces inside strings as text.
+// comments and reading braces inside strings as text. A script nested deeper
+// than any real one is not read.
 func statements(script string) []statement {
 	var (
 		result   []statement
 		blocks   []string
+		scope    string
 		current  strings.Builder
 		previous string
 	)
+	// Statements share blocks: it is only ever replaced, never written into.
 	end := func() {
 		if text := strings.TrimSpace(current.String()); text != "" {
-			result = append(result, statement{text: text, previous: previous, blocks: slices.Clone(blocks)})
+			result = append(result, statement{text: text, previous: previous, blocks: blocks, scope: scope})
 			previous = text
 		}
 		current.Reset()
@@ -196,12 +297,17 @@ func statements(script string) []statement {
 			if header == "" {
 				header = previous
 			}
-			blocks = append(blocks, header)
+			if len(blocks) == maxBlockDepth {
+				return nil
+			}
+			blocks = append(slices.Clip(blocks), header[:min(len(header), maxHeader)])
+			scope = strings.Join(blocks, " ")
 			previous = ""
 		case c == '}':
 			end()
 			if len(blocks) > 0 {
 				blocks = blocks[:len(blocks)-1]
+				scope = strings.Join(blocks, " ")
 			}
 			previous = ""
 		case c == '\n' || c == ';':
@@ -212,6 +318,21 @@ func statements(script string) []statement {
 	}
 	end()
 	return result
+}
+
+// maskStrings blanks what is inside string literals, keeping every position.
+func maskStrings(text string) string {
+	masked := []byte(text)
+	for i := 0; i < len(text); i++ {
+		if c := text[i]; c == '"' || c == '\'' {
+			n := stringLength(text[i:])
+			for j := i + 1; j < i+n-1; j++ {
+				masked[j] = '_'
+			}
+			i += n - 1
+		}
+	}
+	return string(masked)
 }
 
 // stringLength is the length of the string literal s starts with, quotes and
@@ -270,39 +391,59 @@ var gradleSettings = map[string]gradleSetting{
 }
 
 var (
-	conditionalBlock = regexp.MustCompile(`^(?:else\b|if\b|when\b|switch\b|for\b|while\b|project\s*\(|configure\s*\()`)
+	conditionalBlock = regexp.MustCompile(`^(?:else\b|if\b|when\b|switch\b|for\b|while\b)`)
 	// bareCondition is an if whose one statement is on the next line.
 	bareCondition    = regexp.MustCompile(`^(?:else\s+)?if\s*\(.*\)$|^else$`)
 	closureParameter = regexp.MustCompile(`^[\w.\s,]*->\s*`)
 )
 
+// plainBlocks are the headers of blocks that always run. Any other block, be
+// it an if, a callback or a closure nothing may call, leaves its setting in doubt.
+var plainBlocks = []*regexp.Regexp{
+	regexp.MustCompile(`^(?:(?:project|allprojects|subprojects|afterEvaluate|tasks|test|android|lint|lintOptions|testOptions|unitTests|all|each|configure|configureEach)\b\.?)+(?:\s*\(\s*\))?$`),
+	regexp.MustCompile(`^(?:(?:project|allprojects|subprojects|tasks)\.)*withType\s*(?:<\s*[\w.]+\s*>|\(\s*(?:type\s*:\s*)?[\w.]+(?:::class(?:\.java)?)?\s*\))\s*(?:\(\s*\))?(?:\s*\.\s*(?:all|each|configure|configureEach))?\s*(?:\(\s*\))?$`),
+	regexp.MustCompile(`^(?:(?:project|tasks)\.)*(?:named|getByName)\s*(?:<\s*[\w.]+\s*>)?\s*\(\s*["']test["']\s*(?:,\s*[\w.]+(?:::class(?:\.java)?)?\s*)?\)(?:\s*\.\s*configure(?:Each)?)?$`),
+	regexp.MustCompile(`^(?:(?:project|extensions)\.)?configure\s*<\s*[\w.]+\s*>\s*(?:\(\s*\))?$`),
+}
+
+func mayNotRun(header string) bool {
+	return !slices.ContainsFunc(plainBlocks, func(plain *regexp.Regexp) bool { return plain.MatchString(header) })
+}
+
+// everyTestTask matches what configures all Test tasks, not test alone.
+var everyTestTask = regexp.MustCompile(`\bwithType\b|\bunitTests(?:\.| )all\b`)
+
 func readGradle(kind, file, script string) gradleProject {
 	spec := gradleSettings[kind]
-	project := gradleProject{android: androidModule.MatchString(script)}
+	project := gradleProject{
+		android:    androidModule.MatchString(script),
+		otherTests: anotherTestTask.MatchString(script),
+		layout:     sourceLayout.MatchString(script),
+	}
 	for _, s := range statements(script) {
 		text := closureParameter.ReplaceAllString(s.text, "")
-		m := spec.assignment.FindStringSubmatchIndex(text)
+		// Matched with strings blanked: a message may mention the setting.
+		m := spec.assignment.FindStringSubmatchIndex(maskStrings(text))
 		if m == nil {
 			continue
 		}
 		receiver := strings.TrimRight(strings.TrimSpace(text[:m[0]]), ".")
 		inContext := spec.context.MatchString(receiver) || slices.ContainsFunc(s.blocks, spec.context.MatchString) ||
-			spec.context.MatchString(strings.Join(s.blocks, " "))
+			spec.context.MatchString(s.scope)
 		if !inContext {
 			continue
 		}
 
 		conditional := conditionalBlock.MatchString(text) || bareCondition.MatchString(s.previous) ||
-			slices.ContainsFunc(s.blocks, conditionalBlock.MatchString)
-		value := setting{state: unclear, file: file, text: text}
+			slices.ContainsFunc(s.blocks, mayNotRun)
+		value := setting{state: unclear, file: file, text: text, every: everyTestTask.MatchString(s.scope + " " + receiver)}
 		switch text[m[2]:m[3]] {
 		case spec.ignoring:
 			value.state = ignored
 		case spec.failing:
 			value.state = fails
 		}
-		scope := strings.Join(s.blocks, " ")
-		every, sub := strings.Contains(scope, "allprojects"), strings.Contains(scope, "subprojects")
+		every, sub := strings.Contains(s.scope, "allprojects"), strings.Contains(s.scope, "subprojects")
 		if !sub {
 			apply(&project.own, value, conditional)
 		}
@@ -314,13 +455,13 @@ func readGradle(kind, file, script string) gradleProject {
 }
 
 // apply records a later line over an earlier one. Under a condition it only
-// casts doubt, and only when it would not keep failures failing.
+// casts doubt, and only when it would change what happens to failures.
 func apply(to *setting, value setting, conditional bool) {
 	if !conditional {
 		*to = value
 		return
 	}
-	if value.state != fails && to.state != ignored {
+	if value.state != to.state && !(to.state == unset && value.state == fails) {
 		*to = setting{state: unclear, file: value.file, text: value.text}
 	}
 }

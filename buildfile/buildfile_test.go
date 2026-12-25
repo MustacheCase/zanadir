@@ -187,12 +187,13 @@ func TestMavenSettings(t *testing.T) {
 
 func TestMavenModules(t *testing.T) {
 	const modules = "<modules><module>a</module><module>b</module></modules>"
+	const parent = "<parent><artifactId>root</artifactId></parent>"
 	files := func(root, a string) map[string]string {
 		return map[string]string{
-			"pom.xml":           pomFile(modules + root),
-			"a/pom.xml":         pomFile(a),
+			"pom.xml":           pomFile("<artifactId>root</artifactId>" + modules + root),
+			"a/pom.xml":         pomFile(parent + a),
 			"a/src/test/A.java": "",
-			"b/pom.xml":         pomFile(""),
+			"b/pom.xml":         pomFile(parent),
 			"b/src/test/B.java": "",
 			"examples/pom.xml":  pomFile(surefire("true")),
 		}
@@ -263,7 +264,8 @@ func TestMavenMissingModule(t *testing.T) {
 		"a/pom.xml":         pomFile(surefire("true")),
 		"a/src/test/A.java": "",
 	})
-	assert.Equal(t, "advisory", got.Verdict)
+	// What the unread module does cannot be told.
+	assert.Equal(t, "unknown", got.Verdict)
 }
 
 // An execution that does not set testFailureIgnore changes nothing.

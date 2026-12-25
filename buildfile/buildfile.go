@@ -36,12 +36,16 @@ type setting struct {
 	state state
 	file  string
 	text  string
+	// every says a Gradle setting covers all Test tasks.
+	every bool
 }
 
 // module is one module a build command checks.
 type module struct {
 	setting
 	dir string
+	// unread is a module whose build file could not be read.
+	unread bool
 }
 
 // Files answers for the build files of one repository.
@@ -62,6 +66,11 @@ type invocation struct {
 	dir string
 	// only are the module directories the command names; empty is all.
 	only []string
+	// aggregate is a Gradle command that runs more test tasks than test, and
+	// otherTask one that names such a task.
+	aggregate, otherTask bool
+	// integration is a Maven phase that runs Failsafe's tests too.
+	integration bool
 	// profiles and properties are Maven's -P and -D.
 	profiles   []string
 	properties map[string]string
@@ -81,6 +90,10 @@ func (f *Files) Check(kind, workingDirectory, run string, match func(string) boo
 	var result []module
 	dir, known := path.Clean("./"+filepath.ToSlash(workingDirectory)), true
 	for _, command := range shell.Commands(run) {
+		// A check run inside $(...) can fail the step whatever the files say.
+		if substituted(command, match) {
+			return models.BuildCheck{}
+		}
 		words := shell.Words(shell.NormalizeCommand(command))
 		if len(words) == 0 {
 			continue
@@ -105,6 +118,24 @@ func (f *Files) Check(kind, workingDirectory, run string, match func(string) boo
 		result = append(result, modules...)
 	}
 	return verdict(kind, result)
+}
+
+// substituted reports whether a substitution in command runs a check.
+func substituted(command string, match func(string) bool) bool {
+	for _, open := range []string{"$(", "`"} {
+		rest := command
+		for {
+			i := strings.Index(rest, open)
+			if i < 0 {
+				break
+			}
+			rest = rest[i+len(open):]
+			if match(strings.TrimSpace(strings.TrimRight(strings.TrimSpace(rest), ")`\"'"))) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func changeDir(dir string, known bool, args []string) (string, bool) {

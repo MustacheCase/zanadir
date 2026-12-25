@@ -36,6 +36,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 		shouldNotMatch []string
 	}{
 		{
+			ruleID: "phpmd-rule",
+			shouldMatch: []string{
+				"vendor/bin/phpmd simple-jwt-login/ text phpmd.xml",
+				`./vendor/bin/phpmd src/,tests/ text ./phpmd.xml.dist --exclude "src/PhpWord/Shared/PCLZip/*"`,
+				"php vendor/bin/phpmd app/code/core/Mage/ github .phpmd.dist.xml --cache --baseline-file .phpmd.dist.baseline.xml",
+				"php phpmd.phar src ansi cleancode,codesize",
+				"vendor/bin/phpmd --cache src text phpmd.xml",
+			},
+			shouldNotMatch: []string{
+				"cat phpmd.xml", "composer require --dev phpmd/phpmd", "rm -f .cache/.phpmd.result-cache.php",
+				"./phpmd.sh", "phpmd-baseline src", "phpmd --help",
+			},
+		},
+		{
 			ruleID: "sobelow-rule",
 			shouldMatch: []string{
 				"mix sobelow --exit", "mix sobelow --exit medium --skip", "mix sobelow --config",
@@ -4044,6 +4058,10 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 	assert.NoError(t, err)
 
 	for id, excepted := range map[string][]string{
+		"phpmd-rule": {
+			"vendor/bin/phpmd src text phpmd.xml --generate-baseline",
+			"phpmd src text phpmd.xml --update-baseline",
+		},
 		"android-lint-rule": {
 			"./gradlew lintFix",
 			"./gradlew lintAnalyzeDebug",

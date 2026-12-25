@@ -4734,6 +4734,27 @@ jobs:
 	}
 }
 
+// PHPMD exits 2 on rule violations, unless told to ignore them.
+func TestPhpmdGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"vendor/bin/phpmd src text phpmd.xml":                                          Enforcing,
+		"php vendor/bin/phpmd src github phpmd.xml --baseline-file phpmd.baseline.xml": Enforcing,
+		"vendor/bin/phpmd src text phpmd.xml --ignore-violations-on-exit":              Advisory,
+		"vendor/bin/phpmd src text phpmd.xml || true":                                  Advisory,
+		"vendor/bin/phpmd src text phpmd.xml --generate-baseline":                      "",
+		"cat phpmd.xml": "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 // CSharpier exits 1 when a file is not formatted: `csharpier check`, or
 // `--check` before 1.0. `csharpier format` rewrites the files instead.
 func TestCSharpierGradesCorrectly(t *testing.T) {

@@ -3970,6 +3970,26 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "csharpier-rule",
+			shouldMatch: []string{
+				"dotnet csharpier check .",
+				"dotnet tool run csharpier check .",
+				"csharpier check csharp/",
+				"dotnet csharpier --check .",
+				"dotnet-csharpier --check src",
+				"dotnet csharpier check . >> ../csharpier.log 2>&1",
+				"dotnet csharpier . --check",
+			},
+			shouldNotMatch: []string{
+				"dotnet csharpier format .",
+				"dotnet tool run csharpier format",
+				"dotnet csharpier .",
+				"dotnet build -t:CSharpierFormat",
+				"dotnet csharpier format . && npx prettier --check .",
+				"dotnet csharpier . ; black --check .",
+			},
+		},
+		{
 			ruleID: "turborepo-test-rule",
 			shouldMatch: []string{
 				"pnpm turbo run test", "npx turbo test", "turbo run build lint test",

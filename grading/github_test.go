@@ -4734,6 +4734,27 @@ jobs:
 	}
 }
 
+// CSharpier exits 1 when a file is not formatted: `csharpier check`, or
+// `--check` before 1.0. `csharpier format` rewrites the files instead.
+func TestCSharpierGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"dotnet csharpier check .": Enforcing,
+		`if ! dotnet csharpier check .; then echo "::error::run dotnet csharpier format ."; exit 1; fi`: Enforcing,
+		"dotnet tool run csharpier check . || true":                                                     Advisory,
+		"dotnet csharpier format .":                                                                     "",
+		"dotnet tool install --global csharpier":                                                        "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  format:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
 func TestLeinAndWasmPackTestGradeCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"lein test": Enforcing,

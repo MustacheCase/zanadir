@@ -145,6 +145,12 @@ provenance attestation:
 gh attestation verify zanadir_<version>_linux_amd64.tar.gz --repo MustacheCase/zanadir
 ```
 
+The Docker image has one too, for releases after 0.34.0:
+
+```sh
+gh attestation verify oci://docker.io/mustachecase/zanadir:<version> --repo MustacheCase/zanadir
+```
+
 Or with Homebrew (the tap is this repository) or Go:
 
 ```sh

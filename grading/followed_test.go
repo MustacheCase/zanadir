@@ -208,3 +208,24 @@ func TestMiseTasksGradeLikeTheirCommands(t *testing.T) {
 		})
 	}
 }
+
+func TestTaskfileStaticVarGradesLinter(t *testing.T) {
+	dir := testrepo.Write(t, map[string]string{
+		".github/workflows/ci.yml": "on: pull_request\njobs:\n  check:\n    steps:\n      - run: make lint\n",
+		"Makefile":                 "%:\n\t.tool/task $@\n",
+		"Taskfile.yml": `version: '3'
+vars:
+  TOOL_DIR: .tool
+  GOLANGCI_LINT: '{{ .TOOL_DIR }}/golangci-lint'
+tasks:
+  lint:
+    cmds: ['{{ .GOLANGCI_LINT }} run --tests=false']
+`,
+	})
+	artifacts, err := scanner.NewRepositoryScanner().Scan(dir)
+	require.NoError(t, err)
+	rs, err := rules.NewRulesService()
+	require.NoError(t, err)
+	findings := matcher.NewMatchService().Match(artifacts, rs.GetCategoryRules(models.Linter))
+	assert.Equal(t, Enforcing, ByCategory(findings, nil)["Linter"].Verdict)
+}

@@ -3,6 +3,7 @@ package wrapper
 import (
 	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -18,6 +19,7 @@ var taskfileNames = []string{
 type taskfile struct {
 	path     string
 	tasks    map[string]yaml.Node
+	vars     map[string]yaml.Node
 	includes map[string]taskInclude
 }
 
@@ -81,10 +83,11 @@ func (e *Expander) taskfile(path string) *taskfile {
 	t := &taskfile{path: path}
 	var doc struct {
 		Tasks    map[string]yaml.Node   `yaml:"tasks"`
+		Vars     map[string]yaml.Node   `yaml:"vars"`
 		Includes map[string]taskInclude `yaml:"includes"`
 	}
 	if data, err := repofs.ReadFile(e.root, path); err == nil && yaml.Unmarshal(data, &doc) == nil {
-		t.tasks, t.includes = doc.Tasks, doc.Includes
+		t.tasks, t.includes, t.vars = doc.Tasks, doc.Includes, doc.Vars
 	}
 	e.taskfiles[path] = t
 	return t
@@ -142,45 +145,85 @@ func (e *Expander) runTask(t *taskfile, dir, name string) {
 	}
 	switch node.Kind {
 	case yaml.ScalarNode:
-		e.emit(dir, node.Value)
+		e.emit(dir, expandTaskVars(node.Value, t.vars, false))
 	case yaml.SequenceNode:
-		e.taskItems(t, dir, node.Content, false)
+		e.taskItems(t, dir, node.Content, false, t.vars)
 	case yaml.MappingNode:
 		var def struct {
-			Deps        yaml.Node `yaml:"deps"`
-			Cmd         string    `yaml:"cmd"`
-			Cmds        yaml.Node `yaml:"cmds"`
-			IgnoreError bool      `yaml:"ignore_error"`
+			Deps        yaml.Node            `yaml:"deps"`
+			Vars        map[string]yaml.Node `yaml:"vars"`
+			Cmd         string               `yaml:"cmd"`
+			Cmds        yaml.Node            `yaml:"cmds"`
+			IgnoreError bool                 `yaml:"ignore_error"`
 		}
 		if node.Decode(&def) != nil {
 			return
 		}
-		e.taskItems(t, dir, def.Deps.Content, true)
+		vars := maps.Clone(t.vars)
+		if vars == nil {
+			vars = make(map[string]yaml.Node)
+		}
+		maps.Copy(vars, def.Vars)
+		e.taskItems(t, dir, def.Deps.Content, true, vars)
 		e.ignored(def.IgnoreError, func() {
-			e.emit(dir, def.Cmd)
-			e.taskItems(t, dir, def.Cmds.Content, false)
+			e.emit(dir, expandTaskVars(def.Cmd, vars, false))
+			e.taskItems(t, dir, def.Cmds.Content, false, vars)
 		})
 	}
 }
 
 // taskItems follows deps or cmds. Either may name another task in a mapping;
 // a plain string is a task name among deps and a command among cmds.
-func (e *Expander) taskItems(t *taskfile, dir string, items []*yaml.Node, plainIsTask bool) {
+func (e *Expander) taskItems(t *taskfile, dir string, items []*yaml.Node, plainIsTask bool, vars map[string]yaml.Node) {
 	for _, item := range items {
 		var ref struct {
 			Task, Cmd   string
-			IgnoreError bool `yaml:"ignore_error"`
+			For         yaml.Node `yaml:"for"`
+			IgnoreError bool      `yaml:"ignore_error"`
 		}
 		switch {
 		case item.Kind == yaml.ScalarNode && plainIsTask:
 			e.runTask(t, dir, item.Value)
 		case item.Kind == yaml.ScalarNode:
-			e.emit(dir, item.Value)
+			e.emit(dir, expandTaskVars(item.Value, vars, false))
 		case item.Decode(&ref) != nil:
 		case ref.Task != "":
 			e.runTask(t, dir, ref.Task)
 		default:
-			e.ignored(ref.IgnoreError, func() { e.emit(dir, ref.Cmd) })
+			e.ignored(ref.IgnoreError, func() { e.emit(dir, expandTaskVars(ref.Cmd, vars, ref.For.Kind != 0)) })
 		}
 	}
+}
+
+// Only expand plain variable references. Task's functions and template
+// expressions are not statically evaluable, nor are dynamic sh: variables.
+var taskReference = regexp.MustCompile(`\{\{\s*\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
+
+func expandTaskVars(command string, vars map[string]yaml.Node, inLoop bool) string {
+	for range maxDepth {
+		size := len(command)
+		next := taskReference.ReplaceAllStringFunc(command, func(ref string) string {
+			name := taskReference.FindStringSubmatch(ref)[1]
+			if name == "ITEM" && inLoop {
+				return ref
+			}
+			node := vars[name]
+			if node.Kind != yaml.ScalarNode || node.Tag == "!!null" {
+				return ""
+			}
+			size += len(node.Value)
+			if size > maxExpanded {
+				return ""
+			}
+			return node.Value
+		})
+		if size > maxExpanded {
+			return ""
+		}
+		if next == command {
+			break
+		}
+		command = next
+	}
+	return command
 }

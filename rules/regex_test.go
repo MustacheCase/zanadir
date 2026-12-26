@@ -2704,13 +2704,13 @@ func TestRuleRegexPrecision(t *testing.T) {
 		},
 		{
 			ruleID:         "cargo-deny-licenses-rule",
-			shouldMatch:    []string{"cargo deny check", "cargo deny --all-features check licenses", "cargo-deny check licenses bans", "EmbarkStudios/cargo-deny-action"},
-			shouldNotMatch: []string{"cargo deny init"},
+			shouldMatch:    []string{"cargo deny check", "cargo deny --all-features check licenses", "cargo-deny check licenses bans"},
+			shouldNotMatch: []string{"cargo deny init", "EmbarkStudios/cargo-deny-action"},
 		},
 		{
 			ruleID:         "cargo-deny-advisories-rule",
-			shouldMatch:    []string{"cargo deny check", "cargo deny check advisories", "EmbarkStudios/cargo-deny-action"},
-			shouldNotMatch: []string{"cargo deny fetch"},
+			shouldMatch:    []string{"cargo deny check", "cargo deny check advisories"},
+			shouldNotMatch: []string{"cargo deny fetch", "EmbarkStudios/cargo-deny-action"},
 		},
 		{
 			ruleID:         "dependency-review-rule",

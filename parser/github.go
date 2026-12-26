@@ -564,7 +564,9 @@ func (g *GithubParser) parseGithubWorkflow(root, filePath string) (*models.Artif
 				// Wrapper actions such as a retry or a problem matcher take the
 				// command they run as an input.
 				record.Run = cmp.Or(record.With["run"], record.With["command"])
-				switch pkgName {
+				switch strings.ToLower(pkgName) {
+				case cargoDenyAction:
+					record.Run = cargoDenyCommand(record.With)
 				case "goreleaser/goreleaser-action":
 					record.Run = strings.TrimSpace("goreleaser " + record.With["args"])
 				case "pre-commit/action":
@@ -684,6 +686,9 @@ func (c *composites) steps(uses string, caller *models.Job, depth int) []*models
 		case step.Uses != "":
 			record.Package, record.Version = parseStepUsageStatement(string(step.Uses))
 			record.Run = cmp.Or(record.With["run"], record.With["command"])
+			if strings.EqualFold(record.Package, cargoDenyAction) {
+				record.Run = cargoDenyCommand(record.With)
+			}
 		default:
 			continue
 		}
@@ -759,6 +764,19 @@ func blackCommand(with map[string]string) string {
 		}
 	}
 	return command
+}
+
+const cargoDenyAction = "embarkstudios/cargo-deny-action"
+
+// cargoDenyCommand is the command cargo-deny-action runs. The checks it is
+// given, in command or command-arguments, decide the category.
+func cargoDenyCommand(with map[string]string) string {
+	arguments, ok := with["arguments"]
+	if !ok {
+		arguments = "--all-features"
+	}
+	command := strings.Join([]string{"cargo deny", arguments, cmp.Or(with["command"], "check"), with["command-arguments"]}, " ")
+	return strings.Join(strings.Fields(command), " ")
 }
 
 // pypiUpload is the twine command gh-action-pypi-publish runs. It attests only

@@ -2980,6 +2980,28 @@ func TestBlackActionGradesAsTheCommandItRuns(t *testing.T) {
 	}
 }
 
+// The checks cargo-deny-action is given decide which categories it covers.
+func TestCargoDenyActionGradesTheChecksItRuns(t *testing.T) {
+	for _, tc := range []struct {
+		name, with    string
+		licenses, sca Verdict
+	}{
+		{"default inputs", "", Enforcing, Enforcing},
+		{"advisories", "        with:\n          command-arguments: advisories\n", "", Enforcing},
+		{"licenses", "        with:\n          command-arguments: licenses\n", Enforcing, ""},
+		{"advisories and bans", "        with:\n          command: check\n          command-arguments: advisories bans\n", "", Enforcing},
+		{"checks in command", "        with:\n          command: check advisories\n", "", Enforcing},
+		{"checks from an expression", "        with:\n          command: check ${{ matrix.checks }}\n", Enforcing, Enforcing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml",
+				"on: pull_request\njobs:\n  deny:\n    runs-on: x\n    steps:\n      - uses: EmbarkStudios/cargo-deny-action@v2\n"+tc.with)
+			assert.Equal(t, tc.licenses, verdicts["License Compliance"])
+			assert.Equal(t, tc.sca, verdicts["SCA"])
+		})
+	}
+}
+
 // basedpyright and pyrefly check fail on errors with no flag to turn it off.
 func TestBasedpyrightAndPyreflyGradesEnforcing(t *testing.T) {
 	for run, expected := range map[string]Verdict{

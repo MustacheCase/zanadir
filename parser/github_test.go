@@ -660,6 +660,42 @@ func TestGithubParserReadsBlackActionAsItsCommand(t *testing.T) {
 		"black .", "black knowledge_storm --check"}, runs, "options replaces the default, and black_args replaces options and src")
 }
 
+func TestGithubParserReadsCargoDenyActionAsItsCommand(t *testing.T) {
+	steps := `
+      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: embarkstudios/cargo-deny-action@v2
+        with:
+          command: check bans
+          arguments: ""
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+          arguments: --workspace
+          command-arguments: |
+            advisories
+            bans
+`
+	want := []string{"cargo deny --all-features check", "cargo deny check bans", "cargo deny --workspace check advisories bans"}
+	runs := func(jobs []*models.Job) []string {
+		var runs []string
+		for _, job := range jobs {
+			if strings.EqualFold(job.Package, "EmbarkStudios/cargo-deny-action") {
+				runs = append(runs, job.Run)
+			}
+		}
+		return runs
+	}
+
+	artifact := parseOne(t, "on: pull_request\njobs:\n  deny:\n    runs-on: x\n    steps:"+steps)
+	assert.Equal(t, want, runs(artifact.Jobs))
+
+	jobs := compositeRepo(t, map[string]string{
+		".github/workflows/ci.yml":        "on: pull_request\njobs:\n  deny:\n    steps:\n      - uses: ./.github/actions/deny\n",
+		".github/actions/deny/action.yml": "runs:\n  using: composite\n  steps:" + steps,
+	})
+	assert.Equal(t, want, runs(jobs), "in a local composite action")
+}
+
 func TestGithubParserReadsTrivyActionAsItsCommand(t *testing.T) {
 	artifact := parseOne(t, "on: pull_request\njobs:\n  scan:\n    runs-on: x\n    steps:\n      - uses: aquasecurity/trivy-action@v0.36.0\n      - uses: aquasecurity/trivy-action@v0.36.0\n        with:\n          scan-type: config\n          exit-code: '1'\n      - uses: aquasecurity/trivy-action@v0.36.0\n        with:\n          scan-type: fs\n          scanners: secret\n          format: sarif\n      - uses: aquasecurity/trivy-action@v0.36.0\n        with:\n          scan-type: ${{ matrix.scan-type }}\n      - uses: aquasecurity/trivy-action@v0.36.0\n        with:\n          scan-type: fs\n          trivy-config: ci/trivy.yaml\n")
 	var runs []string

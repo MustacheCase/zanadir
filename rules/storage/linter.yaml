@@ -1279,6 +1279,18 @@ rules:
     categories: ["Linter"]
     regex: "(?:^|[\\s/])rector\\s(?:[^\\n]*\\s)?(?:--dry-run|-n)(?:\\s|$)"
 
+  # PHPMD exits 2 on rule violations unless --ignore-violations-on-exit is
+  # given. --generate-baseline and --update-baseline write a baseline instead.
+  - id: "phpmd-rule"
+    name: "PHPMD"
+    applyOn: ["Job.Run"]
+    categories: ["Linter"]
+    regex: "(?:^|[\\s/])phpmd(?:\\.phar)?\\s+(?:-\\S+\\s+)*[^\\s-]"
+    unless: "(?:^|\\s)--(?:generate|update)-baseline(?:[\\s=]|$)"
+    weakenedWhen:
+      - runMatches: "(?:^|\\s)--ignore-violations-on-exit(?:\\s|$)"
+        verdict: "advisory"
+
   # cffconvert fails on an invalid CITATION.cff only with --validate. Without
   # it, 2.0.0 aborts the conversion or prints its help, and still exits 0.
   # The action passes its args input to the same command.

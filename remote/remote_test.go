@@ -936,6 +936,36 @@ func TestFetchDownloadsOnlyWhatZanadirReads(t *testing.T) {
 	}, asked(), "no archive, and every file from the one commit")
 }
 
+// Build files hold settings grading reads. Reading only some of a monorepo's
+// would grade wrongly, so past the limit all are left as placeholders.
+func TestFetchReadsAllBuildFilesOrNone(t *testing.T) {
+	defer func(n int) { maxBuildFiles = n }(maxBuildFiles)
+	tree := `{"tree":[
+		{"path":"app/build.gradle.kts","type":"blob","size":4},
+		{"path":"node_modules/x/pom.xml","type":"blob","size":4},
+		{"path":"pom.xml","type":"blob","size":4},
+		{"path":"settings.gradle","type":"blob","size":4}
+	],"truncated":false}`
+	files := map[string]string{"app/build.gradle.kts": "app\n", "pom.xml": "pom\n"}
+	for limit, read := range map[int]bool{2: true, 1: false} {
+		maxBuildFiles = limit
+		fileList(t, "HEAD", tree, files, nil)
+		dir, cleanup, err := Fetch(Repository{Owner: "o", Name: "r"}, "")
+		require.NoError(t, err)
+		defer cleanup()
+		for _, rel := range []string{"pom.xml", "app/build.gradle.kts", "node_modules/x/pom.xml", "settings.gradle"} {
+			want := ""
+			if read {
+				want = files[rel]
+			}
+			data, err := os.ReadFile(filepath.Join(dir, rel))
+			require.NoError(t, err, rel)
+			assert.Equal(t, want, string(data), rel)
+		}
+	}
+	assert.True(t, ReadsFile("services/api/build.gradle"))
+}
+
 func TestFetchFallsBackToTheArchive(t *testing.T) {
 	defer func(fetches, files int, kept int64) {
 		maxFetches, maxFiles, maxKeptBytes = fetches, files, kept

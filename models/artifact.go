@@ -22,9 +22,32 @@ type Artifact struct {
 	// ToolConfigs are the config files named by rules that the repository has.
 	ToolConfigs map[string]bool
 	Languages   []string
+	// BuildFiles answers for the repository's build files, nil when unread.
+	BuildFiles BuildFiles
 	// Disabled is a workflow GitHub has turned off and nothing enabled calls,
 	// so it never runs.
 	Disabled bool
+}
+
+// The settings a build file can turn a check's failure off with.
+const (
+	// TestFailures is Gradle's ignoreFailures on Test tasks and Surefire's
+	// testFailureIgnore.
+	TestFailures = "test-failures"
+	// AndroidLint is the Android Gradle plugin's lint abortOnError.
+	AndroidLint = "android-lint"
+)
+
+// BuildFiles reads the settings in build files that stop a check failing.
+type BuildFiles interface {
+	// Check reads what setting does to the commands of run that match accepts.
+	Check(setting, workingDirectory, run string, match func(command string) bool) BuildCheck
+}
+
+// BuildCheck is what build files do to a step: an advisory, partial or
+// unknown verdict, or an empty one when they change nothing.
+type BuildCheck struct {
+	Verdict, Reason, Repair string
 }
 
 // DisabledWorkflowsFile lists the workflows a fetched repository has turned

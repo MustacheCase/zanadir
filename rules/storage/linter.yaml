@@ -1192,6 +1192,8 @@ rules:
     categories: ["Linter"]
     regex: "(?:gradle|\\./gradlew|gradlew\\.bat).*?(?:^|\\s)(?::[\\w.-]+)*:?lint(?:[A-Z]\\w*)?(?:\\s|$)"
     unless: "(?:^|[\\s:])(?:lintFix|updateLintBaseline|lintAnalyze|lintReport)\\w*(?:\\s|$)"
+    # abortOnError = false in a module's build file lets lint errors pass.
+    buildSetting: "android-lint"
 
   # JuliaFormatter: format() and jlfmt --inplace rewrite files and exit 0, so
   # without a gate of their own a later git diff step decides (#678).

@@ -2703,6 +2703,18 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "licensecheck-rule",
+			shouldMatch: []string{
+				"licensecheck", "licensecheck --zero", "licensecheck -0 --format markdown",
+				"uv run licensecheck --zero", "uvx licensecheck@2025.1.0 --zero",
+				"python -m licensecheck --zero", ".venv/bin/licensecheck -0",
+			},
+			shouldNotMatch: []string{
+				"python check-licensecheck.py", "python licensecheck.py", "cat licensecheck.json",
+				"check-licensecheck", "pip-licenses --fail-on GPL",
+			},
+		},
+		{
 			ruleID:         "cargo-deny-licenses-rule",
 			shouldMatch:    []string{"cargo deny check", "cargo deny --all-features check licenses", "cargo-deny check licenses bans", "EmbarkStudios/cargo-deny-action"},
 			shouldNotMatch: []string{"cargo deny init"},

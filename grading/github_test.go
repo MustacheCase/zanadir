@@ -404,6 +404,31 @@ jobs:
 	}
 }
 
+// licensecheck exits 0 on an incompatible licence unless --zero, or a config
+// file, says otherwise.
+func TestLicensecheckExitsZeroUnlessZeroFlag(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"licensecheck":                          Advisory,
+		"licensecheck --format markdown":        Advisory,
+		"licensecheck --fail-licenses GPL":      Advisory,
+		"licensecheck --zero":                   Enforcing,
+		"licensecheck --format markdown --zero": Enforcing,
+		"licensecheck -0 --format markdown":     Enforcing,
+		"uv run licensecheck --zero":            Enforcing,
+		"licensecheck ${{ inputs.flags }}":      Unknown,
+		"pip install licensecheck":              "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  licenses:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["License Compliance"], run)
+	}
+}
+
 // The pip-licenses image run as a docker:// step gets its flags from args.
 func TestPipLicensesDockerStepReadsArgs(t *testing.T) {
 	for args, expected := range map[string]Verdict{

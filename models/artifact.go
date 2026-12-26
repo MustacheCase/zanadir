@@ -72,8 +72,11 @@ type Job struct {
 	// If is the step's condition, JobIf the enclosing job's.
 	If    string
 	JobIf string
-	Needs []string
-	With  map[string]string
+	// Retries is an earlier step that continues on error, when If only says
+	// that it failed.
+	Retries *Job
+	Needs   []string
+	With    map[string]string
 	// Env is the step's environment: the workflow's, job's and step's env:.
 	Env map[string]string
 	// Check is the name a GitHub Actions job reports its result under: its

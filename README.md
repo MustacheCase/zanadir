@@ -1091,7 +1091,10 @@ can reference arbitrary context and reading one wrong is worse than admitting
 it cannot be read - the control is reported `unknown` instead. The exception
 is one that skips nothing, or only a bot: `always()`, `success()`,
 `!cancelled()` and comparisons such as `github.actor != 'dependabot[bot]'`,
-alone or joined by `&&`, grade as if there were no `if:`. And a category is
+alone or joined by `&&`, grade as if there were no `if:`. So does a retry: a
+step that runs the same tool as an earlier `continue-on-error` step, with
+`if: steps.<id>.outcome == 'failure'`, is graded with it as one control, whose
+last attempt has to be able to fail. And a category is
 judged by its strongest control, so one properly wired scanner keeps the
 category quiet however many weak ones sit beside it.
 

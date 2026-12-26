@@ -4,7 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MustacheCase/zanadir/internal/testrepo"
+	"github.com/MustacheCase/zanadir/matcher"
 	"github.com/MustacheCase/zanadir/parser"
+	"github.com/MustacheCase/zanadir/rules"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -767,6 +770,29 @@ func TestRetriedStepGradesAsOneControl(t *testing.T) {
 			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml",
 				"on: pull_request\njobs:\n  scan:\n    runs-on: x\n"+tc.job+"    steps:\n"+tc.steps)
 			assert.Equal(t, tc.want, verdicts[tc.category])
+		})
+	}
+}
+
+// The steps of a composite action are not linked to the attempt the action
+// retries, so their own conditions still count.
+func TestRetryThroughACompositeActionGradesUnknown(t *testing.T) {
+	for name, step := range map[string]string{
+		"condition":                  "if: github.ref == 'refs/heads/main'\n      ",
+		"continue-on-error by input": "continue-on-error: ${{ github.ref != 'refs/heads/main' }}\n      ",
+	} {
+		t.Run(name, func(t *testing.T) {
+			artifacts, err := parser.NewGithubParser().Parse(testrepo.Write(t, map[string]string{
+				".github/workflows/ci.yml": "on: pull_request\njobs:\n  scan:\n    runs-on: x\n    steps:\n" +
+					"      - id: first\n        run: trivy fs --exit-code 1 .\n        continue-on-error: true\n" +
+					"      - if: steps.first.outcome == 'failure'\n        uses: ./.github/actions/scan\n",
+				".github/actions/scan/action.yml": "runs:\n  using: composite\n  steps:\n    - " + step + "shell: bash\n      run: trivy fs --exit-code 1 .\n",
+			}))
+			require.NoError(t, err)
+			rs, err := rules.NewRulesService()
+			require.NoError(t, err)
+			findings := matcher.NewMatchService().Match(artifacts, rs.GetCategoryRules("SCA"))
+			assert.Equal(t, Unknown, ByCategory(findings, nil)["SCA"].Verdict)
 		})
 	}
 }

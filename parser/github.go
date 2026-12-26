@@ -690,6 +690,7 @@ func (c *composites) steps(uses string, caller *models.Job, depth int) []*models
 		record := *caller
 		record.ContinueOnError = caller.ContinueOnError || step.ContinueOnError.always && !raised[step.ID]
 		record.If = joinConditions(caller.If, joinConditions(step.If, step.ContinueOnError.condition()))
+		record.Retries = nil // its If can hold the inner step's condition too
 		record.With = stepInputs(step.With)
 		record.Env = withEnv(caller.Env, step.Env)
 		record.Package, record.Version, record.Run = "", "", stepRun(step)

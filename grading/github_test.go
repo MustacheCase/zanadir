@@ -5062,3 +5062,53 @@ jobs:
 `)
 	assert.Equal(t, Enforcing, verdicts["Linter"])
 }
+
+// Without --validate, cffconvert 2.0.0 exits 0 even on an invalid
+// CITATION.cff, so a conversion step gates nothing.
+func TestCffconvertExitsZeroUnlessValidate(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"cffconvert --validate":                                                Enforcing,
+		"cffconvert --infile CITATION.cff --validate":                          Enforcing,
+		"docker run --rm -v $PWD:/app citationcff/cffconvert:2.0.0 --validate": Enforcing,
+		"cffconvert -i CITATION.cff -f zenodo -o .zenodo.json":                 Advisory,
+		"cffconvert": Advisory,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  citation:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+func TestCffconvertActionArguments(t *testing.T) {
+	const action = "citation-file-format/cffconvert-github-action@2.0.0"
+	tests := []struct {
+		name     string
+		uses     string
+		options  string
+		expected Verdict
+	}{
+		{"validate", action, "        with:\n          args: \"--validate\"\n", Enforcing},
+		{"validate in the Docker image", "docker://citationcff/cffconvert:2.0.0", "        with:\n          args: \"--validate\"\n", Enforcing},
+		{"no arguments", action, "", Advisory},
+		{"convert", action, "        with:\n          args: \"--infile ./CITATION.cff --format zenodo --outfile .zenodo.json\"\n", Advisory},
+		{"expression", action, "        with:\n          args: ${{ inputs.args }}\n", Unknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/cffconvert.yml", `
+name: cffconvert
+on: pull_request
+jobs:
+  validate:
+    steps:
+      - uses: `+tt.uses+`
+`+tt.options)
+			assert.Equal(t, tt.expected, verdicts["Linter"])
+		})
+	}
+}

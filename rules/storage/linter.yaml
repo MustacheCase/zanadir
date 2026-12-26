@@ -1290,3 +1290,15 @@ rules:
     weakenedWhen:
       - runMatches: "(?:^|\\s)--ignore-violations-on-exit(?:\\s|$)"
         verdict: "advisory"
+
+  # cffconvert fails on an invalid CITATION.cff only with --validate. Without
+  # it, 2.0.0 aborts the conversion or prints its help, and still exits 0.
+  # The action passes its args input to the same command.
+  - id: "cffconvert-rule"
+    name: "cffconvert"
+    applyOn: ["Job.Package", "Job.Run"]
+    categories: ["Linter"]
+    regex: "(?i)(?:^|[\\s/])cffconvert(?:[\\s:@]|$)|\\bcitation-file-format/cffconvert-github-action\\b"
+    exitsZeroUnless:
+      input: "args"
+      runMatches: "(?:^|\\s)--validate(?:\\s|$)"

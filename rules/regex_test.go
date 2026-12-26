@@ -4056,6 +4056,30 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "cffconvert-rule",
+			shouldMatch: []string{
+				"cffconvert --validate",
+				"cffconvert --infile ./tests/subdirectory/CITATION.cff --validate",
+				"cffconvert -i CITATION.cff -f zenodo -o .zenodo.json",
+				"cffconvert --format bibtex",
+				"./venv/bin/cffconvert --validate",
+				"uvx cffconvert --validate",
+				"uvx cffconvert@2.0.0 --validate",
+				"pipx run cffconvert --validate",
+				"docker run --rm -v $PWD:/app citationcff/cffconvert:2.0.0 --validate",
+				"citation-file-format/cffconvert-github-action",
+				"docker://citationcff/cffconvert:2.0.0",
+			},
+			shouldNotMatch: []string{
+				"cat .github/workflows/cffconvert.yml",
+				"cffconvert==2.0.0",
+				"cp CITATION.cff /tmp/",
+				"git add .zenodo.json",
+				"pre-commit run validate-cff --all-files",
+				"dieghernan/cff-validator",
+			},
+		},
+		{
 			ruleID: "turborepo-test-rule",
 			shouldMatch: []string{
 				"pnpm turbo run test", "npx turbo test", "turbo run build lint test",

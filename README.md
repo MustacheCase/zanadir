@@ -125,6 +125,22 @@ zanadir scan --repo github.com/owner/name --output json
 zanadir fix --dir .
 ```
 
+## In the wild
+
+Since October 2026 we have run zanadir on 63 open-source projects, checked every
+finding by hand, and sent the real ones to the maintainers as an issue. They fixed
+what we reported in 28 of those projects and merged 14 of the 16 pull requests we
+opened to fix their CI. Three of the projects now run zanadir in CI.
+
+What it found most often:
+
+- a security scanner or format check that ran on every push but could never fail
+  the build;
+- a test or lint job that had been red for weeks, so nobody looked at it any more;
+- tests and code scanning that skipped part of the codebase, such as a second
+  language or an Android app;
+- release credentials that reached the install and test steps.
+
 ## Installation
 
 Try it on any public repository without installing anything, in your

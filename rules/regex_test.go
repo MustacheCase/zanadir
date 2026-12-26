@@ -585,6 +585,17 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "gh-actions-lock-rule",
+			shouldMatch: []string{
+				"gh actions-lock --verify", "gh actions-lock --verify --quiet", "/usr/bin/gh actions-lock --verify",
+				"gh actions-lock .github/workflows/ci.yml --verify-local", "gh actions-lock --no-fix --json=valid,findings",
+			},
+			shouldNotMatch: []string{
+				"gh actions-lock", "gh extension install github/gh-actions-lock --pin v0.4.1", "gh actions-lock --help",
+				"gh actions-lock --relock", "gh actions-lock --verify=false", "mygh actions-lock --verify",
+			},
+		},
+		{
 			ruleID: "skillspector-rule",
 			shouldMatch: []string{
 				"skillspector scan .claude/skills --no-llm --format sarif --output skills.sarif",

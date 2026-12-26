@@ -4681,6 +4681,28 @@ jobs:
 	}
 }
 
+// gh actions-lock checks the lockfile only with one of these three flags;
+// without them it updates the file.
+func TestGhActionsLockGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"gh actions-lock --verify":                                 Enforcing,
+		"gh actions-lock --verify-local":                           Enforcing,
+		"gh actions-lock --no-fix":                                 Enforcing,
+		"gh actions-lock --verify || true":                         Advisory,
+		"gh actions-lock":                                          "",
+		"gh extension install github/gh-actions-lock --pin v0.4.1": "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lockfile:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Workflow Security"], run)
+	}
+}
+
 func TestCpplintGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"cpplint --recursive src":                  Enforcing,

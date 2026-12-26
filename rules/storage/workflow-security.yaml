@@ -122,3 +122,13 @@ rules:
         verdict: "advisory"
       - runMatches: "(?:^|\\s)--no-controls(?:[\\s=]|$)"
         verdict: "advisory"
+
+  # gh-actions-lock pins a repository's actions in .github/workflows/actions.lock.
+  # --verify, --verify-local (offline) and --no-fix only check that file and exit
+  # 1 when it is out of date or a pin is bad. Without one of them the command
+  # updates the file instead.
+  - id: "gh-actions-lock-rule"
+    name: "gh actions-lock"
+    applyOn: ["Job.Run"]
+    categories: ["Workflow Security"]
+    regex: "(?:^|[\\s/])gh\\s+actions-lock\\s(?:[^\\n]*\\s)?--(?:verify(?:-local)?|no-fix)(?:\\s|$)"

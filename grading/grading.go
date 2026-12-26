@@ -788,15 +788,69 @@ func Weakened(verdict Verdict) bool {
 	return verdict == Advisory || verdict == Partial
 }
 
+// retries maps the finding of a step that retries another to that step's own,
+// when both run the same tool.
+func retries(findings []*matcher.Finding) map[*matcher.Finding]*matcher.Finding {
+	type control struct {
+		category, rule, tool string
+		job                  *models.Job
+	}
+	found := map[control]*matcher.Finding{}
+	for _, f := range findings {
+		if f != nil && f.Job != nil {
+			found[control{f.Category, f.RuleID, f.Tool, f.Job}] = f
+		}
+	}
+	previous := map[*matcher.Finding]*matcher.Finding{}
+	for _, f := range findings {
+		if f == nil || f.Job == nil || f.Job.Retries == nil {
+			continue
+		}
+		if retried := found[control{f.Category, f.RuleID, f.Tool, f.Job.Retries}]; retried != nil {
+			previous[f] = retried
+		}
+	}
+	return previous
+}
+
+// gradeAttempts judges a step together with the attempts it retries, as one
+// control. A retry runs whenever the attempt before it fails, so its if: skips
+// nothing, and only the last attempt's continue-on-error counts. The weakest
+// attempt decides: one that passes on findings is never retried.
+func gradeAttempts(last *matcher.Finding, previous map[*matcher.Finding]*matcher.Finding) (Verdict, string) {
+	var verdict Verdict
+	var repair string
+	for f := last; f != nil; f = previous[f] {
+		attempt := *f
+		if f != last || previous[f] != nil {
+			job := *f.Job
+			job.ContinueOnError = job.ContinueOnError && f == last
+			if previous[f] != nil {
+				job.If = ""
+			}
+			attempt.Job = &job
+		}
+		if v, r := grade(&attempt); f == last || Worse(v, verdict) {
+			verdict, repair = v, r
+		}
+	}
+	return verdict, repair
+}
+
 // ByCategory keeps the strongest verdict for each category, and each tool's.
 func ByCategory(findings []*matcher.Finding, merge *Merge) map[string]Assessment {
 	best := make(map[string]Assessment)
 	tools := make(map[string]map[string]*Tool)
+	previous := retries(findings)
+	retried := make(map[*matcher.Finding]bool, len(previous))
+	for _, finding := range previous {
+		retried[finding] = true
+	}
 	for _, finding := range findings {
-		if finding == nil {
+		if finding == nil || retried[finding] {
 			continue
 		}
-		verdict, repair := grade(finding)
+		verdict, repair := gradeAttempts(finding, previous)
 		candidate := Assessment{Verdict: verdict, Location: finding.Location, Repair: repair,
 			AddTool: verdict == Advisory && finding.Artifact != nil && finding.Artifact.OutsidePipeline}
 		if finding.Artifact != nil && finding.Artifact.Disabled {

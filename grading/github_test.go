@@ -4,7 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MustacheCase/zanadir/internal/testrepo"
+	"github.com/MustacheCase/zanadir/matcher"
 	"github.com/MustacheCase/zanadir/parser"
+	"github.com/MustacheCase/zanadir/rules"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -728,6 +731,69 @@ jobs:
         `+raise+`
 `)
 		assert.Equal(t, expected, verdicts["SCA"], raise)
+	}
+}
+
+// Attempts at the same tool that each run when the one before fails are one
+// control, and the last one decides whether the job can pass without it (#959).
+func TestRetriedStepGradesAsOneControl(t *testing.T) {
+	const (
+		first    = "      - id: first\n        uses: github/codeql-action/init@v4\n        continue-on-error: true\n"
+		wait     = "      - if: steps.first.outcome == 'failure'\n        run: sleep 120\n"
+		second   = "      - id: second\n        if: steps.first.outcome == 'failure'\n        uses: github/codeql-action/init@v4\n        continue-on-error: true\n"
+		third    = "      - if: steps.second.outcome == 'failure'\n        uses: github/codeql-action/init@v4\n"
+		retry    = "      - uses: github/codeql-action/init@v4\n        if: "
+		trivy    = "      - id: first\n        run: trivy fs --exit-code 1 .\n        continue-on-error: true\n"
+		noExit   = "      - id: first\n        run: trivy fs .\n        continue-on-error: true\n"
+		again    = "      - if: steps.first.outcome == 'failure'\n        run: trivy fs --exit-code 1 .\n"
+		mayFail  = "        continue-on-error: true\n"
+		onPushes = "        if: github.event_name == 'push'\n"
+	)
+	for _, tc := range []struct {
+		name, job, steps, category string
+		want                       Verdict
+	}{
+		{"three attempts", "", first + wait + second + third, "SAST", Enforcing},
+		{"the last may fail too", "", first + wait + second + third + mayFail, "SAST", Advisory},
+		{"the last may fail by an expression", "", first + retry + "steps.first.outcome == 'failure'\n        continue-on-error: ${{ inputs.soft }}\n", "SAST", Unknown},
+		{"another condition too", "", first + retry + "steps.first.outcome == 'failure' && github.event_name == 'push'\n", "SAST", Unknown},
+		{"either condition", "", first + retry + "steps.first.outcome == 'failure' || github.event_name == 'push'\n", "SAST", Unknown},
+		{"retries another tool", "", trivy + retry + "steps.first.outcome == 'failure'\n", "SAST", Unknown},
+		{"conclusion is success after continue-on-error", "", first + retry + "steps.first.conclusion == 'failure'\n", "SAST", Unknown},
+		{"always", "", first + retry + "always() && steps.first.outcome == 'failure'\n", "SAST", Enforcing},
+		{"the first may be skipped", "", first + onPushes + retry + "steps.first.outcome == 'failure'\n", "SAST", Unknown},
+		{"the job may fail", "    continue-on-error: true\n", first + second + third, "SAST", Advisory},
+		{"a command", "", trivy + again, "SCA", Enforcing},
+		{"the first passes on findings", "", noExit + again, "SCA", Advisory},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml",
+				"on: pull_request\njobs:\n  scan:\n    runs-on: x\n"+tc.job+"    steps:\n"+tc.steps)
+			assert.Equal(t, tc.want, verdicts[tc.category])
+		})
+	}
+}
+
+// The steps of a composite action are not linked to the attempt the action
+// retries, so their own conditions still count.
+func TestRetryThroughACompositeActionGradesUnknown(t *testing.T) {
+	for name, step := range map[string]string{
+		"condition":                  "if: github.ref == 'refs/heads/main'\n      ",
+		"continue-on-error by input": "continue-on-error: ${{ github.ref != 'refs/heads/main' }}\n      ",
+	} {
+		t.Run(name, func(t *testing.T) {
+			artifacts, err := parser.NewGithubParser().Parse(testrepo.Write(t, map[string]string{
+				".github/workflows/ci.yml": "on: pull_request\njobs:\n  scan:\n    runs-on: x\n    steps:\n" +
+					"      - id: first\n        run: trivy fs --exit-code 1 .\n        continue-on-error: true\n" +
+					"      - if: steps.first.outcome == 'failure'\n        uses: ./.github/actions/scan\n",
+				".github/actions/scan/action.yml": "runs:\n  using: composite\n  steps:\n    - " + step + "shell: bash\n      run: trivy fs --exit-code 1 .\n",
+			}))
+			require.NoError(t, err)
+			rs, err := rules.NewRulesService()
+			require.NoError(t, err)
+			findings := matcher.NewMatchService().Match(artifacts, rs.GetCategoryRules("SCA"))
+			assert.Equal(t, Unknown, ByCategory(findings, nil)["SCA"].Verdict)
+		})
 	}
 }
 

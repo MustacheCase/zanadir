@@ -177,6 +177,16 @@ func failedOutcomes(condition string) []string {
 	return ids
 }
 
+// retriedStep is the id of the step whose failure is all the condition asks
+// for. Its outcome says so, not its conclusion: that is success after
+// continue-on-error, and without it a failure stops the steps that follow.
+func retriedStep(condition string) string {
+	if ids := failedOutcomes(condition); len(ids) == 1 && !strings.Contains(condition, "||") {
+		return ids[0]
+	}
+	return ""
+}
+
 // alwaysFails reports whether a step fails whatever happened before it.
 func alwaysFails(step stepDef) bool {
 	if pkg, _ := parseStepUsageStatement(string(step.Uses)); pkg == "actions/github-script" {
@@ -531,6 +541,7 @@ func (g *GithubParser) parseGithubWorkflow(root, filePath string) (*models.Artif
 		jobEnv := withEnv(wf.Env, job.Env)
 		steps := flatSteps(job.Steps)
 		raised := reraised(steps)
+		retryable := map[string]*models.Job{}
 		for _, step := range steps {
 			record := &models.Job{
 				Name: jobName,
@@ -542,6 +553,12 @@ func (g *GithubParser) parseGithubWorkflow(root, filePath string) (*models.Artif
 				With:            stepInputs(step.With),
 				Env:             withEnv(jobEnv, step.Env),
 				Check:           cmp.Or(job.Name, jobName),
+			}
+			if step.ContinueOnError.condition() == "" {
+				record.Retries = retryable[retriedStep(step.If)]
+			}
+			if step.ID != "" && step.ContinueOnError.always {
+				retryable[step.ID] = record
 			}
 
 			// Tools invoked directly, e.g. "trivy fs .", only appear in Run.
@@ -673,6 +690,7 @@ func (c *composites) steps(uses string, caller *models.Job, depth int) []*models
 		record := *caller
 		record.ContinueOnError = caller.ContinueOnError || step.ContinueOnError.always && !raised[step.ID]
 		record.If = joinConditions(caller.If, joinConditions(step.If, step.ContinueOnError.condition()))
+		record.Retries = nil // its If can hold the inner step's condition too
 		record.With = stepInputs(step.With)
 		record.Env = withEnv(caller.Env, step.Env)
 		record.Package, record.Version, record.Run = "", "", stepRun(step)

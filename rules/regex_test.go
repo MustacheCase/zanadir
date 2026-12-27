@@ -589,10 +589,18 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldMatch: []string{
 				"gh actions-lock --verify", "gh actions-lock --verify --quiet", "/usr/bin/gh actions-lock --verify",
 				"gh actions-lock .github/workflows/ci.yml --verify-local", "gh actions-lock --no-fix --json=valid,findings",
+				"gh actions-lock --verify=true",
 			},
 			shouldNotMatch: []string{
 				"gh actions-lock", "gh extension install github/gh-actions-lock --pin v0.4.1", "gh actions-lock --help",
 				"gh actions-lock --relock", "gh actions-lock --verify=false", "mygh actions-lock --verify",
+			},
+		},
+		{
+			ruleID:      "gh-actions-lock-action-rule",
+			shouldMatch: []string{"github/gh-actions-lock", "GitHub/gh-actions-lock"},
+			shouldNotMatch: []string{
+				"acme/gh-actions-lock", "mygithub/gh-actions-lock", "github/gh-actions-lock-extra",
 			},
 		},
 		{

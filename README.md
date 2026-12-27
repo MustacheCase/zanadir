@@ -1032,7 +1032,9 @@ the control gets worse than its recorded verdict, the scan fails again.
 Some of this is generic. `continue-on-error` defeats any control, and so do
 its shell spellings: `gitleaks detect || true`, `|| echo failed`, and running
 the tool as the condition of an `if` or a `!`. A `|| exit 1` that fails again
-is fine. So does a workflow that only runs on a schedule. The rest is specific
+is fine. So does a workflow that only runs on a schedule. `bash check.sh || true`
+throws away the script's exit status, so every tool in the script is advisory,
+even when the script itself ends in `exit 1`. The rest is specific
 to one tool, and a rule can say so:
 
 ```yaml

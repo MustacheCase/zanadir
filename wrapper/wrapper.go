@@ -36,6 +36,9 @@ type Expander struct {
 	// ignoring counts the wrappers, around what is being followed, that
 	// discard a failure.
 	ignoring int
+	// discarded is set inside a call whose failure shell.DiscardedCommands
+	// reports, so that an exit in what it runs is not read as failing the step.
+	discarded bool
 	// hooked counts the pre-commit hooks around what is being followed.
 	hooked int
 }
@@ -104,6 +107,13 @@ func (e *Expander) script(dir, script string) {
 	e.depth++
 	defer func() { e.depth-- }()
 	swallowed := shell.SwallowedCommands(script)
+	known := script
+	if e.depth > 1 {
+		// This may be one line of a longer script, which can still raise what
+		// the line reads as a condition.
+		known += "\nexit 1"
+	}
+	discards := shell.DiscardedCommands(known)
 	vars := newScriptVars()
 	commands, chained := shell.ChainedCommands(script)
 	for i, command := range commands {
@@ -125,12 +135,20 @@ func (e *Expander) script(dir, script string) {
 			continue
 		}
 		before := len(e.lines)
-		e.ignored(swallowed(command), func() { e.follow(dir, words) })
+		outer := e.discarded
+		e.discarded = outer || discards(command) && !inCaller[words[0]]
+		e.ignored(e.discarded || swallowed(command), func() { e.follow(dir, words) })
+		e.discarded = outer
 		if len(e.lines) > before {
 			e.followed = append(e.followed, FollowedCommand{Command: command, Expansion: slices.Clone(e.lines[before:])})
 		}
 	}
 }
+
+// inCaller are never read as discarded: source and . run a file in the calling
+// shell, so an exit in it ends the caller before any || is read, and so does a
+// plain exit in a batch file run with call.
+var inCaller = map[string]bool{"source": true, ".": true, "call": true}
 
 // follow expands one command that runs a build tool.
 func (e *Expander) follow(dir string, words []string) {
@@ -205,7 +223,10 @@ func (e *Expander) emit(dir, command string) {
 	if e.hooked > 0 {
 		line = HookMark + line
 	}
-	if e.ignoring > 0 {
+	switch {
+	case e.discarded:
+		line = shell.Discard(line)
+	case e.ignoring > 0:
 		line += " || true"
 	}
 	e.lines = append(e.lines, line)
@@ -222,8 +243,13 @@ func (e *Expander) ignored(ignore bool, do func()) {
 	do()
 }
 
-// once reports whether key is new, so a target in a cycle is followed once.
+// once reports whether key is new, so a target in a cycle is not followed
+// forever. One followed in a discarded call is followed again outside it, where
+// it may fail, but not the other way round.
 func (e *Expander) once(key string) bool {
+	if e.discarded && !e.seen[key] {
+		key += " discarded"
+	}
 	if e.seen[key] {
 		return false
 	}

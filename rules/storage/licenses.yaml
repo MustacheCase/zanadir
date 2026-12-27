@@ -90,6 +90,20 @@ rules:
       input: "args"
       runMatches: "(?:^|\\s)(?:--fa(?:i(?:l(?:-(?:on?)?)?)?)?|--a(?:l(?:l(?:o(?:w(?:-(?:o(?:n(?:ly?)?)?)?)?)?)?)?)?|-[sluad]*[FA]\\S*)(?:[=\\s\\\"';&|)]|$)"
 
+  # licensecheck exits 0 even on an incompatible licence unless --zero (-0) or
+  # zero = true under [tool.licensecheck] is set; --fail-licenses only marks a
+  # licence as incompatible. zanadir does not read the config files, so a plain
+  # command is unknown when the repository has one of them.
+  - id: "licensecheck-rule"
+    name: "licensecheck"
+    applyOn: ["Job.Run"]
+    categories: ["License Compliance"]
+    regex: "(?i)(?:^|[\\s/])licensecheck(?:[\\s@]|$)"
+    exitsZeroUnless:
+      failWith: "--zero"
+      runMatches: "(?:^|\\s)(?:--z(?:e(?:ro?)?)?|-0\\S*)(?:[\\s\\\"';&|)]|$)"
+      configFiles: ["pyproject.toml", "licensecheck.toml", "licensecheck.json"]
+
   # cargo deny check runs every check unless it is given some; licenses is
   # one of them. Its action runs check by default too.
   - id: "cargo-deny-licenses-rule"

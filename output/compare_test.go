@@ -73,6 +73,30 @@ func TestComparisonAsJSON(t *testing.T) {
 	]}`, buf.String())
 }
 
+// A tool's own regression names it under its category.
+func TestComparisonOfATool(t *testing.T) {
+	c := Comparison{Base: "main", Regressions: []Regression{
+		{Category: "Linter", Tool: "golangci-lint", Was: "enforcing", Now: "advisory", Location: "ci.yml"},
+		{Category: "SCA", Tool: "Trivy", Was: "enforcing", Now: ToolRemoved},
+	}}
+	var buf bytes.Buffer
+	require.NoError(t, render(&buf, Report{Format: config.OutputTable, Compare: &c}))
+	assert.Equal(t, "2 CI regressions against main:\n"+
+		"  Linter: golangci-lint was enforcing, now advisory (ci.yml).\n"+
+		"  SCA: Trivy was enforcing, now removed.\n", buf.String())
+
+	buf.Reset()
+	require.NoError(t, render(&buf, Report{Format: config.OutputMarkdown, Compare: &c}))
+	assert.Contains(t, buf.String(), "- `Linter`: `golangci-lint` was enforcing, now **advisory** in `ci.yml`\n")
+
+	buf.Reset()
+	require.NoError(t, render(&buf, Report{Format: config.OutputJSON, Compare: &c}))
+	assert.JSONEq(t, `{"base": "main", "regressions": [
+		{"category": "Linter", "tool": "golangci-lint", "was": "enforcing", "now": "advisory", "location": "ci.yml"},
+		{"category": "SCA", "tool": "Trivy", "was": "enforcing", "now": "removed"}
+	]}`, buf.String())
+}
+
 func TestJoinNames(t *testing.T) {
 	assert.Equal(t, "", joinNames(nil))
 	assert.Equal(t, "a", joinNames([]string{"a"}))

@@ -295,10 +295,10 @@ rules:
   # The advisories check of cargo deny; see cargo-deny-licenses-rule.
   - id: "cargo-deny-advisories-rule"
     name: "cargo-deny"
-    applyOn: ["Job.Package", "Job.Run"]
+    applyOn: ["Job.Run"]
     categories: ["SCA"]
     ecosystems: ["Rust"]
-    regex: "(?i)\\bcargo[\\s-]deny\\b[^\\n]*\\bcheck\\b|embarkstudios/cargo-deny-action"
+    regex: "(?i)\\bcargo[\\s-]deny\\b[^\\n]*\\bcheck\\b"
     unless: "(?i)\\bcheck\\s+(?:(?:licenses|bans|sources)\\s*)+$"
 
   # Elixir: mix_audit's deps.audit task or its standalone executable, and

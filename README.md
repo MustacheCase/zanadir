@@ -804,8 +804,8 @@ Three rules keep the number honest:
   directory called `infra`, `k8s` or `charts` is enough to keep it.
   **Workflow Security** needs GitHub Actions or GitLab CI, the formats its
   tools read. A GitLab project is pointed at glsec or poutine, a GitHub one at
-  zizmor, actionlint, Scorecard or poutine, and a CircleCI-only repository is
-  not scored on it. **Agent Skill Security** needs a `SKILL.md` outside
+  zizmor, actionlint, Scorecard, poutine or Harden-Runner, and a CircleCI-only
+  repository is not scored on it. **Agent Skill Security** needs a `SKILL.md` outside
   dependency and test directories; it is credited for Cisco Skill Scanner,
   SkillSpector, Snyk Agent Scan or Ironheights run in CI. To check the skills
   themselves, see [`zanadir skills`](#zanadir-skills).

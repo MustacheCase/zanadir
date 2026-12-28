@@ -280,7 +280,7 @@ categories:
 
       - name: "Harden-Runner"
         repository: "https://github.com/step-security/harden-runner"
-        description: "Monitors outbound network traffic during GitHub Actions jobs and can restrict connections to an allowlist of endpoints."
+        description: "Monitors outbound network traffic in GitHub Actions jobs and, with egress-policy: block (the default), refuses connections to endpoints not on an allowlist. Free for public repositories on GitHub-hosted runners; private repositories and self-hosted runners need a paid plan."
         platforms: ["github"]
 
   - id: "Agent Skill Security"

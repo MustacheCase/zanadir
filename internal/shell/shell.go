@@ -595,7 +595,8 @@ func statements(script string) []statement {
 			collected := handled && onlyAssignment(line[or+2:end[0]])
 			swallowed := conditional && textReraise < later ||
 				handled && collected && textReraise < later ||
-				handled && !collected && lineReraise < or+2 && !groupReraises(text, lineStart+or+2)
+				handled && !collected && lineReraise < or+2 && !groupReraises(text, lineStart+or+2) &&
+					(strings.TrimSpace(line[or+2:]) != "" || !nextLineBareReraise(text[lineStart+or:]))
 			for _, script := range inner {
 				for _, s := range statements(script) {
 					found, owners = append(found, statement{s.command, s.swallowed || masked || swallowed}), append(owners, len(raw)-1)
@@ -648,7 +649,9 @@ func groupReraises(text string, from int) bool {
 				if !strings.Contains(text[start:i], "\n") {
 					return false
 				}
-				return lastReraise(text[start:i]) >= 0
+				// Keep the preceding || so a bare exit or return at the start
+				// of the group is recognised as preserving the failure.
+				return lastReraise("|| "+text[start:i]) >= 0
 			}
 		}
 	}
@@ -804,13 +807,67 @@ func Reraises(script string) bool {
 	return lastReraise(script) >= 0
 }
 
+// bareReraise matches an exit or return without a status directly after ||,
+// or as the first command of the group or subshell that follows it. Such a
+// command keeps the status of the command that failed.
+var bareReraise = regexp.MustCompile(`\|\|[ \t\r\n]*(?:[({][ \t\r\n]*)*(exit|return)`)
+
+// endsBareReraise reports whether the exit or return ending at end has no
+// arguments and is not piped or sent to the background.
+func endsBareReraise(text string, end int) bool {
+	rest := text[end:]
+	trimmed := strings.TrimLeft(rest, " \t\r")
+	if trimmed == "" {
+		return true
+	}
+	switch trimmed[0] {
+	case '\n', ';', ')':
+		return true
+	case '#':
+		return len(trimmed) < len(rest)
+	case '&':
+		return strings.HasPrefix(trimmed, "&&")
+	}
+	return false
+}
+
+// nextLineBareReraise reports whether an || that ends a line is followed on a
+// later line by a bare exit or return.
+func nextLineBareReraise(text string) bool {
+	m := bareReraise.FindStringSubmatchIndex(text)
+	return m != nil && m[0] == 0 && endsBareReraise(text, m[3])
+}
+
 // lastReraise returns where the last re-raise in text starts, or -1.
 func lastReraise(text string) int {
-	matches := reraise.FindAllStringIndex(text, -1)
-	if len(matches) == 0 {
-		return -1
+	last := -1
+	if matches := reraise.FindAllStringIndex(text, -1); len(matches) > 0 {
+		last = matches[len(matches)-1][0]
 	}
-	return matches[len(matches)-1][0]
+	if !strings.Contains(text, "||") {
+		return last
+	}
+	matches := bareReraise.FindAllStringSubmatchIndex(text, -1)
+	if len(matches) == 0 {
+		return last
+	}
+	open := unquoted(text)
+	for _, m := range matches {
+		if m[2] <= last || !open[m[0]] || !endsBareReraise(text, m[3]) {
+			continue
+		}
+		commented := false
+		for i := strings.LastIndexByte(text[:m[0]], '\n') + 1; i < m[0]; i++ {
+			if text[i] == '#' && open[i] && (i == 0 || strings.ContainsRune(" \t\n;|&", rune(text[i-1]))) {
+				commented = true
+				break
+			}
+		}
+		if !commented {
+			last = m[2]
+		}
+	}
+	return last
 }
 
 // skipHeredoc returns where a heredoc's body ends: the end of the line that

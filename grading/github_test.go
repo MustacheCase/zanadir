@@ -4816,6 +4816,40 @@ jobs:
 	}
 }
 
+// The action passes its args input to the command and defaults to --verify.
+func TestGhActionsLockActionArgsInputGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		input    string
+		expected Verdict
+	}{
+		{name: "default is enforcing", expected: Enforcing},
+		{name: "another input is enforcing", input: "token: ${{ steps.app-token.outputs.token }}", expected: Enforcing},
+		{name: "verify is enforcing", input: "args: --no-interactive --verify", expected: Enforcing},
+		{name: "verify on its own line is enforcing", input: "args: |\n            --verify\n            .github/workflows/ci.yml", expected: Enforcing},
+		{name: "verify=true is enforcing", input: "args: --verify=true", expected: Enforcing},
+		{name: "verify-local is enforcing", input: "args: --verify-local", expected: Enforcing},
+		{name: "no-fix is enforcing", input: "args: --no-fix", expected: Enforcing},
+		{name: "verify=false is advisory", input: "args: --verify=false", expected: Advisory},
+		{name: "an update is advisory", input: "args: --no-interactive --no-onboard", expected: Advisory},
+		{name: "expression is unknown", input: "args: ${{ inputs.args }}", expected: Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  lockfile:
+    steps:
+      - uses: github/gh-actions-lock@verify/v0.5.1
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Workflow Security"])
+		})
+	}
+}
+
 func TestCpplintGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"cpplint --recursive src":                  Enforcing,

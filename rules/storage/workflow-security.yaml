@@ -131,4 +131,17 @@ rules:
     name: "gh actions-lock"
     applyOn: ["Job.Run"]
     categories: ["Workflow Security"]
-    regex: "(?:^|[\\s/])gh\\s+actions-lock\\s(?:[^\\n]*\\s)?--(?:verify(?:-local)?|no-fix)(?:\\s|$)"
+    regex: "(?:^|[\\s/])gh\\s+actions-lock\\s(?:[^\\n]*\\s)?--(?:verify(?:-local)?|no-fix)(?:=true)?(?:\\s|$)"
+
+  # The github/gh-actions-lock action runs the same command with its args
+  # input, which defaults to --verify, so an unset input still fails the step.
+  # Args without one of the three flags update the lockfile instead.
+  - id: "gh-actions-lock-action-rule"
+    name: "gh actions-lock"
+    applyOn: ["Job.Package"]
+    categories: ["Workflow Security"]
+    regex: "(?i)^github/gh-actions-lock$"
+    exitsZeroUnless:
+      failWith: "--verify"
+      input: "args"
+      runMatches: "^$|(?:^|\\s)--(?:verify(?:-local)?|no-fix)(?:=true)?(?:\\s|$)"

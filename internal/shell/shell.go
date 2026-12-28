@@ -577,9 +577,10 @@ func Discard(line string) string {
 	return line + discardMark
 }
 
-// harmless reports whether a command is true or :, or an echo or printf that
-// only prints: no redirect but >&2, no pipe, no variable set, and no Azure
-// logging command, which can fail the task.
+// harmless reports whether a command is true, : or exit 0, or an echo or printf
+// that only prints: no redirect but >&2, no pipe, no variable set, and no Azure
+// logging command, which can fail the task. A bare exit is not: it raises the
+// status it is handed.
 func harmless(command string) bool {
 	words := strings.Fields(command)
 	if len(words) == 0 {
@@ -588,6 +589,8 @@ func harmless(command string) bool {
 	switch words[0] {
 	case "true", ":":
 		return true
+	case "exit":
+		return len(words) == 2 && words[1] == "0"
 	case "echo", "printf":
 		return !strings.ContainsAny(strings.ReplaceAll(command, ">&2", ""), ">|") &&
 			!strings.Contains(command, "##vso[") && !slices.Contains(words, "-v")

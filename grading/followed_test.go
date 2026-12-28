@@ -239,6 +239,10 @@ func TestASwallowedScriptCallIsAdvisoryWhateverTheScriptRaises(t *testing.T) {
 	}{
 		{"collected and raised", []string{"bash scripts/check.sh"}, Enforcing},
 		{"swallowed by the step", []string{"bash scripts/check.sh || true"}, Advisory},
+		{"swallowed with exit 0", []string{"bash scripts/check.sh || exit 0"}, Advisory},
+		{"raised by a bare exit", []string{"bash scripts/check.sh || exit"}, Enforcing},
+		{"a condition that exits 0", []string{"if ! bash scripts/check.sh; then exit 0; fi"}, Advisory},
+		{"exit 0 on success only", []string{"if bash scripts/check.sh; then exit 0; fi", "exit 1"}, Enforcing},
 		{"swallowed on the last line", []string{"go version", "bash scripts/check.sh || true"}, Advisory},
 		{"swallowed with an echo", []string{"./scripts/check.sh || echo ignored"}, Advisory},
 		{"swallowed by a condition", []string{"if bash scripts/check.sh; then echo ok; fi"}, Advisory},

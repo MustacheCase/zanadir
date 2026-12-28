@@ -279,6 +279,11 @@ repos:
       - id: zanadir
 ```
 
+The hook isn't in a release yet, so `rev: v0.35.0` doesn't resolve until the
+next one. Until then, set `rev` to a commit on `main`, such as
+`9a9708cb3e42de201455f70e6fe1c49b5b20593f`, and skip `pre-commit autoupdate`: it would
+move `rev` to the latest release, which doesn't have the hook.
+
 ```
 zanadir..................................................................Failed
 - hook id: zanadir

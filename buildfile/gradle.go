@@ -140,8 +140,8 @@ func (f *Files) gradleModules(fsys fs.FS, kind string, inv invocation) []module 
 	var dirs []string
 	load := func(name string) {
 		for _, file := range gradleBuildFiles {
-			if text, ok := f.read(fsys, path.Join(name, file)); ok {
-				projects[name] = readGradle(kind, path.Join(name, file), text)
+			if project, ok := f.gradleFile(fsys, kind, path.Join(name, file)); ok {
+				projects[name] = project
 				dirs = append(dirs, name)
 				break
 			}

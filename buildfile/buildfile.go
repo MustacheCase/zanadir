@@ -48,15 +48,55 @@ type module struct {
 	unread bool
 }
 
-// Files answers for the build files of one repository.
+// Files answers for the build files of one repository. It parses each file
+// once, so it is for a single scan and not for use by several goroutines.
 type Files struct {
 	root   string
 	ignore func(string) bool
+	gradle map[string]parsedGradle
+	poms   map[string]parsedPOM
+}
+
+type parsedGradle struct {
+	project gradleProject
+	ok      bool
+}
+
+type parsedPOM struct {
+	pom pom
+	ok  bool
 }
 
 // New reads build files under root, leaving out those ignore accepts.
 func New(root string, ignore func(string) bool) *Files {
-	return &Files{root: root, ignore: ignore}
+	return &Files{root: root, ignore: ignore, gradle: map[string]parsedGradle{}, poms: map[string]parsedPOM{}}
+}
+
+// gradleFile is the settings a Gradle build file holds for kind.
+func (f *Files) gradleFile(fsys fs.FS, kind, name string) (gradleProject, bool) {
+	key := kind + "\x00" + name
+	parsed, seen := f.gradle[key]
+	if !seen {
+		var text string
+		if text, parsed.ok = f.read(fsys, name); parsed.ok {
+			parsed.project = readGradle(kind, name, text)
+		}
+		f.gradle[key] = parsed
+	}
+	return parsed.project, parsed.ok
+}
+
+// pomFile is the POM at name, false when it cannot be read.
+func (f *Files) pomFile(fsys fs.FS, name string) (pom, bool) {
+	parsed, seen := f.poms[name]
+	if !seen {
+		var text string
+		if text, parsed.ok = f.read(fsys, name); parsed.ok {
+			parsed.pom, parsed.ok = readPOM(text)
+		}
+		f.poms[name] = parsed
+	}
+	return parsed.pom, parsed.ok
 }
 
 // invocation is one Gradle or Maven command.

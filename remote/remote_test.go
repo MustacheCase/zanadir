@@ -966,6 +966,45 @@ func TestFetchReadsAllBuildFilesOrNone(t *testing.T) {
 	assert.True(t, ReadsFile("services/api/build.gradle"))
 }
 
+// Build files never push a repository over a download limit: the web scanner
+// has no archive to fall back to.
+func TestFetchLeavesOutBuildFilesNearTheLimit(t *testing.T) {
+	defer func(fetches int, kept int64, fallback bool) {
+		maxFetches, maxKeptBytes, archiveFallback = fetches, kept, fallback
+	}(maxFetches, maxKeptBytes, archiveFallback)
+	archiveFallback = false
+	tree := `{"tree":[
+		{"path":".github/workflows/ci.yml","type":"blob","size":3},
+		{"path":"app/build.gradle","type":"blob","size":4},
+		{"path":"pom.xml","type":"blob","size":4}
+	],"truncated":false}`
+	files := map[string]string{".github/workflows/ci.yml": "ci\n", "app/build.gradle": "app\n", "pom.xml": "pom\n"}
+	for _, tt := range []struct {
+		name    string
+		fetches int
+		kept    int64
+		read    bool
+	}{
+		{"room for all", 3, 11, true},
+		{"one download short", 2, 11, false},
+		{"one byte short", 3, 10, false},
+	} {
+		maxFetches, maxKeptBytes = tt.fetches, tt.kept
+		fileList(t, "HEAD", tree, files, nil)
+		dir, cleanup, err := Fetch(Repository{Owner: "o", Name: "r"}, "")
+		require.NoError(t, err, tt.name)
+		defer cleanup()
+		for rel, content := range files {
+			if !tt.read && isBuildFile(rel) {
+				content = ""
+			}
+			data, err := os.ReadFile(filepath.Join(dir, rel))
+			require.NoError(t, err, tt.name)
+			assert.Equal(t, content, string(data), tt.name+": "+rel)
+		}
+	}
+}
+
 func TestFetchFallsBackToTheArchive(t *testing.T) {
 	defer func(fetches, files int, kept int64) {
 		maxFetches, maxFiles, maxKeptBytes = fetches, files, kept

@@ -1,6 +1,7 @@
 package buildfile
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/MustacheCase/zanadir/internal/testrepo"
 	"github.com/MustacheCase/zanadir/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // check runs run against a repository of files, every command in it counted.
@@ -286,4 +288,19 @@ func TestGradleUnterminatedString(t *testing.T) {
 		"src/test/java/A.java": "",
 	})
 	assert.Equal(t, "advisory", got.Verdict)
+}
+
+// Each build file is parsed once, however many steps ask about it.
+func TestBuildFilesAreParsedOnce(t *testing.T) {
+	for _, tt := range []struct{ file, run, content string }{
+		{"build.gradle", "./gradlew test", "test { ignoreFailures = true }"},
+		{"pom.xml", "mvn test", pomFile(surefire("true"))},
+	} {
+		dir := testrepo.Write(t, map[string]string{tt.file: tt.content, "src/test/java/A.java": ""})
+		files := New(dir, nil)
+		all := func(string) bool { return true }
+		require.Equal(t, "advisory", files.Check(models.TestFailures, "", tt.run, all).Verdict, tt.file)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, tt.file), nil, 0o600))
+		assert.Equal(t, "advisory", files.Check(models.TestFailures, "", tt.run, all).Verdict, tt.file)
+	}
 }

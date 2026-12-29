@@ -498,10 +498,10 @@ zanadir fix --repo owner/name
 `--repo` lists the repository's files at one commit and downloads only the
 ones zanadir reads (CI and build files, plus the start of JSON files for
 infrastructure detection) into a temporary directory. A monorepo with more
-than 200 `build.gradle` and `pom.xml` files gets none of them, so its build
-settings are not reported.
-Every other file is an empty placeholder, since only its name matters. It then
-scans the directory exactly as a checkout and removes it. That is a handful of GitHub API
+than 200 `build.gradle` and `pom.xml` files, or one whose build files would take
+it past the download limit, gets none of them, so its build settings are not
+reported. Every other file is an empty placeholder, since only its name matters.
+It then scans the directory exactly as a checkout and removes it. That is a handful of GitHub API
 requests per scan, however large the repository. The API also shows what no
 file does: workflows GitHub has turned off, which then count for nothing;
 code scanning's default setup, which counts as the CodeQL workflow it runs,

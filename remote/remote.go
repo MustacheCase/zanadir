@@ -255,9 +255,9 @@ func fetchFiles(ctx context.Context, repo Repository, token, dir string, opts Op
 		skills = findSkills(tree.Tree)
 	}
 
-	var fetches []fetch
+	var fetches, builds []fetch
 	deep := deepBuildFiles(tree.Tree)
-	files, kept, heads := 0, int64(0), int64(0)
+	files, kept, heads, buildBytes := 0, int64(0), int64(0), int64(0)
 	for _, entry := range tree.Tree {
 		first, _, _ := strings.Cut(entry.Path, "/")
 		if entry.Type != "blob" || entry.Mode == "120000" || strings.EqualFold(first, ".git") {
@@ -275,6 +275,12 @@ func fetchFiles(ctx context.Context, repo Repository, token, dir string, opts Op
 		case whole:
 			if entry.Size <= maxFileBytes && (!deep[entry.Path] || skills.holds(entry.Path)) {
 				size = entry.Size
+			}
+			// Build files wait until everything else has had its share of the limits.
+			if size > 0 && isBuildFile(entry.Path) && !skills.holds(entry.Path) {
+				builds = append(builds, fetch{entry.Path, target, size})
+				buildBytes += size
+				continue
 			}
 			if kept += size; kept > maxKeptBytes {
 				return skills, fmt.Errorf("configuration files exceed %d bytes", maxKeptBytes)
@@ -294,6 +300,17 @@ func fetchFiles(ctx context.Context, repo Repository, token, dir string, opts Op
 		}
 		if fetches = append(fetches, fetch{entry.Path, target, size}); len(fetches) > maxFetches {
 			return skills, fmt.Errorf("more than %d files to download", maxFetches)
+		}
+	}
+	// All the build files or none. They must not push a repository over a limit
+	// it is within without them.
+	if len(fetches)+len(builds) <= maxFetches && kept+buildBytes <= maxKeptBytes {
+		fetches = append(fetches, builds...)
+	} else {
+		for _, build := range builds {
+			if err := writeFile(build.target, nil, 0); err != nil {
+				return skills, err
+			}
 		}
 	}
 	return skills, downloadFiles(ctx, repo, token, sha, fetches)

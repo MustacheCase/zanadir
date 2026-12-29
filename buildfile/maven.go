@@ -229,11 +229,7 @@ func (f *Files) mavenModules(fsys fs.FS, inv invocation) []module {
 			return
 		}
 		seen[file] = true
-		text, ok := f.read(fsys, file)
-		var p pom
-		if ok {
-			p, ok = readPOM(text)
-		}
+		p, ok := f.pomFile(fsys, file)
 		dir := path.Dir(file)
 		if !ok {
 			if listed && (len(inv.only) == 0 || slices.Contains(inv.only, dir)) {
@@ -248,7 +244,8 @@ func (f *Files) mavenModules(fsys fs.FS, inv invocation) []module {
 			here.properties[name] = value
 		}
 		here.read(file, p.Properties, p.Build)
-		children := p.Modules
+		// Clipped: appending a profile's modules must not write into the cached POM.
+		children := slices.Clip(p.Modules)
 		for _, profile := range p.Profiles {
 			byDefault := profile.Activation != nil && strings.TrimSpace(profile.Activation.ByDefault) == "true"
 			switch {

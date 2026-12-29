@@ -228,7 +228,10 @@ zanadir scan --dir . --compare main
 
 A regression is a category that lost every tool, or whose verdict fell:
 enforcing to partial or advisory, or partial to advisory. Each comes with the
-one-line repair `fix` would print. A move to or from *unknown* is not one,
+one-line repair `fix` would print. When the verdict holds because of another
+tool, a tool that was enforcing and is now weaker or gone is reported by name,
+such as "Linter: golangci-lint was enforcing, now advisory", unless a tool that
+newly enforces the category replaced it. A move to or from *unknown* is not one,
 since not knowing is no evidence either way, and neither is a category the
 change makes not applicable. The scan exits non-zero only on a regression,
 so the check stays green on every pull request that leaves CI alone.
@@ -278,6 +281,11 @@ repos:
     hooks:
       - id: zanadir
 ```
+
+The hook isn't in a release yet, so `rev: v0.35.0` doesn't resolve until the
+next one. Until then, set `rev` to a commit on `main`, such as
+`9a9708cb3e42de201455f70e6fe1c49b5b20593f`, and skip `pre-commit autoupdate`: it would
+move `rev` to the latest release, which doesn't have the hook.
 
 ```
 zanadir..................................................................Failed
@@ -804,8 +812,8 @@ Three rules keep the number honest:
   directory called `infra`, `k8s` or `charts` is enough to keep it.
   **Workflow Security** needs GitHub Actions or GitLab CI, the formats its
   tools read. A GitLab project is pointed at glsec or poutine, a GitHub one at
-  zizmor, actionlint, Scorecard or poutine, and a CircleCI-only repository is
-  not scored on it. **Agent Skill Security** needs a `SKILL.md` outside
+  zizmor, actionlint, Scorecard, poutine or Harden-Runner, and a CircleCI-only
+  repository is not scored on it. **Agent Skill Security** needs a `SKILL.md` outside
   dependency and test directories; it is credited for Cisco Skill Scanner,
   SkillSpector, Snyk Agent Scan or Ironheights run in CI. To check the skills
   themselves, see [`zanadir skills`](#zanadir-skills).

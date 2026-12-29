@@ -200,6 +200,7 @@ func TestRepairsMakeTheCatalogueEnforcing(t *testing.T) {
 		{Run: "dockle myapp:latest"},
 		{Package: "fossas/fossa-action", With: map[string]string{"api-key": "x"}},
 		{Package: "hashgraph-online/ai-plugin-scanner-action", With: map[string]string{"fail_on_severity": "none"}},
+		{Package: "github/gh-actions-lock", With: map[string]string{"args": "--relock"}},
 	}
 	for _, job := range jobs {
 		name := job.Run + job.Package

@@ -201,6 +201,7 @@ func TestFindSuggestionsFiltersByPlatform(t *testing.T) {
 
 	github := toolNames(findCategory(s.FindSuggestions(nil, nil, nil, []string{"github"}), "Workflow Security"))
 	assert.Contains(t, github, "zizmor")
+	assert.Contains(t, github, "Harden-Runner")
 	assert.NotContains(t, github, "glsec")
 
 	both := toolNames(findCategory(s.FindSuggestions(nil, nil, nil, []string{"github", "gitlab"}), "Workflow Security"))
@@ -210,7 +211,7 @@ func TestFindSuggestionsFiltersByPlatform(t *testing.T) {
 	// Tools for any platform stay, and no platform at all filters nothing.
 	linter := toolNames(findCategory(s.FindSuggestions(nil, nil, nil, []string{"gitlab"}), "Linter"))
 	assert.Equal(t, toolNames(findCategory(s.FindSuggestions(nil, nil, nil, nil), "Linter")), linter)
-	assert.Len(t, findCategory(s.FindSuggestions(nil, nil, nil, nil), "Workflow Security").Suggestions, 5)
+	assert.Len(t, findCategory(s.FindSuggestions(nil, nil, nil, nil), "Workflow Security").Suggestions, 6)
 }
 
 // A platform none of a category's tools read keeps them all, as an unknown
@@ -220,7 +221,7 @@ func TestFindSuggestionsKeepsAllToolsForAnUnreadPlatform(t *testing.T) {
 	assert.NoError(t, err)
 
 	result := s.FindSuggestions(nil, nil, nil, []string{"circleci"})
-	assert.Len(t, findCategory(result, "Workflow Security").Suggestions, 5)
+	assert.Len(t, findCategory(result, "Workflow Security").Suggestions, 6)
 }
 
 // A platform name the parser does not know would silently filter a tool out.

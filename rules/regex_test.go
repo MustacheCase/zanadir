@@ -589,10 +589,18 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldMatch: []string{
 				"gh actions-lock --verify", "gh actions-lock --verify --quiet", "/usr/bin/gh actions-lock --verify",
 				"gh actions-lock .github/workflows/ci.yml --verify-local", "gh actions-lock --no-fix --json=valid,findings",
+				"gh actions-lock --verify=true",
 			},
 			shouldNotMatch: []string{
 				"gh actions-lock", "gh extension install github/gh-actions-lock --pin v0.4.1", "gh actions-lock --help",
 				"gh actions-lock --relock", "gh actions-lock --verify=false", "mygh actions-lock --verify",
+			},
+		},
+		{
+			ruleID:      "gh-actions-lock-action-rule",
+			shouldMatch: []string{"github/gh-actions-lock", "GitHub/gh-actions-lock"},
+			shouldNotMatch: []string{
+				"acme/gh-actions-lock", "mygithub/gh-actions-lock", "github/gh-actions-lock-extra",
 			},
 		},
 		{
@@ -1321,6 +1329,14 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"go test ./...", "go test -race -cover ./...", "npm test", "npm run test",
 				"yarn test", "pnpm run test", "pytest -q", "cargo test --all",
 				"dotnet test", "mvn -B verify test", "gradle clean test",
+				"./gradlew testDebugUnitTest", "./gradlew :app:testReleaseUnitTest lintRelease", "gradle testProdDebugUnitTest",
+				"./gradlew connectedAndroidTest", "./gradlew connectedDebugAndroidTest", "./gradlew connectedCheck",
+				"./gradlew --no-daemon :feature:login:testDebugUnitTest --stacktrace", `bash -c './gradlew testDebugUnitTest'`,
+				"node --test", "node --test tests/*.test.cjs", "node --experimental-strip-types --test src/",
+				"node --import tsx --test src/*.test.ts", "node -r ts-node/register --test", "node --import=tsx --test-reporter=spec --test",
+				"node --test-reporter spec --test", "node --test-reporter spec --test-reporter-destination stdout --test-concurrency 2 --test-timeout 5000 --test src/",
+				"./gradlew build -x testReleaseUnitTest", "./gradlew testDebugUnitTest -x testReleaseUnitTest",
+				"./gradlew -x lint testDebugUnitTest", "./gradlew clean && ./gradlew testDebugUnitTest", `./gradlew ":app:testDebugUnitTest"`,
 				"bundle exec rspec", "npx jest --ci", "mocha spec/", "vitest run", "tox -e py311",
 				"./gradlew test", "./mvnw -B test", "gradle test -x integrationTest", "tox -e lint,py312", "tox",
 				"mvn -Dmaven.test.skip=false test",
@@ -1449,6 +1465,9 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"git clone https://github.com/bats-core/bats-core.git", "npm run combats",
 				"shellcheck --shell bats test/*.bats", "shfmt --language-dialect bats -d test", `print_info "Running Bats in test"`,
 				"php artisan migrate --force", "php artisan route:cache",
+				"./gradlew assembleDebug", "./gradlew compileDebugUnitTestKotlin", "./gradlew assembleDebug -x :app:testReleaseUnitTest",
+				"./gradlew -x testReleaseUnitTest assembleDebug", "./gradlew assembleDebug --exclude-task testDebugUnitTest --exclude-task=testReleaseUnitTest", "./gradlew assembleDebugAndroidTest",
+				"node --test-reporter=spec index.js", "node --test-reporter spec index.js --test", "node scripts/test.js", "node server.js --test", "node --import tsx server.ts --test",
 				"./gradlew assembleRelease --build-cache", "mvn -Dpackage.name=x compile", "mvn dependency:go-offline", "./gradlew publishToMavenLocal", "./gradlew buildEnvironment",
 				"composer validate --strict", "composer run-script lint",
 				"latest", "deploy-latest",

@@ -222,6 +222,9 @@ func renderRule(b *strings.Builder, r rules.FileRule, literals []string) {
 			b.WriteString("- Run by a pre-commit hook, it fails the hook when it rewrites a file, so it counts as a check there.\n")
 		}
 	}
+	if r.BuildSetting == models.TestFailures {
+		b.WriteString("- Weakened when Maven's `testFailureIgnore` is set in the build files.\n")
+	}
 	if r.NoPullRequests {
 		b.WriteString("- Doesn't support pull request runs.\n")
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/MustacheCase/zanadir/applicability"
 	"github.com/MustacheCase/zanadir/baseline"
+	"github.com/MustacheCase/zanadir/buildfile"
 	"github.com/MustacheCase/zanadir/config"
 	"github.com/MustacheCase/zanadir/fixer"
 	"github.com/MustacheCase/zanadir/gate"
@@ -252,8 +253,9 @@ func (h *Handler) analyse(cfg *config.Config, debugf debugFunc, ignore func(stri
 	}
 	debugf("Default branch: %q", defaultBranch)
 	configs := toolConfigs(cfg.Dir, h.RulesService)
+	builds := buildfile.New(cfg.Dir, ignore)
 	for _, a := range artifacts {
-		a.DefaultBranch, a.ToolConfigs, a.Languages = defaultBranch, configs, manifests
+		a.DefaultBranch, a.ToolConfigs, a.Languages, a.BuildFiles = defaultBranch, configs, manifests, builds
 	}
 	// Suggestions follow every language; dependency scanning only those with dependencies.
 	weaknesses, covered := graded(skipped, cfg.Dir, language.WithDependencies(cfg.Dir), findings, waits, debugf)

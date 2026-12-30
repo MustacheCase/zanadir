@@ -56,6 +56,19 @@ func TestConditionsAreLeftToTheScript(t *testing.T) {
 		expand(t, scripts(), "bash scripts/flagged.sh"))
 }
 
+// Once the caller throws the script's status away, nothing the script does
+// with a failure can raise it.
+func TestADiscardedScriptRaisesNothing(t *testing.T) {
+	files := scripts()
+	assert.Equal(t, []string{"failed=0 || true", "if ! ruff check .; then failed=1; fi || true # status discarded", "mypy . || true", "[ $failed = 0 ] || exit 1 || true # status discarded"},
+		expand(t, files, "bash scripts/flagged.sh || true"))
+	files["scripts/calls.sh"] = "set -e\nbash scripts/flagged.sh || failed=1\nexit $failed\n"
+	assert.Contains(t, expand(t, files, "bash scripts/calls.sh"), "if ! ruff check .; then failed=1; fi || true",
+		"a script that collects the status may still raise it")
+	assert.Equal(t, []string{"set -e || true", "ruff check . || true || true # status discarded", "mypy . || true", "set -e", "ruff check . || true", "mypy ."},
+		expand(t, files, "bash scripts/kept.sh || true\n./scripts/kept.sh"), "a later call that can fail is read as well")
+}
+
 func TestAScriptKeepsItsOwnOrTrue(t *testing.T) {
 	assert.Equal(t, []string{"set -e", "ruff check . || true", "mypy ."}, expand(t, scripts(), "bash scripts/kept.sh"))
 }

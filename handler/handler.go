@@ -498,13 +498,16 @@ func (h *Handler) compare(cfg *config.Config, head *scanResult, debugf debugFunc
 	}
 	categories := make([]string, 0, len(found))
 	for _, r := range found {
-		categories = append(categories, r.Category)
+		if !slices.Contains(categories, r.Category) {
+			categories = append(categories, r.Category)
+		}
 	}
 	return models.NewEnforceError(fmt.Sprintf("CI got worse than %s in %s", cmp.Or(cfg.Compare, cfg.CompareDir), strings.Join(categories, ", ")))
 }
 
 // regressions lists the categories head protects less than base: one that
-// lost every tool, or whose verdict fell. Unknown is no evidence either way,
+// lost every tool, or whose verdict fell. In a category whose verdict held, it
+// lists the tools that stopped enforcing. Unknown is no evidence either way,
 // and a category head excludes or has nothing for is not lost.
 func regressions(base, head *scanResult) []output.Regression {
 	headCoverage := make(map[string]output.Coverage, len(head.covered))
@@ -523,12 +526,51 @@ func regressions(base, head *scanResult) []output.Regression {
 		}
 		before, after := grading.Verdict(was.Verdict), grading.Verdict(now.Verdict)
 		if before == grading.Unknown || after == grading.Unknown || !grading.Worse(after, before) {
+			found = append(found, toolRegressions(was, now)...)
 			continue
 		}
 		regression := output.Regression{Category: was.Category, Was: was.Verdict, Now: now.Verdict}
 		if i := slices.IndexFunc(head.weaknesses, func(w output.Weakness) bool { return w.Category == was.Category }); i >= 0 {
 			w := head.weaknesses[i]
 			regression.Location, regression.Reason, regression.Repair = w.Location, w.Reason, w.Repair
+		}
+		found = append(found, regression)
+	}
+	return found
+}
+
+// toolRegressions lists the tools that were enforcing and are now weaker or
+// gone, which the category's verdict hides when another tool or a cap decides
+// it. A tool that is gone counts as replaced when another became enforcing.
+func toolRegressions(was, now output.Coverage) []output.Regression {
+	enforcing := string(grading.Enforcing)
+	find := func(tools []output.Tool, name string) *output.Tool {
+		i := slices.IndexFunc(tools, func(t output.Tool) bool { return strings.EqualFold(t.Name, name) })
+		if i < 0 {
+			return nil
+		}
+		return &tools[i]
+	}
+	replaced := slices.ContainsFunc(now.Tools, func(t output.Tool) bool {
+		before := find(was.Tools, t.Name)
+		return t.Verdict == enforcing && (before == nil || before.Verdict != enforcing)
+	})
+	var found []output.Regression
+	for _, before := range was.Tools {
+		if before.Verdict != enforcing {
+			continue
+		}
+		regression := output.Regression{Category: was.Category, Tool: before.Name, Was: enforcing}
+		after := find(now.Tools, before.Name)
+		switch {
+		case after == nil && replaced:
+			continue
+		case after == nil:
+			regression.Now = output.ToolRemoved
+		case grading.Weakened(grading.Verdict(after.Verdict)):
+			regression.Now, regression.Location = after.Verdict, strings.Join(after.Locations, " and ")
+		default:
+			continue
 		}
 		found = append(found, regression)
 	}

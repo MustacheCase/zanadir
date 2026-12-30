@@ -228,7 +228,10 @@ zanadir scan --dir . --compare main
 
 A regression is a category that lost every tool, or whose verdict fell:
 enforcing to partial or advisory, or partial to advisory. Each comes with the
-one-line repair `fix` would print. A move to or from *unknown* is not one,
+one-line repair `fix` would print. When the verdict holds because of another
+tool, a tool that was enforcing and is now weaker or gone is reported by name,
+such as "Linter: golangci-lint was enforcing, now advisory", unless a tool that
+newly enforces the category replaced it. A move to or from *unknown* is not one,
 since not knowing is no evidence either way, and neither is a category the
 change makes not applicable. The scan exits non-zero only on a regression,
 so the check stays green on every pull request that leaves CI alone.
@@ -1037,7 +1040,9 @@ the control gets worse than its recorded verdict, the scan fails again.
 Some of this is generic. `continue-on-error` defeats any control, and so do
 its shell spellings: `gitleaks detect || true`, `|| echo failed`, and running
 the tool as the condition of an `if` or a `!`. A `|| exit 1` that fails again
-is fine. So does a workflow that only runs on a schedule. The rest is specific
+is fine. So does a workflow that only runs on a schedule. `bash check.sh || true`
+throws away the script's exit status, so every tool in the script is advisory,
+even when the script itself ends in `exit 1`. The rest is specific
 to one tool, and a rule can say so:
 
 ```yaml

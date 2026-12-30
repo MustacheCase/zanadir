@@ -14,11 +14,18 @@ import (
 // NotCovered is the verdict of a category a change left with no tool.
 const NotCovered = "not covered"
 
+// ToolRemoved is the verdict of a tool a change took out of a category that
+// still has others.
+const ToolRemoved = "removed"
+
 // Regression is a category a change left less protected than its base.
 type Regression struct {
-	Category, Was, Now string
-	Location           string
-	Reason, Repair     string
+	Category string
+	// Tool is set when only this tool got worse, not the category's verdict.
+	Tool           string
+	Was, Now       string
+	Location       string
+	Reason, Repair string
 	// Removed are the base's tools the change took away.
 	Removed []string
 }
@@ -81,7 +88,11 @@ func comparisonText(w io.Writer, c Comparison) error {
 		return err
 	}
 	for _, r := range c.Regressions {
-		line := fmt.Sprintf("%s was %s, now %s", r.Category, r.Was, r.Now)
+		subject := r.Category
+		if r.Tool != "" {
+			subject += ": " + r.Tool
+		}
+		line := fmt.Sprintf("%s was %s, now %s", subject, r.Was, r.Now)
 		if r.Location != "" {
 			line += " (" + r.Location + ")"
 		}
@@ -104,7 +115,11 @@ func comparisonMarkdown(w io.Writer, c Comparison) error {
 		fmt.Fprintf(&b, "This change weakens CI against %s:\n\n", markdown.Code(c.Base))
 	}
 	for _, r := range c.Regressions {
-		fmt.Fprintf(&b, "- %s was %s, now **%s**", markdown.Code(r.Category), markdown.Text(r.Was), markdown.Text(r.Now))
+		subject := markdown.Code(r.Category)
+		if r.Tool != "" {
+			subject += ": " + markdown.Code(r.Tool)
+		}
+		fmt.Fprintf(&b, "- %s was %s, now **%s**", subject, markdown.Text(r.Was), markdown.Text(r.Now))
 		if r.Location != "" {
 			fmt.Fprintf(&b, " in %s", markdown.Code(r.Location))
 		}
@@ -120,6 +135,7 @@ func comparisonMarkdown(w io.Writer, c Comparison) error {
 
 type jsonRegression struct {
 	Category string   `json:"category"`
+	Tool     string   `json:"tool,omitempty"`
 	Was      string   `json:"was"`
 	Now      string   `json:"now"`
 	Location string   `json:"location,omitempty"`

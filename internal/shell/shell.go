@@ -535,6 +535,7 @@ func unquotedIndex(text, separator string) int {
 // that runs reports true for: one followed by || and anything but a
 // re-raise, or one that is the condition of an if, a while or a ! with no
 // re-raise anywhere after it. A script with no such command swallows nothing.
+// A line that Discard marked is swallowed whatever it does, and raises nothing.
 func Swallowed(script string, runs func(command string) bool) bool {
 	found := false
 	for _, s := range statements(script) {
@@ -551,6 +552,59 @@ func Swallowed(script string, runs func(command string) bool) bool {
 type statement struct {
 	command   string
 	swallowed bool
+	// discarded is a swallowed failure that DiscardedCommands reports.
+	discarded bool
+}
+
+// discardMark ends a line whose every failure is thrown away by the call that
+// runs it, whatever the line does with one itself.
+const discardMark = " || true # status discarded"
+
+var discardedLine = regexp.MustCompile(`(?m)^.*` + regexp.QuoteMeta(discardMark) + `$`)
+
+// Discard returns line written so that its failures read as swallowed, and an
+// exit in it as raising nothing. || true is enough unless line has an || or a
+// re-raise of its own, or runs a command that the || true does not reach. Only
+// the last line of a multi-line command is covered.
+func Discard(line string) string {
+	enough := !Reraises(line) && !strings.Contains(line, "||")
+	for _, s := range statements(line + " || true\nexit 1") {
+		enough = enough && (s.swallowed || s.command == "exit 1")
+	}
+	if enough {
+		return line + " || true"
+	}
+	return line + discardMark
+}
+
+// harmless reports whether a command is true, : or exit 0, or an echo or printf
+// that only prints: no redirect but >&2, no pipe, no variable set, and no Azure
+// logging command, which can fail the task. A bare exit is not: it raises the
+// status it is handed.
+func harmless(command string) bool {
+	words := strings.Fields(command)
+	if len(words) == 0 {
+		return false
+	}
+	switch words[0] {
+	case "true", ":":
+		return true
+	case "exit":
+		return len(words) == 2 && words[1] == "0"
+	case "echo", "printf":
+		return !strings.ContainsAny(strings.ReplaceAll(command, ">&2", ""), ">|") &&
+			!strings.Contains(command, "##vso[") && !slices.Contains(words, "-v")
+	}
+	return false
+}
+
+// quiet reports whether a command only opens or closes a block, or is harmless.
+func quiet(command string) bool {
+	words := strings.Fields(command)
+	for len(words) > 0 && closers[words[0]] {
+		words = words[1:]
+	}
+	return len(words) == 0 || harmless(strings.Join(words, " "))
 }
 
 // statements returns the script's statements that run something, each with
@@ -562,9 +616,15 @@ func statements(script string) []statement {
 	var relaxed []bool
 	var raw []string
 	errexit := true
+	// loud is the last statement that does more than print, and asked holds the
+	// conditions that may have the last word on a failure.
+	loud, asked := -1, map[int]bool{}
 	text := joinContinuations(script)
-	textReraise, lineStart := lastReraise(text), 0
+	textReraise, lineStart := lastReraise(discardedLine.ReplaceAllStringFunc(text, func(line string) string {
+		return strings.Repeat(" ", len(line))
+	})), 0
 	for _, line := range strings.Split(text, "\n") {
+		marked := strings.HasSuffix(line, discardMark)
 		lineReraise, start, or := lastReraise(line), 0, -1
 		for _, end := range append(statementEnds(line), []int{len(line), len(line)}) {
 			if or < start {
@@ -593,25 +653,35 @@ func statements(script string) []statement {
 				words, conditional = words[1:], true
 			}
 			collected := handled && onlyAssignment(line[or+2:end[0]])
-			swallowed := conditional && textReraise < later ||
+			swallowed := marked || conditional && textReraise < later ||
 				handled && collected && textReraise < later ||
 				handled && !collected && lineReraise < or+2 && !groupReraises(text, lineStart+or+2) &&
 					(strings.TrimSpace(line[or+2:]) != "" || !nextLineBareReraise(text[lineStart+or:]))
+							// What follows an && is not examined, and an || in a comment is none.
+			chained, commented := end[1]-end[0] == len("&&"), strings.Contains(command, " #")
+			discarded := marked || swallowed && handled && !chained && !commented && harmless(line[or+2:end[0]])
+			if !quiet(command) || handled && !harmless(line[or+2:end[0]]) {
+				loud = len(raw) - 1
+			}
+			if conditional && !handled && textReraise < 0 {
+				asked[len(raw)-1] = true
+			}
 			for _, script := range inner {
 				for _, s := range statements(script) {
-					found, owners = append(found, statement{s.command, s.swallowed || masked || swallowed}), append(owners, len(raw)-1)
+					found, owners = append(found, statement{s.command, s.swallowed || masked || swallowed, discarded}), append(owners, len(raw)-1)
 				}
 			}
 			if len(words) == 0 || Passive(words) || tests[words[0]] {
 				continue
 			}
-			found, owners = append(found, statement{strings.Join(words, " "), swallowed}), append(owners, len(raw)-1)
+			found, owners = append(found, statement{strings.Join(words, " "), swallowed, discarded}), append(owners, len(raw)-1)
 		}
 		lineStart += len(line) + 1
 	}
 	// Under set +e a failure is lost when something runs after it and nothing
 	// reads its status, or when a case on the status lets a failing code by.
 	for i, owner := range owners {
+		found[i].discarded = found[i].discarded || asked[owner] && loud == owner
 		after := text[ends[owner]:]
 		if relaxed[owner] && (runsLater(raw[owner+1:]) && !readsStatus.MatchString(after) || acceptsFailure(after)) {
 			found[i].swallowed = true
@@ -943,10 +1013,24 @@ func SwallowedCommand(script, command string) bool {
 // SwallowedCommands reads script once and reports, for any of its Commands,
 // whether the script discards that command's failure wherever it appears.
 func SwallowedCommands(script string) func(command string) bool {
+	return everywhere(script, func(s statement) bool { return s.swallowed })
+}
+
+// DiscardedCommands is SwallowedCommands for failures nothing can bring back:
+// handed to a harmless command, or read by a condition with only harmless
+// commands after it. Any other swallowed failure, such as one that is collected
+// or handed to a command that may exit, is not reported.
+func DiscardedCommands(script string) func(command string) bool {
+	return everywhere(script, func(s statement) bool { return s.discarded })
+}
+
+// everywhere reports, for any of a script's Commands, whether lost holds
+// wherever the command appears.
+func everywhere(script string, lost func(statement) bool) func(command string) bool {
 	swallowed := map[string]bool{}
 	for _, s := range statements(script) {
 		all, seen := swallowed[s.command]
-		swallowed[s.command] = s.swallowed && (all || !seen)
+		swallowed[s.command] = lost(s) && (all || !seen)
 	}
 	return func(command string) bool {
 		words := Words(command)

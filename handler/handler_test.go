@@ -1626,6 +1626,24 @@ func TestExecuteComparesWithTheBase(t *testing.T) {
 	assert.ErrorIs(t, h.Execute(&config.Config{Dir: weakened, CompareDir: base, Output: config.OutputTable, Out: failingWriter{boom}}), boom)
 }
 
+// Swallowing a script that collects its failures and exits 1 is a regression.
+func TestExecuteComparesASwallowedScript(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	checkout := func(run string) string {
+		return testrepo.Write(t, map[string]string{
+			".git/config":              "",
+			"scripts/check.sh":         "set -e\nfailed=()\ngovulncheck ./... || failed+=(root)\nif ((${#failed[@]})); then exit 1; fi\n",
+			".github/workflows/ci.yml": "on: pull_request\njobs:\n  security:\n    runs-on: x\n    steps:\n      - run: " + run + "\n",
+		})
+	}
+	var buf bytes.Buffer
+	err = h.Execute(&config.Config{Dir: checkout("bash scripts/check.sh || true"), CompareDir: checkout("bash scripts/check.sh"), Output: config.OutputTable, Out: &buf})
+	var enforceErr *models.EnforceError
+	require.ErrorAs(t, err, &enforceErr)
+	assert.Contains(t, buf.String(), "SCA was enforcing, now advisory")
+}
+
 // A tool that stops gating is a regression even when another tool, or a cap,
 // keeps the category's verdict from falling.
 func TestExecuteComparesEachTool(t *testing.T) {

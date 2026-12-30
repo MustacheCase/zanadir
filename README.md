@@ -125,6 +125,22 @@ zanadir scan --repo github.com/owner/name --output json
 zanadir fix --dir .
 ```
 
+## In the wild
+
+Since October 2026 we have run zanadir on 63 open-source projects, checked every
+finding by hand, and sent the real ones to the maintainers as an issue. They fixed
+what we reported in 28 of those projects and merged 14 of the 16 pull requests we
+opened to fix their CI. Three of the projects now run zanadir in CI.
+
+What it found most often:
+
+- a security scanner or format check that ran on every push but could never fail
+  the build;
+- a test or lint job that had been red for weeks, so nobody looked at it any more;
+- tests and code scanning that skipped part of the codebase, such as a second
+  language or an Android app;
+- release credentials that reached the install and test steps.
+
 ## Installation
 
 Try it on any public repository without installing anything, in your
@@ -212,7 +228,10 @@ zanadir scan --dir . --compare main
 
 A regression is a category that lost every tool, or whose verdict fell:
 enforcing to partial or advisory, or partial to advisory. Each comes with the
-one-line repair `fix` would print. A move to or from *unknown* is not one,
+one-line repair `fix` would print. When the verdict holds because of another
+tool, a tool that was enforcing and is now weaker or gone is reported by name,
+such as "Linter: golangci-lint was enforcing, now advisory", unless a tool that
+newly enforces the category replaced it. A move to or from *unknown* is not one,
 since not knowing is no evidence either way, and neither is a category the
 change makes not applicable. The scan exits non-zero only on a regression,
 so the check stays green on every pull request that leaves CI alone.
@@ -262,6 +281,11 @@ repos:
     hooks:
       - id: zanadir
 ```
+
+The hook isn't in a release yet, so `rev: v0.35.0` doesn't resolve until the
+next one. Until then, set `rev` to a commit on `main`, such as
+`9a9708cb3e42de201455f70e6fe1c49b5b20593f`, and skip `pre-commit autoupdate`: it would
+move `rev` to the latest release, which doesn't have the hook.
 
 ```
 zanadir..................................................................Failed
@@ -788,8 +812,8 @@ Three rules keep the number honest:
   directory called `infra`, `k8s` or `charts` is enough to keep it.
   **Workflow Security** needs GitHub Actions or GitLab CI, the formats its
   tools read. A GitLab project is pointed at glsec or poutine, a GitHub one at
-  zizmor, actionlint, Scorecard or poutine, and a CircleCI-only repository is
-  not scored on it. **Agent Skill Security** needs a `SKILL.md` outside
+  zizmor, actionlint, Scorecard, poutine or Harden-Runner, and a CircleCI-only
+  repository is not scored on it. **Agent Skill Security** needs a `SKILL.md` outside
   dependency and test directories; it is credited for Cisco Skill Scanner,
   SkillSpector, Snyk Agent Scan or Ironheights run in CI. To check the skills
   themselves, see [`zanadir skills`](#zanadir-skills).
@@ -1016,7 +1040,9 @@ the control gets worse than its recorded verdict, the scan fails again.
 Some of this is generic. `continue-on-error` defeats any control, and so do
 its shell spellings: `gitleaks detect || true`, `|| echo failed`, and running
 the tool as the condition of an `if` or a `!`. A `|| exit 1` that fails again
-is fine. So does a workflow that only runs on a schedule. The rest is specific
+is fine. So does a workflow that only runs on a schedule. `bash check.sh || true`
+throws away the script's exit status, so every tool in the script is advisory,
+even when the script itself ends in `exit 1`. The rest is specific
 to one tool, and a rule can say so:
 
 ```yaml
@@ -1075,7 +1101,10 @@ can reference arbitrary context and reading one wrong is worse than admitting
 it cannot be read - the control is reported `unknown` instead. The exception
 is one that skips nothing, or only a bot: `always()`, `success()`,
 `!cancelled()` and comparisons such as `github.actor != 'dependabot[bot]'`,
-alone or joined by `&&`, grade as if there were no `if:`. And a category is
+alone or joined by `&&`, grade as if there were no `if:`. So does a retry: a
+step that runs the same tool as an earlier `continue-on-error` step, with
+`if: steps.<id>.outcome == 'failure'`, is graded with it as one control, whose
+last attempt has to be able to fail. And a category is
 judged by its strongest control, so one properly wired scanner keeps the
 category quiet however many weak ones sit beside it.
 

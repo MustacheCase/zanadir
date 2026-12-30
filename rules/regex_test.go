@@ -36,6 +36,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 		shouldNotMatch []string
 	}{
 		{
+			ruleID: "phpmd-rule",
+			shouldMatch: []string{
+				"vendor/bin/phpmd simple-jwt-login/ text phpmd.xml",
+				`./vendor/bin/phpmd src/,tests/ text ./phpmd.xml.dist --exclude "src/PhpWord/Shared/PCLZip/*"`,
+				"php vendor/bin/phpmd app/code/core/Mage/ github .phpmd.dist.xml --cache --baseline-file .phpmd.dist.baseline.xml",
+				"php phpmd.phar src ansi cleancode,codesize",
+				"vendor/bin/phpmd --cache src text phpmd.xml",
+			},
+			shouldNotMatch: []string{
+				"cat phpmd.xml", "composer require --dev phpmd/phpmd", "rm -f .cache/.phpmd.result-cache.php",
+				"./phpmd.sh", "phpmd-baseline src", "phpmd --help",
+			},
+		},
+		{
 			ruleID: "sobelow-rule",
 			shouldMatch: []string{
 				"mix sobelow --exit", "mix sobelow --exit medium --skip", "mix sobelow --config",
@@ -568,6 +582,25 @@ func TestRuleRegexPrecision(t *testing.T) {
 				`Rscript -e 'plumber::plumb(file="api.R")$run()'`,
 				`install.packages("plumber")`,
 				"echo plumber",
+			},
+		},
+		{
+			ruleID: "gh-actions-lock-rule",
+			shouldMatch: []string{
+				"gh actions-lock --verify", "gh actions-lock --verify --quiet", "/usr/bin/gh actions-lock --verify",
+				"gh actions-lock .github/workflows/ci.yml --verify-local", "gh actions-lock --no-fix --json=valid,findings",
+				"gh actions-lock --verify=true",
+			},
+			shouldNotMatch: []string{
+				"gh actions-lock", "gh extension install github/gh-actions-lock --pin v0.4.1", "gh actions-lock --help",
+				"gh actions-lock --relock", "gh actions-lock --verify=false", "mygh actions-lock --verify",
+			},
+		},
+		{
+			ruleID:      "gh-actions-lock-action-rule",
+			shouldMatch: []string{"github/gh-actions-lock", "GitHub/gh-actions-lock"},
+			shouldNotMatch: []string{
+				"acme/gh-actions-lock", "mygithub/gh-actions-lock", "github/gh-actions-lock-extra",
 			},
 		},
 		{
@@ -1296,6 +1329,14 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"go test ./...", "go test -race -cover ./...", "npm test", "npm run test",
 				"yarn test", "pnpm run test", "pytest -q", "cargo test --all",
 				"dotnet test", "mvn -B verify test", "gradle clean test",
+				"./gradlew testDebugUnitTest", "./gradlew :app:testReleaseUnitTest lintRelease", "gradle testProdDebugUnitTest",
+				"./gradlew connectedAndroidTest", "./gradlew connectedDebugAndroidTest", "./gradlew connectedCheck",
+				"./gradlew --no-daemon :feature:login:testDebugUnitTest --stacktrace", `bash -c './gradlew testDebugUnitTest'`,
+				"node --test", "node --test tests/*.test.cjs", "node --experimental-strip-types --test src/",
+				"node --import tsx --test src/*.test.ts", "node -r ts-node/register --test", "node --import=tsx --test-reporter=spec --test",
+				"node --test-reporter spec --test", "node --test-reporter spec --test-reporter-destination stdout --test-concurrency 2 --test-timeout 5000 --test src/",
+				"./gradlew build -x testReleaseUnitTest", "./gradlew testDebugUnitTest -x testReleaseUnitTest",
+				"./gradlew -x lint testDebugUnitTest", "./gradlew clean && ./gradlew testDebugUnitTest", `./gradlew ":app:testDebugUnitTest"`,
 				"bundle exec rspec", "npx jest --ci", "mocha spec/", "vitest run", "tox -e py311",
 				"./gradlew test", "./mvnw -B test", "gradle test -x integrationTest", "tox -e lint,py312", "tox",
 				"mvn -Dmaven.test.skip=false test",
@@ -1424,6 +1465,9 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"git clone https://github.com/bats-core/bats-core.git", "npm run combats",
 				"shellcheck --shell bats test/*.bats", "shfmt --language-dialect bats -d test", `print_info "Running Bats in test"`,
 				"php artisan migrate --force", "php artisan route:cache",
+				"./gradlew assembleDebug", "./gradlew compileDebugUnitTestKotlin", "./gradlew assembleDebug -x :app:testReleaseUnitTest",
+				"./gradlew -x testReleaseUnitTest assembleDebug", "./gradlew assembleDebug --exclude-task testDebugUnitTest --exclude-task=testReleaseUnitTest", "./gradlew assembleDebugAndroidTest",
+				"node --test-reporter=spec index.js", "node --test-reporter spec index.js --test", "node scripts/test.js", "node server.js --test", "node --import tsx server.ts --test",
 				"./gradlew assembleRelease --build-cache", "mvn -Dpackage.name=x compile", "mvn dependency:go-offline", "./gradlew publishToMavenLocal", "./gradlew buildEnvironment",
 				"composer validate --strict", "composer run-script lint",
 				"latest", "deploy-latest",
@@ -2689,14 +2733,26 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "licensecheck-rule",
+			shouldMatch: []string{
+				"licensecheck", "licensecheck --zero", "licensecheck -0 --format markdown",
+				"uv run licensecheck --zero", "uvx licensecheck@2025.1.0 --zero",
+				"python -m licensecheck --zero", ".venv/bin/licensecheck -0",
+			},
+			shouldNotMatch: []string{
+				"python check-licensecheck.py", "python licensecheck.py", "cat licensecheck.json",
+				"check-licensecheck", "pip-licenses --fail-on GPL",
+			},
+		},
+		{
 			ruleID:         "cargo-deny-licenses-rule",
-			shouldMatch:    []string{"cargo deny check", "cargo deny --all-features check licenses", "cargo-deny check licenses bans", "EmbarkStudios/cargo-deny-action"},
-			shouldNotMatch: []string{"cargo deny init"},
+			shouldMatch:    []string{"cargo deny check", "cargo deny --all-features check licenses", "cargo-deny check licenses bans"},
+			shouldNotMatch: []string{"cargo deny init", "EmbarkStudios/cargo-deny-action"},
 		},
 		{
 			ruleID:         "cargo-deny-advisories-rule",
-			shouldMatch:    []string{"cargo deny check", "cargo deny check advisories", "EmbarkStudios/cargo-deny-action"},
-			shouldNotMatch: []string{"cargo deny fetch"},
+			shouldMatch:    []string{"cargo deny check", "cargo deny check advisories"},
+			shouldNotMatch: []string{"cargo deny fetch", "EmbarkStudios/cargo-deny-action"},
 		},
 		{
 			ruleID:         "dependency-review-rule",
@@ -4042,6 +4098,30 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "cffconvert-rule",
+			shouldMatch: []string{
+				"cffconvert --validate",
+				"cffconvert --infile ./tests/subdirectory/CITATION.cff --validate",
+				"cffconvert -i CITATION.cff -f zenodo -o .zenodo.json",
+				"cffconvert --format bibtex",
+				"./venv/bin/cffconvert --validate",
+				"uvx cffconvert --validate",
+				"uvx cffconvert@2.0.0 --validate",
+				"pipx run cffconvert --validate",
+				"docker run --rm -v $PWD:/app citationcff/cffconvert:2.0.0 --validate",
+				"citation-file-format/cffconvert-github-action",
+				"docker://citationcff/cffconvert:2.0.0",
+			},
+			shouldNotMatch: []string{
+				"cat .github/workflows/cffconvert.yml",
+				"cffconvert==2.0.0",
+				"cp CITATION.cff /tmp/",
+				"git add .zenodo.json",
+				"pre-commit run validate-cff --all-files",
+				"dieghernan/cff-validator",
+			},
+		},
+		{
 			ruleID: "turborepo-test-rule",
 			shouldMatch: []string{
 				"pnpm turbo run test", "npx turbo test", "turbo run build lint test",
@@ -4096,6 +4176,10 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 	assert.NoError(t, err)
 
 	for id, excepted := range map[string][]string{
+		"phpmd-rule": {
+			"vendor/bin/phpmd src text phpmd.xml --generate-baseline",
+			"phpmd src text phpmd.xml --update-baseline",
+		},
 		"android-lint-rule": {
 			"./gradlew lintFix",
 			"./gradlew lintAnalyzeDebug",

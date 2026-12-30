@@ -4,7 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MustacheCase/zanadir/internal/testrepo"
+	"github.com/MustacheCase/zanadir/matcher"
 	"github.com/MustacheCase/zanadir/parser"
+	"github.com/MustacheCase/zanadir/rules"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -404,6 +407,31 @@ jobs:
 	}
 }
 
+// licensecheck exits 0 on an incompatible licence unless --zero, or a config
+// file, says otherwise.
+func TestLicensecheckExitsZeroUnlessZeroFlag(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"licensecheck":                          Advisory,
+		"licensecheck --format markdown":        Advisory,
+		"licensecheck --fail-licenses GPL":      Advisory,
+		"licensecheck --zero":                   Enforcing,
+		"licensecheck --format markdown --zero": Enforcing,
+		"licensecheck -0 --format markdown":     Enforcing,
+		"uv run licensecheck --zero":            Enforcing,
+		"licensecheck ${{ inputs.flags }}":      Unknown,
+		"pip install licensecheck":              "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  licenses:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["License Compliance"], run)
+	}
+}
+
 // The pip-licenses image run as a docker:// step gets its flags from args.
 func TestPipLicensesDockerStepReadsArgs(t *testing.T) {
 	for args, expected := range map[string]Verdict{
@@ -728,6 +756,69 @@ jobs:
         `+raise+`
 `)
 		assert.Equal(t, expected, verdicts["SCA"], raise)
+	}
+}
+
+// Attempts at the same tool that each run when the one before fails are one
+// control, and the last one decides whether the job can pass without it (#959).
+func TestRetriedStepGradesAsOneControl(t *testing.T) {
+	const (
+		first    = "      - id: first\n        uses: github/codeql-action/init@v4\n        continue-on-error: true\n"
+		wait     = "      - if: steps.first.outcome == 'failure'\n        run: sleep 120\n"
+		second   = "      - id: second\n        if: steps.first.outcome == 'failure'\n        uses: github/codeql-action/init@v4\n        continue-on-error: true\n"
+		third    = "      - if: steps.second.outcome == 'failure'\n        uses: github/codeql-action/init@v4\n"
+		retry    = "      - uses: github/codeql-action/init@v4\n        if: "
+		trivy    = "      - id: first\n        run: trivy fs --exit-code 1 .\n        continue-on-error: true\n"
+		noExit   = "      - id: first\n        run: trivy fs .\n        continue-on-error: true\n"
+		again    = "      - if: steps.first.outcome == 'failure'\n        run: trivy fs --exit-code 1 .\n"
+		mayFail  = "        continue-on-error: true\n"
+		onPushes = "        if: github.event_name == 'push'\n"
+	)
+	for _, tc := range []struct {
+		name, job, steps, category string
+		want                       Verdict
+	}{
+		{"three attempts", "", first + wait + second + third, "SAST", Enforcing},
+		{"the last may fail too", "", first + wait + second + third + mayFail, "SAST", Advisory},
+		{"the last may fail by an expression", "", first + retry + "steps.first.outcome == 'failure'\n        continue-on-error: ${{ inputs.soft }}\n", "SAST", Unknown},
+		{"another condition too", "", first + retry + "steps.first.outcome == 'failure' && github.event_name == 'push'\n", "SAST", Unknown},
+		{"either condition", "", first + retry + "steps.first.outcome == 'failure' || github.event_name == 'push'\n", "SAST", Unknown},
+		{"retries another tool", "", trivy + retry + "steps.first.outcome == 'failure'\n", "SAST", Unknown},
+		{"conclusion is success after continue-on-error", "", first + retry + "steps.first.conclusion == 'failure'\n", "SAST", Unknown},
+		{"always", "", first + retry + "always() && steps.first.outcome == 'failure'\n", "SAST", Enforcing},
+		{"the first may be skipped", "", first + onPushes + retry + "steps.first.outcome == 'failure'\n", "SAST", Unknown},
+		{"the job may fail", "    continue-on-error: true\n", first + second + third, "SAST", Advisory},
+		{"a command", "", trivy + again, "SCA", Enforcing},
+		{"the first passes on findings", "", noExit + again, "SCA", Advisory},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml",
+				"on: pull_request\njobs:\n  scan:\n    runs-on: x\n"+tc.job+"    steps:\n"+tc.steps)
+			assert.Equal(t, tc.want, verdicts[tc.category])
+		})
+	}
+}
+
+// The steps of a composite action are not linked to the attempt the action
+// retries, so their own conditions still count.
+func TestRetryThroughACompositeActionGradesUnknown(t *testing.T) {
+	for name, step := range map[string]string{
+		"condition":                  "if: github.ref == 'refs/heads/main'\n      ",
+		"continue-on-error by input": "continue-on-error: ${{ github.ref != 'refs/heads/main' }}\n      ",
+	} {
+		t.Run(name, func(t *testing.T) {
+			artifacts, err := parser.NewGithubParser().Parse(testrepo.Write(t, map[string]string{
+				".github/workflows/ci.yml": "on: pull_request\njobs:\n  scan:\n    runs-on: x\n    steps:\n" +
+					"      - id: first\n        run: trivy fs --exit-code 1 .\n        continue-on-error: true\n" +
+					"      - if: steps.first.outcome == 'failure'\n        uses: ./.github/actions/scan\n",
+				".github/actions/scan/action.yml": "runs:\n  using: composite\n  steps:\n    - " + step + "shell: bash\n      run: trivy fs --exit-code 1 .\n",
+			}))
+			require.NoError(t, err)
+			rs, err := rules.NewRulesService()
+			require.NoError(t, err)
+			findings := matcher.NewMatchService().Match(artifacts, rs.GetCategoryRules("SCA"))
+			assert.Equal(t, Unknown, ByCategory(findings, nil)["SCA"].Verdict)
+		})
 	}
 }
 
@@ -2980,6 +3071,28 @@ func TestBlackActionGradesAsTheCommandItRuns(t *testing.T) {
 	}
 }
 
+// The checks cargo-deny-action is given decide which categories it covers.
+func TestCargoDenyActionGradesTheChecksItRuns(t *testing.T) {
+	for _, tc := range []struct {
+		name, with    string
+		licenses, sca Verdict
+	}{
+		{"default inputs", "", Enforcing, Enforcing},
+		{"advisories", "        with:\n          command-arguments: advisories\n", "", Enforcing},
+		{"licenses", "        with:\n          command-arguments: licenses\n", Enforcing, ""},
+		{"advisories and bans", "        with:\n          command: check\n          command-arguments: advisories bans\n", "", Enforcing},
+		{"checks in command", "        with:\n          command: check advisories\n", "", Enforcing},
+		{"checks from an expression", "        with:\n          command: check ${{ matrix.checks }}\n", Enforcing, Enforcing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml",
+				"on: pull_request\njobs:\n  deny:\n    runs-on: x\n    steps:\n      - uses: EmbarkStudios/cargo-deny-action@v2\n"+tc.with)
+			assert.Equal(t, tc.licenses, verdicts["License Compliance"])
+			assert.Equal(t, tc.sca, verdicts["SCA"])
+		})
+	}
+}
+
 // basedpyright and pyrefly check fail on errors with no flag to turn it off.
 func TestBasedpyrightAndPyreflyGradesEnforcing(t *testing.T) {
 	for run, expected := range map[string]Verdict{
@@ -4681,6 +4794,62 @@ jobs:
 	}
 }
 
+// gh actions-lock checks the lockfile only with one of these three flags;
+// without them it updates the file.
+func TestGhActionsLockGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"gh actions-lock --verify":                                 Enforcing,
+		"gh actions-lock --verify-local":                           Enforcing,
+		"gh actions-lock --no-fix":                                 Enforcing,
+		"gh actions-lock --verify || true":                         Advisory,
+		"gh actions-lock":                                          "",
+		"gh extension install github/gh-actions-lock --pin v0.4.1": "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lockfile:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Workflow Security"], run)
+	}
+}
+
+// The action passes its args input to the command and defaults to --verify.
+func TestGhActionsLockActionArgsInputGradesCorrectly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		input    string
+		expected Verdict
+	}{
+		{name: "default is enforcing", expected: Enforcing},
+		{name: "another input is enforcing", input: "token: ${{ steps.app-token.outputs.token }}", expected: Enforcing},
+		{name: "verify is enforcing", input: "args: --no-interactive --verify", expected: Enforcing},
+		{name: "verify on its own line is enforcing", input: "args: |\n            --verify\n            .github/workflows/ci.yml", expected: Enforcing},
+		{name: "verify=true is enforcing", input: "args: --verify=true", expected: Enforcing},
+		{name: "verify-local is enforcing", input: "args: --verify-local", expected: Enforcing},
+		{name: "no-fix is enforcing", input: "args: --no-fix", expected: Enforcing},
+		{name: "verify=false is advisory", input: "args: --verify=false", expected: Advisory},
+		{name: "an update is advisory", input: "args: --no-interactive --no-onboard", expected: Advisory},
+		{name: "expression is unknown", input: "args: ${{ inputs.args }}", expected: Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workflow := `on: pull_request
+jobs:
+  lockfile:
+    steps:
+      - uses: github/gh-actions-lock@verify/v0.5.1
+`
+			if tc.input != "" {
+				workflow += "        with:\n          " + tc.input + "\n"
+			}
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+			assert.Equal(t, tc.expected, verdicts["Workflow Security"])
+		})
+	}
+}
+
 func TestCpplintGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"cpplint --recursive src":                  Enforcing,
@@ -4820,6 +4989,27 @@ func TestPhpCsFixerGradesCorrectly(t *testing.T) {
 on: pull_request
 jobs:
   format:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+// PHPMD exits 2 on rule violations, unless told to ignore them.
+func TestPhpmdGradesCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"vendor/bin/phpmd src text phpmd.xml":                                          Enforcing,
+		"php vendor/bin/phpmd src github phpmd.xml --baseline-file phpmd.baseline.xml": Enforcing,
+		"vendor/bin/phpmd src text phpmd.xml --ignore-violations-on-exit":              Advisory,
+		"vendor/bin/phpmd src text phpmd.xml || true":                                  Advisory,
+		"vendor/bin/phpmd src text phpmd.xml --generate-baseline":                      "",
+		"cat phpmd.xml": "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  lint:
     steps:
       - run: `+run+`
 `)
@@ -5040,4 +5230,54 @@ jobs:
       - run: turbo run prettier -- --check
 `)
 	assert.Equal(t, Enforcing, verdicts["Linter"])
+}
+
+// Without --validate, cffconvert 2.0.0 exits 0 even on an invalid
+// CITATION.cff, so a conversion step gates nothing.
+func TestCffconvertExitsZeroUnlessValidate(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"cffconvert --validate":                                                Enforcing,
+		"cffconvert --infile CITATION.cff --validate":                          Enforcing,
+		"docker run --rm -v $PWD:/app citationcff/cffconvert:2.0.0 --validate": Enforcing,
+		"cffconvert -i CITATION.cff -f zenodo -o .zenodo.json":                 Advisory,
+		"cffconvert": Advisory,
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  citation:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+}
+
+func TestCffconvertActionArguments(t *testing.T) {
+	const action = "citation-file-format/cffconvert-github-action@2.0.0"
+	tests := []struct {
+		name     string
+		uses     string
+		options  string
+		expected Verdict
+	}{
+		{"validate", action, "        with:\n          args: \"--validate\"\n", Enforcing},
+		{"validate in the Docker image", "docker://citationcff/cffconvert:2.0.0", "        with:\n          args: \"--validate\"\n", Enforcing},
+		{"no arguments", action, "", Advisory},
+		{"convert", action, "        with:\n          args: \"--infile ./CITATION.cff --format zenodo --outfile .zenodo.json\"\n", Advisory},
+		{"expression", action, "        with:\n          args: ${{ inputs.args }}\n", Unknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/cffconvert.yml", `
+name: cffconvert
+on: pull_request
+jobs:
+  validate:
+    steps:
+      - uses: `+tt.uses+`
+`+tt.options)
+			assert.Equal(t, tt.expected, verdicts["Linter"])
+		})
+	}
 }

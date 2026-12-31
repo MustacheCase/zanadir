@@ -22,6 +22,9 @@ func parseMaven(dir string, words []string) (invocation, bool) {
 	tests := false
 	for i := 0; i < len(words); i++ {
 		word := unquote(words[i])
+		if reshapes(word) {
+			return inv, false
+		}
 		if value, ok := option(words, &i, "-f", "--file"); ok {
 			if path.IsAbs(value) {
 				return inv, false
@@ -63,6 +66,18 @@ func parseMaven(dir string, words []string) (invocation, bool) {
 		}
 	}
 	return inv, tests
+}
+
+// reshapes reports whether a flag adds or drops modules in a way that cannot
+// be told from the command: --also-make, --also-make-dependents, --resume-from
+// and --resume.
+func reshapes(word string) bool {
+	name, _, _ := strings.Cut(word, "=")
+	switch name {
+	case "-am", "--also-make", "-amd", "--also-make-dependents", "-rf", "--resume-from", "-r", "--resume":
+		return true
+	}
+	return false
 }
 
 type pom struct {
@@ -165,8 +180,9 @@ func (d *declared) failures(inv invocation) setting {
 	if reference {
 		if set, ok := inv.properties[name]; ok {
 			value = set
-			// The command's own flag is graded by the rule.
-			if value == "true" {
+			// The command's own flag is graded by the rule. Any other
+			// property set there is this file's business.
+			if name == failureIgnore && strings.EqualFold(value, "true") {
 				value = "false"
 			}
 		} else if set, ok := d.properties[name]; ok {

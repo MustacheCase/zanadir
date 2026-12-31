@@ -1005,6 +1005,22 @@ func TestFetchLeavesOutBuildFilesNearTheLimit(t *testing.T) {
 	}
 }
 
+// A build file that is left out still gets its placeholder, or the fetch says
+// why it could not.
+func TestFetchReportsABuildFileItCannotLeaveOut(t *testing.T) {
+	defer func(fetches int, fallback bool) {
+		maxFetches, archiveFallback = fetches, fallback
+	}(maxFetches, archiveFallback)
+	maxFetches, archiveFallback = 0, false
+	tree := `{"tree":[
+		{"path":"pom.xml","type":"blob","size":4},
+		{"path":"pom.xml/x","type":"blob","size":0}
+	],"truncated":false}`
+	fileList(t, "HEAD", tree, nil, nil)
+	_, _, err := Fetch(Repository{Owner: "o", Name: "r"}, "")
+	assert.Error(t, err)
+}
+
 func TestFetchFallsBackToTheArchive(t *testing.T) {
 	defer func(fetches, files int, kept int64) {
 		maxFetches, maxFiles, maxKeptBytes = fetches, files, kept

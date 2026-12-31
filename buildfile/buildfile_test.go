@@ -57,11 +57,18 @@ func TestMavenSettings(t *testing.T) {
 		{"profile option", "mvn test -P ci", "<profiles><profile><id>ci</id>" + surefire("true") + "</profile></profiles>", "advisory"},
 		{"default execution", "mvn test", execution("default-test"), "advisory"},
 		{"another execution", "mvn test", execution("flaky"), "unknown"},
-		{"flag without a value", "mvn test -DskipITs", surefire("${skipITs}"), ""},
+		{"flag without a value", "mvn test -DskipITs", surefire("${skipITs}"), "advisory"},
 		{"flag on the command line", "mvn test -Dmaven.test.failure.ignore=true", "", ""},
 		{"absolute file", "mvn -f /opt/pom.xml test", surefire("true"), ""},
 		{"another file name", "mvn -f other.xml test", surefire("true"), ""},
 		{"broken", "mvn test", "<build>", ""},
+		{"also make", "mvn -pl a -am test", surefire("true"), ""},
+		{"also make dependents", "mvn -pl a --also-make-dependents test", surefire("true"), ""},
+		{"resume from", "mvn -rf a test", surefire("true"), ""},
+		{"resume from long", "mvn --resume-from=a test", surefire("true"), ""},
+		{"another property on the command line", "mvn test -DignoreTests=true", surefire("${ignoreTests}"), "advisory"},
+		{"another property turned off", "mvn test -DignoreTests=false", surefire("${ignoreTests}"), ""},
+		{"flag in capitals", "mvn test -Dmaven.test.failure.ignore=TRUE", "", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := check(t, models.TestFailures, tt.run, map[string]string{"pom.xml": pomFile(tt.body)})
@@ -162,6 +169,25 @@ func TestMavenReason(t *testing.T) {
 	})
 	assert.Equal(t, "a/pom.xml sets `<testFailureIgnore>true</testFailureIgnore>`, so test failures in 1 of 2 modules do not fail the build", got.Reason)
 	assert.Equal(t, "remove `<testFailureIgnore>true</testFailureIgnore>` from a/pom.xml", got.Repair)
+}
+
+// Two files that set it are named by the first and counted.
+func TestMavenReasonOfTwoFiles(t *testing.T) {
+	got := check(t, models.TestFailures, "mvn test", map[string]string{
+		"pom.xml":           pomFile("<modules><module>a</module><module>b</module></modules>"),
+		"a/pom.xml":         pomFile(surefire("true")),
+		"a/src/test/A.java": "",
+		"b/pom.xml":         pomFile(surefire("true")),
+		"b/src/test/B.java": "",
+	})
+	assert.Equal(t, "a/pom.xml and 1 more set `<testFailureIgnore>true</testFailureIgnore>`, so test failures do not fail the build", got.Reason)
+	assert.Empty(t, got.Repair)
+}
+
+// A flag's value may follow "=".
+func TestMavenOptionWithEquals(t *testing.T) {
+	files := map[string]string{"a/pom.xml": pomFile(surefire("true")), "a/src/test/A.java": ""}
+	assert.Equal(t, "advisory", check(t, models.TestFailures, "mvn --file=a/pom.xml test", files).Verdict)
 }
 
 func TestMavenMissingModule(t *testing.T) {

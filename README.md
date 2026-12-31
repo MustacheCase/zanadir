@@ -972,8 +972,9 @@ the build:
   Unit Tests is partial (.github/workflows/ci.yml): core/pom.xml sets `<testFailureIgnore>true</testFailureIgnore>`, so test failures in 1 of 2 modules do not fail the build
 ```
 
-It reads `pom.xml` from the step's working directory down. Parents outside the
-repository are not read.
+It reads `pom.xml` from the step's working directory down. Parents above it are
+not read. A command with `-am`, `-amd`, `-rf` or `-r` is left as it is graded,
+since the modules it builds cannot be told.
 
 SCA is also held to the repository's detected ecosystems. If an enforcing
 language-specific scanner leaves another detected language without an enforcing

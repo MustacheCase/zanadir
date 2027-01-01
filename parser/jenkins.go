@@ -44,9 +44,9 @@ func jenkinsFiles(root string) []string {
 }
 
 // Parse reads each Jenkinsfile as Groovy tokens rather than evaluating it.
-// The file holds no trigger: which branches and pull requests build is set on
-// the Jenkins job, so every control grades unknown unless the file itself
-// weakens it.
+// A declarative pipeline may declare a Gerrit trigger in the file. Otherwise,
+// which branches and pull requests build is set on the Jenkins job, so every
+// control grades unknown unless the file itself weakens it.
 func (j *JenkinsParser) Parse(root string) ([]*models.Artifact, error) {
 	var artifacts []*models.Artifact
 	for _, path := range jenkinsFiles(root) {
@@ -58,6 +58,7 @@ func (j *JenkinsParser) Parse(root string) ([]*models.Artifact, error) {
 		w := &jenkinsWalker{tokens: groovyTokens(string(data))}
 		artifacts = append(artifacts, &models.Artifact{
 			Name:     "Jenkins",
+			Triggers: jenkinsTriggers(w.tokens),
 			Jobs:     w.block(jenkinsContext{}),
 			Location: path,
 		})

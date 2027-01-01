@@ -180,9 +180,10 @@ func unauditedReason(lockfile string, packages []string) string {
 }
 
 var gatingEvents = map[string]bool{
-	"pull_request":        true,
-	"pull_request_target": true,
-	"merge_group":         true,
+	"pull_request":            true,
+	"pull_request_target":     true,
+	"merge_group":             true,
+	"gerrit_patchset_created": true,
 }
 
 // Unknown outranks the reported verdicts, so one unreadable control keeps a
@@ -332,6 +333,8 @@ func pullRequestRepair(location string) string {
 		return "run it on pull requests: add a `pr:` trigger to the pipeline"
 	case "bitbucket":
 		return "run it under `pull-requests:` so it checks changes before they merge"
+	case "jenkinsfile":
+		return "run it on new Gerrit patchsets: add `patchsetCreated()` to `triggerOnEvents` of the `gerrit` trigger"
 	}
 	return "run it on pull requests so it checks changes before they merge"
 }

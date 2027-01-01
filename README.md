@@ -1210,9 +1210,25 @@ A Jenkinsfile (and variants beside it such as `Jenkinsfile.release`) is read
 as Groovy tokens, not run. `sh`, `bat` and `powershell` steps are read like
 `run:`, and other steps such as `snykSecurity`, `dependencyCheck`,
 `withSonarQubeEnv` or `junit` like actions, with their named arguments as
-inputs. Which branches and pull requests build is configured on the Jenkins
-job, not in the file, so a control is `unknown` unless the file itself
-weakens it:
+inputs. A declarative pipeline can declare a Gerrit trigger:
+
+```groovy
+triggers { gerrit(triggerOnEvents: [patchsetCreated()]) }
+```
+
+With `patchsetCreated()`, the pipeline runs when a change is uploaded for
+review, before it is merged, so a healthy control is `enforcing`. An event such
+as `changeMerged()`, which fires after the merge, does not enforce a check;
+`changeMerged()` or `refUpdated()` alone grades a healthy control `partial`.
+Other Gerrit events, such as comments, also do not enforce a check; when none
+of the declared events runs after a merge either, a healthy control is graded
+`advisory`. When the Gerrit trigger is configured on the Jenkins job instead, or the events
+in the file cannot be read, the control stays `unknown`. The same applies to
+other Jenkins triggers: which branches and pull requests build is usually
+configured on the Jenkins job, not in the file. Whether a failed build blocks
+submission also depends on the Gerrit project's Verified label rules.
+
+Other conditions in the Jenkinsfile still affect the verdict:
 
 | In the Jenkinsfile | Verdict |
 | --- | --- |

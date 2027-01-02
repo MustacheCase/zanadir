@@ -161,7 +161,7 @@ provenance attestation:
 gh attestation verify zanadir_<version>_linux_amd64.tar.gz --repo MustacheCase/zanadir
 ```
 
-The Docker image has one too, for releases after 0.34.0:
+The Docker image has one too, from 0.35.0 on:
 
 ```sh
 gh attestation verify oci://docker.io/mustachecase/zanadir:<version> --repo MustacheCase/zanadir
@@ -200,7 +200,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: mustachecase/zanadir-action@v1.45
+      - uses: mustachecase/zanadir-action@v1.46
         with:
           dir: .
 ```
@@ -231,7 +231,10 @@ enforcing to partial or advisory, or partial to advisory. Each comes with the
 one-line repair `fix` would print. When the verdict holds because of another
 tool, a tool that was enforcing and is now weaker or gone is reported by name,
 such as "Linter: golangci-lint was enforcing, now advisory", unless a tool that
-newly enforces the category replaced it. A move to or from *unknown* is not one,
+newly enforces the category replaced it. When the tool still enforces in
+another step, the weakened step is named: "Linter: Ruff in "ruff check" was
+enforcing, now advisory". Removing one of several steps that run the same tool
+is not reported. A move to or from *unknown* is not a regression,
 since not knowing is no evidence either way, and neither is a category the
 change makes not applicable. The scan exits non-zero only on a regression,
 so the check stays green on every pull request that leaves CI alone.
@@ -260,7 +263,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: mustachecase/zanadir-action@v1.45
+      - uses: mustachecase/zanadir-action@v1.46
         with:
           dir: .
           compare: ${{ github.event.pull_request.base.sha }}
@@ -281,11 +284,6 @@ repos:
     hooks:
       - id: zanadir
 ```
-
-The hook isn't in a release yet, so `rev: v0.35.0` doesn't resolve until the
-next one. Until then, set `rev` to a commit on `main`, such as
-`9a9708cb3e42de201455f70e6fe1c49b5b20593f`, and skip `pre-commit autoupdate`: it would
-move `rev` to the latest release, which doesn't have the hook.
 
 ```
 zanadir..................................................................Failed

@@ -97,6 +97,27 @@ func TestComparisonOfATool(t *testing.T) {
 	]}`, buf.String())
 }
 
+// A step that got worse is named, and a long list of them is cut short.
+func TestComparisonOfSteps(t *testing.T) {
+	c := Comparison{Base: "main", Regressions: []Regression{
+		{Category: "Linter", Tool: "Ruff", Was: "enforcing", Now: "advisory", Steps: []string{"ruff check"}, Repair: "fix it"},
+		{Category: "Unit Tests", Tool: "pytest", Was: "enforcing", Now: "partial", Steps: []string{"a", "b", "c", "d", "e"}},
+	}}
+	var buf bytes.Buffer
+	require.NoError(t, render(&buf, Report{Format: config.OutputTable, Compare: &c}))
+	assert.Equal(t, "2 CI regressions against main:\n"+
+		"  Linter: Ruff in \"ruff check\" was enforcing, now advisory: fix it.\n"+
+		"  Unit Tests: pytest in \"a\", \"b\", \"c\" and 2 more was enforcing, now partial.\n", buf.String())
+
+	buf.Reset()
+	require.NoError(t, render(&buf, Report{Format: config.OutputMarkdown, Compare: &c}))
+	assert.Contains(t, buf.String(), "- `Linter`: `Ruff` in `ruff check` was enforcing, now **advisory**: fix it\n")
+
+	buf.Reset()
+	require.NoError(t, render(&buf, Report{Format: config.OutputJSON, Compare: &c}))
+	assert.Contains(t, buf.String(), `"steps": [`)
+}
+
 func TestJoinNames(t *testing.T) {
 	assert.Equal(t, "", joinNames(nil))
 	assert.Equal(t, "a", joinNames([]string{"a"}))

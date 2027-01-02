@@ -187,6 +187,10 @@ type scanResult struct {
 	platforms     []string
 	languages     []string
 	gate          *gate.Gate
+	// dir, findings and merge let a comparison grade each step.
+	dir      string
+	findings []*matcher.Finding
+	merge    *grading.Merge
 	// skipped is every category left out of the score: excluded by the
 	// operator or not applicable to the repository.
 	skipped []string
@@ -270,6 +274,9 @@ func (h *Handler) analyse(cfg *config.Config, debugf debugFunc, ignore func(stri
 		platforms:     platforms,
 		languages:     languages,
 		gate:          merge,
+		dir:           cfg.Dir,
+		findings:      findings,
+		merge:         waits,
 		skipped:       skipped,
 	}, nil
 }
@@ -516,6 +523,7 @@ func regressions(base, head *scanResult) []output.Regression {
 	for _, c := range head.covered {
 		headCoverage[c.Category] = c
 	}
+	baseRuns, headRuns := base.runs(), head.runs()
 	var found []output.Regression
 	for _, was := range base.covered {
 		if slices.Contains(head.skipped, was.Category) {
@@ -528,7 +536,7 @@ func regressions(base, head *scanResult) []output.Regression {
 		}
 		before, after := grading.Verdict(was.Verdict), grading.Verdict(now.Verdict)
 		if before == grading.Unknown || after == grading.Unknown || !grading.Worse(after, before) {
-			found = append(found, toolRegressions(was, now)...)
+			found = append(found, toolRegressions(was, now, baseRuns, headRuns)...)
 			continue
 		}
 		regression := output.Regression{Category: was.Category, Was: was.Verdict, Now: now.Verdict}
@@ -543,8 +551,9 @@ func regressions(base, head *scanResult) []output.Regression {
 
 // toolRegressions lists the tools that were enforcing and are now weaker or
 // gone, which the category's verdict hides when another tool or a cap decides
-// it. A tool that is gone counts as replaced when another became enforcing.
-func toolRegressions(was, now output.Coverage) []output.Regression {
+// it. A tool that is gone counts as replaced when another became enforcing. Of
+// a tool that still enforces in one step, it lists the steps that stopped.
+func toolRegressions(was, now output.Coverage, baseRuns, headRuns []grading.Run) []output.Regression {
 	enforcing := string(grading.Enforcing)
 	find := func(tools []output.Tool, name string) *output.Tool {
 		i := slices.IndexFunc(tools, func(t output.Tool) bool { return strings.EqualFold(t.Name, name) })
@@ -572,7 +581,11 @@ func toolRegressions(was, now output.Coverage) []output.Regression {
 		case grading.Weakened(grading.Verdict(after.Verdict)):
 			regression.Now, regression.Location = after.Verdict, strings.Join(after.Locations, " and ")
 		default:
-			continue
+			weakened := grading.WeakenedRuns(runsOf(baseRuns, was.Category, before.Name), runsOf(headRuns, was.Category, before.Name))
+			if len(weakened) == 0 {
+				continue
+			}
+			describeSteps(&regression, weakened)
 		}
 		found = append(found, regression)
 	}

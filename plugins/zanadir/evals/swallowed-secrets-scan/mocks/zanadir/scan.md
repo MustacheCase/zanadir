@@ -71,6 +71,11 @@
           "name": "Docker Scout",
           "repository": "https://github.com/docker/scout-action",
           "description": "Evaluates images against policies that include out-of-date and end-of-life base images, and recommends a supported replacement."
+        },
+        {
+          "name": "HeroDevs CLI",
+          "repository": "https://github.com/herodevs/cli",
+          "description": "Scans a project or SBOM for end-of-life dependencies across ecosystems; the successor to xeol. Needs a free HeroDevs account and reports without failing the build."
         }
       ]
     },
@@ -169,7 +174,7 @@
     {
       "id": "Workflow Security",
       "name": "Workflow Security and Hardening",
-      "description": "Tools that check the pipeline definition itself - unpinned actions, over-broad token permissions, script injection through untrusted input - rather than the code it builds.",
+      "description": "Tools that check workflow definitions for unsafe triggers, unpinned actions, excessive permissions and script injection, or restrict network traffic during jobs.",
       "suggestions": [
         {
           "name": "zizmor",
@@ -190,6 +195,11 @@
           "name": "poutine",
           "repository": "https://github.com/boostsecurityio/poutine",
           "description": "Finds vulnerabilities and misconfigurations in GitHub Actions and GitLab CI pipelines, such as injection from untrusted input, untrusted checkouts and unpinnable components."
+        },
+        {
+          "name": "Harden-Runner",
+          "repository": "https://github.com/step-security/harden-runner",
+          "description": "Monitors outbound network traffic in GitHub Actions jobs and, with egress-policy: block (the default), refuses connections to endpoints not on an allowlist. Free for public repositories on GitHub-hosted runners; private repositories and self-hosted runners need a paid plan."
         }
       ]
     }

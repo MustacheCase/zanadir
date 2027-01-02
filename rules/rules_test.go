@@ -408,3 +408,17 @@ func TestEmbeddedSCAEcosystems(t *testing.T) {
 	}
 	assert.Empty(t, want, "all scoped rules must be present")
 }
+
+// A build setting is read from the build files of a command, so a rule needs a
+// known one and has to look at commands.
+func TestValidateRejectsABadBuildSetting(t *testing.T) {
+	for name, rule := range map[string]rules.FileRule{
+		"unknown setting": {ApplyOn: []string{rules.FieldJobRun}, BuildSetting: "lint-failures"},
+		"no commands":     {ApplyOn: []string{rules.FieldJobName}, BuildSetting: models.TestFailures},
+	} {
+		rule.ID, rule.Categories, rule.Regex = "x-rule", []string{"SCA"}, "x"
+		err := rules.ValidateRulesForTest([]rules.FileRule{rule})
+		require.Error(t, err, name)
+		assert.Contains(t, err.Error(), "buildSetting", name)
+	}
+}

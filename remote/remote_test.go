@@ -936,6 +936,91 @@ func TestFetchDownloadsOnlyWhatZanadirReads(t *testing.T) {
 	}, asked(), "no archive, and every file from the one commit")
 }
 
+// Build files hold settings grading reads. Reading only some of a monorepo's
+// would grade wrongly, so past the limit all are left as placeholders.
+func TestFetchReadsAllBuildFilesOrNone(t *testing.T) {
+	defer func(n int) { maxBuildFiles = n }(maxBuildFiles)
+	tree := `{"tree":[
+		{"path":"app/pom.xml","type":"blob","size":4},
+		{"path":"node_modules/x/pom.xml","type":"blob","size":4},
+		{"path":"pom.xml","type":"blob","size":4},
+		{"path":"settings.gradle","type":"blob","size":4}
+	],"truncated":false}`
+	files := map[string]string{"app/pom.xml": "app\n", "pom.xml": "pom\n"}
+	for limit, read := range map[int]bool{2: true, 1: false} {
+		maxBuildFiles = limit
+		fileList(t, "HEAD", tree, files, nil)
+		dir, cleanup, err := Fetch(Repository{Owner: "o", Name: "r"}, "")
+		require.NoError(t, err)
+		defer cleanup()
+		for _, rel := range []string{"pom.xml", "app/pom.xml", "node_modules/x/pom.xml", "settings.gradle"} {
+			want := ""
+			if read {
+				want = files[rel]
+			}
+			data, err := os.ReadFile(filepath.Join(dir, rel))
+			require.NoError(t, err, rel)
+			assert.Equal(t, want, string(data), rel)
+		}
+	}
+	assert.True(t, ReadsFile("services/api/pom.xml"))
+}
+
+// Build files never push a repository over a download limit: the web scanner
+// has no archive to fall back to.
+func TestFetchLeavesOutBuildFilesNearTheLimit(t *testing.T) {
+	defer func(fetches int, kept int64, fallback bool) {
+		maxFetches, maxKeptBytes, archiveFallback = fetches, kept, fallback
+	}(maxFetches, maxKeptBytes, archiveFallback)
+	archiveFallback = false
+	tree := `{"tree":[
+		{"path":".github/workflows/ci.yml","type":"blob","size":3},
+		{"path":"app/pom.xml","type":"blob","size":4},
+		{"path":"pom.xml","type":"blob","size":4}
+	],"truncated":false}`
+	files := map[string]string{".github/workflows/ci.yml": "ci\n", "app/pom.xml": "app\n", "pom.xml": "pom\n"}
+	for _, tt := range []struct {
+		name    string
+		fetches int
+		kept    int64
+		read    bool
+	}{
+		{"room for all", 3, 11, true},
+		{"one download short", 2, 11, false},
+		{"one byte short", 3, 10, false},
+	} {
+		maxFetches, maxKeptBytes = tt.fetches, tt.kept
+		fileList(t, "HEAD", tree, files, nil)
+		dir, cleanup, err := Fetch(Repository{Owner: "o", Name: "r"}, "")
+		require.NoError(t, err, tt.name)
+		defer cleanup()
+		for rel, content := range files {
+			if !tt.read && isBuildFile(rel) {
+				content = ""
+			}
+			data, err := os.ReadFile(filepath.Join(dir, rel))
+			require.NoError(t, err, tt.name)
+			assert.Equal(t, content, string(data), tt.name+": "+rel)
+		}
+	}
+}
+
+// A build file that is left out still gets its placeholder, or the fetch says
+// why it could not.
+func TestFetchReportsABuildFileItCannotLeaveOut(t *testing.T) {
+	defer func(fetches int, fallback bool) {
+		maxFetches, archiveFallback = fetches, fallback
+	}(maxFetches, archiveFallback)
+	maxFetches, archiveFallback = 0, false
+	tree := `{"tree":[
+		{"path":"pom.xml","type":"blob","size":4},
+		{"path":"pom.xml/x","type":"blob","size":0}
+	],"truncated":false}`
+	fileList(t, "HEAD", tree, nil, nil)
+	_, _, err := Fetch(Repository{Owner: "o", Name: "r"}, "")
+	assert.Error(t, err)
+}
+
 func TestFetchFallsBackToTheArchive(t *testing.T) {
 	defer func(fetches, files int, kept int64) {
 		maxFetches, maxFiles, maxKeptBytes = fetches, files, kept

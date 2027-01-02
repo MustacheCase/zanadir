@@ -50,6 +50,9 @@ type Config struct {
 	OutputFile string
 	// Badge writes a shields.io endpoint badge to a path; empty means no badge.
 	Badge string
+	// StepSummary is the GitHub Actions job summary the report is added to;
+	// empty outside Actions.
+	StepSummary string
 	// Write makes the fix command generate a workflow instead of printing.
 	Write bool
 	// Rules are custom rules from the config file, added to the catalogue.
@@ -165,6 +168,7 @@ func CreateConfig(cmd *cobra.Command) (*Config, error) {
 	cfg.WriteBaseline, _ = flags.GetBool("write-baseline")
 	cfg.Badge, _ = flags.GetString("badge")
 	cfg.OutputFile, _ = flags.GetString("output-file")
+	cfg.StepSummary = os.Getenv("GITHUB_STEP_SUMMARY")
 	cfg.Output, _ = flags.GetString("output")
 	cfg.Output = strings.ToLower(cfg.Output)
 

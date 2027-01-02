@@ -22,7 +22,7 @@ jobs:
         persist-credentials: false
         fetch-depth: 0
     - name: Run zanadir Github action
-      uses: mustachecase/zanadir-action@2cc2be8f0565dd5101fe54652398ad4005eff8ec # v1.45
+      uses: mustachecase/zanadir-action@0b932f13f387ca568277048d6482b52134418bc7 # v1.46
       with:
         dir: .
         # Load and stress testing is for services under traffic; this is a CLI.
@@ -33,7 +33,7 @@ jobs:
         output-file: zanadir.sarif
 
     - name: Upload zanadir SARIF
-      uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
       with:
         sarif_file: zanadir.sarif
         category: zanadir
@@ -50,7 +50,7 @@ jobs:
       # the checkout credential is the point.
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - name: Score our own coverage
-      uses: mustachecase/zanadir-action@2cc2be8f0565dd5101fe54652398ad4005eff8ec # v1.45
+      uses: mustachecase/zanadir-action@0b932f13f387ca568277048d6482b52134418bc7 # v1.46
       with:
         dir: .
         # Load and stress testing is for services under traffic; this is a CLI.
@@ -93,7 +93,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Scan
-      uses: mustachecase/zanadir-action@2cc2be8f0565dd5101fe54652398ad4005eff8ec # v1.45
+      uses: mustachecase/zanadir-action@0b932f13f387ca568277048d6482b52134418bc7 # v1.46
       with:
         dir: .
         # Load and stress testing is for services under traffic; this is a CLI.

@@ -32,10 +32,15 @@ rules:
   # -only-testing:... are not whole words, so they stay out.
   # Miri (`cargo miri test` / `cargo miri nextest run`) runs Rust tests under an
   # interpreter for UB; `cargo miri setup|clean|run` and `--no-run` do not.
+  # The Android Gradle plugin names a test task after each build variant:
+  # testDebugUnitTest on the build machine, connectedDebugAndroidTest on a
+  # device. compileDebugUnitTestKotlin only compiles them, and a task after -x
+  # does not run. node runs its built-in test runner with --test;
+  # --test-reporter and the like only set it up.
   - id: "unit-test-command-rule"
     applyOn: ["Job.Run"]
     categories: ["Unit Tests"]
-    regex: "(?i)\\b(?:go|cargo|dotnet)\\s+test\\b|\\b(?:npm|yarn|pnpm)\\s+(?:run\\s+)?test\\b|\\bcomposer\\s+(?:(?:run|run-script)\\s+)?test\\b|\\bphp\\s+artisan\\s+test\\b|\\b(?:pytest|rspec|phpunit|pest|jest|mocha|vitest|ctest|tox)\\b|\\b(?P<name>mvnw?)\\s[^\\n]*\\b(?:test|verify)\\b|\\b(?P<name>gradlew?)\\s[^\\n]*\\b(?:test|check)\\b|\\b(?P<name>mvnw?)\\s(?:[^\\n]*\\s)?(?:package|install|deploy)(?:\\s|$)|\\b(?P<name>gradlew?)\\s(?:[^\\n]*\\s)?(?:\\S*:)?build(?:\\s|$)|\\b(?P<name>sbtn?)(?:\\.bat)?\\s(?:[^\\n]*?[\\s\"';+/:])?(?-i:test(?:Full|Only|Quick)?)(?:[\\s\"';]|$)|\\b(?P<name>mill)w?(?:\\.bat)?\\s(?:[^\\n]*?[\\s.\"'\\]])?(?-i:test(?:Forked|Local|Cached|Only)?)(?:[\\s\"'+\\[]|$)|\\b(?P<name>scala-cli(?:\\s+--power)?\\s+(?-i:test))(?:\\s|$)|\\bpython[\\d.]*(?:\\s+(?:-[WX]\\s+\\S+|-\\S+))*\\s+-m\\s+(?P<name>unittest)\\b|\\b(?:bun|deno|swift|mix|flutter|dart|hatch|gleam)\\s+test\\b|(?:^|[\\s/])(?P<name>nox)(?:\\s+(?:-p|--python)(?:=|\\s+)\\S+)*(?:\\s+--(?:\\s|$)|\\s*$)|(?:^|[\\s/])(?P<name>nox)(?:\\s+(?:[^\\s-]\\S*|-[^\\s-]\\S*|--\\S+))*\\s+(?:-[a-z]*[se]|--sessions?)(?:=|\\s+)(?:[^\\s-]\\S*\\s+)*(?:[^\\s-]\\S*[-_])?(?:unit(?:tests?)?|tests?)(?:[-_(]\\S*)?(?:\\s|$)|\\bbundle\\s+exec\\s+rspec\\b|\\bmeson\\s+test\\b|(?:^|[\\s/])(?P<name>rake|rails)\\s+(?:[^\\s-]\\S*\\s+)*(?-i:test(?::[\\w:-]+)?)(?:\\s|$)|(?:^|[\\s/])(?P<name>xcodebuild)\\s(?:[^\\n]*\\s)?(?-i:test(?:-without-building)?)(?:\\s|$)|\\b(?P<name>zig)\\s+(?:build\\b[^\\n]*\\s)?test(?:\\s|$)|\\brun[-_]tests?\\.sh\\b|\\bcargo\\s+nextest\\s+(?:run|r)\\b|\\bcargo\\s+(?:-\\S+\\s+)*miri\\s+(?:test|nextest\\s+(?:run|r))\\b|(?:^|\\n)\\(?\\s*(?:(?:npx|time|xargs)\\s+)?(?:\\S*/)?(?P<name>bats)(?:\\s|$)|(?:^|\\n)\\(?\\s*(?:(?:npx|time|xargs)\\s+)?(?:\\S*/)?(?P<name>gotestsum)(?:\\s|$)|\\bgo\\s+run\\s+gotest\\.tools/(?P<name>gotestsum)\\b|(?:^|[\\s/])(?P<name>playwright\\s+test)\\b|(?:^|[\\s/$])(?P<name>cabal)\\s+(?:(?:v[12]|new)-)?test(?:\\s|$)|(?:^|[\\s/])(?P<name>stack)\\s+(?:--(?:stack-yaml|resolver|snapshot|compiler|work-dir|arch)\\s+\\S+\\s+|-\\S+\\s+)*test(?:\\s|$)|(?:^|[\\s/])(?P<name>stack)\\s+(?:--(?:stack-yaml|resolver|snapshot|compiler|work-dir|arch)\\s+\\S+\\s+|-\\S+\\s+)*build\\s(?:[^\\n]*\\s)?--test(?:\\s|$)|(?:^|[\\s/])(?P<name>dune)\\s+(?:test|runtest|build\\s(?:[^\\n]*\\s)?@@?(?:\\S*/)?runtest)(?:\\s|$)|(?:^|\\n)\\(?\\s*(?:(?:time|xargs)\\s+)?(?:lua(?:jit|\\d[\\d.]*)?\\s+)?(?:\\S*/)?(?P<name>busted)(?:\\s|$)|(?:^|[\\s/])(?P<name>luarocks)\\s+(?:(?:--(?:lua-version|lua-dir|tree|project-tree|server|only-server|global-config|user-config)\\s+\\S+|-\\S+)\\s+)*test(?:\\s|$)|\\bhelm\\s+unittest\\b|\\bdocker\\s+run\\b[^\\n]*\\s(?P<name>helmunittest/helm-unittest)(?:[:@\\s]|$)|(?:^|[\\s/])(?P<name>bazel)(?:isk)?\\s+(?:-\\S+\\s+)*(?:test|coverage)(?:\\s|$)|(?:^|[\\s/])(?P<name>lein)\\s+(?:with-profiles?\\s+\\S+\\s+)?test(?:\\s|$)|(?:^|[\\s/])(?P<name>wasm-pack)\\s+test(?:\\s|$)"
+    regex: "(?i)\\b(?:go|cargo|dotnet)\\s+test\\b|\\b(?:npm|yarn|pnpm)\\s+(?:run\\s+)?test\\b|\\bcomposer\\s+(?:(?:run|run-script)\\s+)?test\\b|\\bphp\\s+artisan\\s+test\\b|\\b(?:pytest|rspec|phpunit|pest|jest|mocha|vitest|ctest|tox)\\b|\\b(?P<name>mvnw?)\\s[^\\n]*\\b(?:test|verify)\\b|\\b(?P<name>gradlew?)\\s[^\\n]*\\b(?:test|check)\\b|\\b(?P<name>mvnw?)\\s(?:[^\\n]*\\s)?(?:package|install|deploy)(?:\\s|$)|\\b(?P<name>gradlew?)\\s(?:[^\\n]*\\s)?(?:\\S*:)?build(?:\\s|$)|\\b(?P<name>sbtn?)(?:\\.bat)?\\s(?:[^\\n]*?[\\s\"';+/:])?(?-i:test(?:Full|Only|Quick)?)(?:[\\s\"';]|$)|\\b(?P<name>mill)w?(?:\\.bat)?\\s(?:[^\\n]*?[\\s.\"'\\]])?(?-i:test(?:Forked|Local|Cached|Only)?)(?:[\\s\"'+\\[]|$)|\\b(?P<name>scala-cli(?:\\s+--power)?\\s+(?-i:test))(?:\\s|$)|\\bpython[\\d.]*(?:\\s+(?:-[WX]\\s+\\S+|-\\S+))*\\s+-m\\s+(?P<name>unittest)\\b|\\b(?:bun|deno|swift|mix|flutter|dart|hatch|gleam)\\s+test\\b|(?:^|[\\s/])(?P<name>nox)(?:\\s+(?:-p|--python)(?:=|\\s+)\\S+)*(?:\\s+--(?:\\s|$)|\\s*$)|(?:^|[\\s/])(?P<name>nox)(?:\\s+(?:[^\\s-]\\S*|-[^\\s-]\\S*|--\\S+))*\\s+(?:-[a-z]*[se]|--sessions?)(?:=|\\s+)(?:[^\\s-]\\S*\\s+)*(?:[^\\s-]\\S*[-_])?(?:unit(?:tests?)?|tests?)(?:[-_(]\\S*)?(?:\\s|$)|\\bbundle\\s+exec\\s+rspec\\b|\\bmeson\\s+test\\b|(?:^|[\\s/])(?P<name>rake|rails)\\s+(?:[^\\s-]\\S*\\s+)*(?-i:test(?::[\\w:-]+)?)(?:\\s|$)|(?:^|[\\s/])(?P<name>xcodebuild)\\s(?:[^\\n]*\\s)?(?-i:test(?:-without-building)?)(?:\\s|$)|\\b(?P<name>zig)\\s+(?:build\\b[^\\n]*\\s)?test(?:\\s|$)|\\brun[-_]tests?\\.sh\\b|\\bcargo\\s+nextest\\s+(?:run|r)\\b|\\bcargo\\s+(?:-\\S+\\s+)*miri\\s+(?:test|nextest\\s+(?:run|r))\\b|(?:^|\\n)\\(?\\s*(?:(?:npx|time|xargs)\\s+)?(?:\\S*/)?(?P<name>bats)(?:\\s|$)|(?:^|\\n)\\(?\\s*(?:(?:npx|time|xargs)\\s+)?(?:\\S*/)?(?P<name>gotestsum)(?:\\s|$)|\\bgo\\s+run\\s+gotest\\.tools/(?P<name>gotestsum)\\b|(?:^|[\\s/])(?P<name>playwright\\s+test)\\b|(?:^|[\\s/$])(?P<name>cabal)\\s+(?:(?:v[12]|new)-)?test(?:\\s|$)|(?:^|[\\s/])(?P<name>stack)\\s+(?:--(?:stack-yaml|resolver|snapshot|compiler|work-dir|arch)\\s+\\S+\\s+|-\\S+\\s+)*test(?:\\s|$)|(?:^|[\\s/])(?P<name>stack)\\s+(?:--(?:stack-yaml|resolver|snapshot|compiler|work-dir|arch)\\s+\\S+\\s+|-\\S+\\s+)*build\\s(?:[^\\n]*\\s)?--test(?:\\s|$)|(?:^|[\\s/])(?P<name>dune)\\s+(?:test|runtest|build\\s(?:[^\\n]*\\s)?@@?(?:\\S*/)?runtest)(?:\\s|$)|(?:^|\\n)\\(?\\s*(?:(?:time|xargs)\\s+)?(?:lua(?:jit|\\d[\\d.]*)?\\s+)?(?:\\S*/)?(?P<name>busted)(?:\\s|$)|(?:^|[\\s/])(?P<name>luarocks)\\s+(?:(?:--(?:lua-version|lua-dir|tree|project-tree|server|only-server|global-config|user-config)\\s+\\S+|-\\S+)\\s+)*test(?:\\s|$)|\\bhelm\\s+unittest\\b|\\bdocker\\s+run\\b[^\\n]*\\s(?P<name>helmunittest/helm-unittest)(?:[:@\\s]|$)|(?:^|[\\s/])(?P<name>bazel)(?:isk)?\\s+(?:-\\S+\\s+)*(?:test|coverage)(?:\\s|$)|(?:^|[\\s/])(?P<name>lein)\\s+(?:with-profiles?\\s+\\S+\\s+)?test(?:\\s|$)|(?:^|[\\s/])(?P<name>wasm-pack)\\s+test(?:\\s|$)|\\b(?P<name>gradlew?)\\s+(?:(?:(?:-x|--exclude-task)(?:\\s+|=)\\S+|-x\\S+|[^\\s-]\\S*|-[^\\sx-]\\S*|--[^\\se]\\S*)\\s+)*[\"']?(?:[^\\s\"'-][^\\s\"']*:|:)?(?:test\\w*UnitTest|connected\\w*AndroidTest|connectedCheck)(?:[\\s\"';]|$)|(?:^|[\\s/])(?P<name>node)\\s+(?:(?:-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--test-(?:reporter|reporter-destination|concurrency|timeout))\\s+\\S+\\s+|-\\S+\\s+)*--test(?:[\\s=]|$)"
     # Commands that build or check without running the tests: Maven's skip
     # properties, Gradle excluding the test task, cargo's and nextest's --no-run, and tox
     # environments that only lint, type-check, document or package. playwright
@@ -220,3 +225,36 @@ rules:
     applyOn: ["Job.Run"]
     categories: ["Unit Tests"]
     regex: "(?:^|[\\s/])opa\\s+test(?:\\s|$)"
+
+  # Turborepo runs named tasks and fails if any task fails. Match a test task
+  # within one invocation, before any arguments forwarded with a bare --.
+  # Existing workspace expansion can supply more specific test evidence.
+  # Keep the option lists in regex and unless aligned with wrapper/node.go.
+  # Options with optional values can stand alone before another flag. In
+  # Turbo 2.10, --force test and --summarize test consume test as a value.
+  - id: "turborepo-test-rule"
+    name: "Turborepo"
+    applyOn: ["Job.Run"]
+    categories: ["Unit Tests"]
+    preferExpansion: true
+    regex: "(?m)^(?:(?:if|elif|while|until|!)[[:blank:]]+)*\
+      (?:(?:npx|bunx|pnpx|(?:pnpm|yarn)(?:[[:blank:]]+(?:exec|dlx))?|npm[[:blank:]]+exec|bun[[:blank:]]+x)[[:blank:]]+\
+      (?:(?:--yes|-y|--no-install|--|(?:--package|-p)(?:[[:blank:]]+|=)\\S+)[[:blank:]]+)*)?\
+      (?:\\S+/)?turbo(?:@[\\w.-]+)?[[:blank:]]+\
+      (?:(?:[\\w@/#:.][\\w@/#:.+-]*|\
+      (?:--(?:log-file|(?:anon-)?profile|force|summarize|env-mode)[[:blank:]]+)*(?:--[\\w-]+=\\S+|\
+      --(?:force|summarize)[[:blank:]]+(?:true|false)|\
+      (?:--(?:filter|cwd|concurrency|cache-dir|output-logs|log-order|env-mode|cache|ui|log-file|(?:anon-)?profile)|-F)[[:blank:]]+[^\\s-]\\S*|\
+      -F\\S+|--(?:affected|only|continue|parallel|no-cache|no-daemon)))[[:blank:]]+)*\
+      (?:[@\\w./-]+#)?test(?::[\\w:-]+)?(?:[[:blank:]]|$)"
+    unless: "^(?:(?:if|elif|while|until|!)[[:blank:]]+)*\
+      (?:(?:npx|bunx|pnpx|(?:pnpm|yarn)(?:[[:blank:]]+(?:exec|dlx))?|npm[[:blank:]]+exec|bun[[:blank:]]+x)[[:blank:]]+\
+      (?:(?:--yes|-y|--no-install|--|(?:--package|-p)(?:[[:blank:]]+|=)\\S+)[[:blank:]]+)*)?\
+      (?:\\S+/)?turbo(?:@[\\w.-]+)?[[:blank:]]+\
+      (?:(?:\
+      (?:--(?:log-file|(?:anon-)?profile|force|summarize|env-mode)[[:blank:]]+)*(?:--[\\w-]+=\\S+|\
+      --(?:force|summarize)[[:blank:]]+(?:true|false)|\
+      (?:--(?:filter|cwd|concurrency|cache-dir|output-logs|log-order|env-mode|cache|ui|log-file|(?:anon-)?profile)|-F)[[:blank:]]+[^\\s-]\\S*|\
+      -F\\S+|--(?:affected|only|continue|parallel|no-cache|no-daemon))[[:blank:]]+)*\
+      (?:prune|gen|generate|ls|query|info|boundaries|link|unlink|login|logout|daemon|telemetry|scan|bin|watch|help|trace|devtools|docs)(?:[[:blank:]]|$)|\
+      (?:(?:[^\\s-]\\S*|--?[\\w]\\S*)[[:blank:]]+)*(?:--(?:dry(?:-run)?|graph|help|version)|-h|-V)(?:[[:blank:]=]|$))"

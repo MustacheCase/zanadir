@@ -235,8 +235,9 @@ func grade(finding *matcher.Finding) (Verdict, string) {
 			}
 			return verdict, repair
 		}
-		// An if: can reference arbitrary context, so it is never interpreted.
-		if job.If != "" || job.JobIf != "" {
+		// An if: can reference arbitrary context, so only one that skips nothing,
+		// or only a bot, is read.
+		if !unconditional(job.If) || !unconditional(job.JobIf) {
 			return Unknown, ""
 		}
 	}
@@ -259,6 +260,31 @@ func grade(finding *matcher.Finding) (Verdict, string) {
 		return verdict, pullRequestRepair(finding.Artifact.Location)
 	}
 	return verdict, ""
+}
+
+// neverSkips matches one part of a condition that skips nothing, or only a bot:
+// a status check that is true while nothing has failed, or a login that is not
+// a bot's. A bot's login ends in [bot], which no person's can.
+var neverSkips = regexp.MustCompile(`^(?:always\(\)|success\(\)|!\s*cancelled\(\)|` +
+	`github\.(?:actor|triggering_actor|event\.pull_request\.user\.login)\s*!=\s*'[^']*\[bot\]')$`)
+
+// expressionMarks takes off the ${{ }} an if: may be written in.
+var expressionMarks = strings.NewReplacer("${{", "", "}}", "")
+
+// unconditional reports whether an if: can be graded as if it were not there:
+// it is empty, or neverSkips reads every part of it. Anything else, a || or a
+// parenthesis included, may skip the control.
+func unconditional(condition string) bool {
+	if condition == "" {
+		return true
+	}
+	condition = expressionMarks.Replace(condition)
+	for _, part := range strings.Split(condition, "&&") {
+		if !neverSkips.MatchString(strings.TrimSpace(part)) {
+			return false
+		}
+	}
+	return true
 }
 
 // platformOf names the CI system a configuration file belongs to, from its path.
@@ -314,7 +340,7 @@ func runIsSwallowed(rule *rules.Rule, job *models.Job) bool {
 	if rule == nil || rule.Regex == nil {
 		return false
 	}
-	run := job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 })
+	run := matcher.RuleRun(job, rule)
 	return shell.Swallowed(run, func(command string) bool { return len(matcher.Commands(command, rule)) > 0 })
 }
 
@@ -378,7 +404,7 @@ func toolSpecific(rule *rules.Rule, job *models.Job, configs map[string]bool, to
 
 	// A step matched by its name or action, with no command of the tool's
 	// own, is read whole.
-	run := job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 })
+	run := matcher.RuleRun(job, rule)
 	commands := []string{run}
 	raw := commands
 	var matched []string
@@ -762,15 +788,68 @@ func Weakened(verdict Verdict) bool {
 	return verdict == Advisory || verdict == Partial
 }
 
-// ByCategory keeps the strongest verdict for each category, and each tool's.
-func ByCategory(findings []*matcher.Finding, merge *Merge) map[string]Assessment {
-	best := make(map[string]Assessment)
-	tools := make(map[string]map[string]*Tool)
-	for _, finding := range findings {
-		if finding == nil {
+// retries maps the finding of a step that retries another to that step's own,
+// when both run the same tool.
+func retries(findings []*matcher.Finding) map[*matcher.Finding]*matcher.Finding {
+	type control struct {
+		category, rule, tool string
+		job                  *models.Job
+	}
+	found := map[control]*matcher.Finding{}
+	for _, f := range findings {
+		if f != nil && f.Job != nil {
+			found[control{f.Category, f.RuleID, f.Tool, f.Job}] = f
+		}
+	}
+	previous := map[*matcher.Finding]*matcher.Finding{}
+	for _, f := range findings {
+		if f == nil || f.Job == nil || f.Job.Retries == nil {
 			continue
 		}
-		verdict, repair := grade(finding)
+		if retried := found[control{f.Category, f.RuleID, f.Tool, f.Job.Retries}]; retried != nil {
+			previous[f] = retried
+		}
+	}
+	return previous
+}
+
+// gradeAttempts judges a step together with the attempts it retries, as one
+// control. A retry runs whenever the attempt before it fails, so its if: skips
+// nothing, and only the last attempt's continue-on-error counts. The weakest
+// attempt decides: one that passes on findings is never retried.
+func gradeAttempts(last *matcher.Finding, previous map[*matcher.Finding]*matcher.Finding) (Verdict, string) {
+	var verdict Verdict
+	var repair string
+	for f := last; f != nil; f = previous[f] {
+		attempt := *f
+		if f != last || previous[f] != nil {
+			job := *f.Job
+			job.ContinueOnError = job.ContinueOnError && f == last
+			if previous[f] != nil {
+				job.If = ""
+			}
+			attempt.Job = &job
+		}
+		if v, r := grade(&attempt); f == last || Worse(v, verdict) {
+			verdict, repair = v, r
+		}
+	}
+	return verdict, repair
+}
+
+// eachControl visits every finding with its own assessment, a step and the
+// attempts it retries as one.
+func eachControl(findings []*matcher.Finding, merge *Merge, visit func(*matcher.Finding, Assessment)) {
+	previous := retries(findings)
+	retried := make(map[*matcher.Finding]bool, len(previous))
+	for _, finding := range previous {
+		retried[finding] = true
+	}
+	for _, finding := range findings {
+		if finding == nil || retried[finding] {
+			continue
+		}
+		verdict, repair := gradeAttempts(finding, previous)
 		candidate := Assessment{Verdict: verdict, Location: finding.Location, Repair: repair,
 			AddTool: verdict == Advisory && finding.Artifact != nil && finding.Artifact.OutsidePipeline}
 		if finding.Artifact != nil && finding.Artifact.Disabled {
@@ -782,14 +861,23 @@ func ByCategory(findings []*matcher.Finding, merge *Merge) map[string]Assessment
 			candidate.Verdict, candidate.Reason, candidate.Repair = Partial, reason, ""
 		}
 		candidate = buildSettings(candidate, finding)
+		visit(finding, candidate)
+	}
+}
+
+// ByCategory keeps the strongest verdict for each category, and each tool's.
+func ByCategory(findings []*matcher.Finding, merge *Merge) map[string]Assessment {
+	best := make(map[string]Assessment)
+	tools := make(map[string]map[string]*Tool)
+	eachControl(findings, merge, func(finding *matcher.Finding, candidate Assessment) {
 		addTool(tools, finding, candidate.Verdict)
 		// Of two equal verdicts, one in the pipeline has the smaller repair.
 		if current, seen := best[finding.Category]; seen && !stronger(candidate.Verdict, current.Verdict) &&
 			(candidate.Verdict != current.Verdict || candidate.AddTool || !current.AddTool) {
-			continue
+			return
 		}
 		best[finding.Category] = candidate
-	}
+	})
 	for category, assessment := range best {
 		assessment.Tools = sortTools(tools[category])
 		best[category] = assessment
@@ -826,7 +914,7 @@ func missedCode(finding *matcher.Finding) string {
 		return ""
 	}
 	var named, covered []string
-	for _, command := range matcher.Commands(job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 }), rule) {
+	for _, command := range matcher.Commands(matcher.RuleRun(job, rule), rule) {
 		for _, flag := range languageFlag.FindAllStringSubmatch(command, -1) {
 			for _, name := range strings.Split(strings.ToLower(flag[1]), ",") {
 				analysed, known := rule.Languages[name]

@@ -61,3 +61,21 @@ steps:
 		"Secrets Detection": Advisory,
 	}, verdicts)
 }
+
+// always() never skips a step, so it says as little as succeeded() does.
+func TestAzureAlwaysGradesLikeNoCondition(t *testing.T) {
+	for condition, expected := range map[string]Verdict{
+		"always()":            Enforcing,
+		"succeeded()":         Enforcing,
+		"succeededOrFailed()": Unknown,
+		"and(always(), eq(variables['Build.Reason'], 'Schedule'))": Unknown,
+	} {
+		verdicts := gradeFile(t, parser.NewAzureParser(), "azure-pipelines.yml", `
+pr: [main]
+steps:
+  - task: VSTest@2
+    condition: `+condition+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], condition)
+	}
+}

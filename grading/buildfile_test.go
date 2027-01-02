@@ -58,7 +58,24 @@ func TestBuildFileSettingsSayWhy(t *testing.T) {
 	assert.Equal(t, "remove `abortOnError false` from build.gradle", got.Repair)
 }
 
+// Every step graded on its own, as compare reads them, sees the build files too.
+func TestBuildFileSettingsReachRuns(t *testing.T) {
+	dir := testrepo.Write(t, map[string]string{
+		".github/workflows/ci.yml": "on: pull_request\njobs:\n  ci:\n    steps:\n      - run: ./gradlew test\n",
+		"build.gradle":             "test { ignoreFailures = true }",
+		"src/test/java/ATest.java": "",
+	})
+	runs := Runs(findingsWithBuildFiles(t, dir), nil)
+	require.Len(t, runs, 1)
+	assert.Equal(t, Advisory, runs[0].Verdict)
+}
+
 func scanWithBuildFiles(t *testing.T, dir string) map[string]Assessment {
+	t.Helper()
+	return ByCategory(findingsWithBuildFiles(t, dir), nil)
+}
+
+func findingsWithBuildFiles(t *testing.T, dir string) []*matcher.Finding {
 	t.Helper()
 	artifacts, err := scanner.NewRepositoryScanner().Scan(dir)
 	require.NoError(t, err)
@@ -71,5 +88,5 @@ func scanWithBuildFiles(t *testing.T, dir string) map[string]Assessment {
 	for _, c := range models.CategoryTitles {
 		findings = append(findings, matcher.NewMatchService().Match(artifacts, rs.GetCategoryRules(c))...)
 	}
-	return ByCategory(findings, nil)
+	return findings
 }

@@ -739,7 +739,7 @@ func TestWeakenedReportsOnlyWhatItShould(t *testing.T) {
 		// Enforcing, so it must not be reported at all.
 		weakFinding("SAST", "/repo/.github/workflows/sast.yml", &models.Job{}),
 		// Unreadable, so the category stays quiet rather than being called weak.
-		weakFinding("SCA", "/repo/.github/workflows/sca.yml", &models.Job{If: "always()"}),
+		weakFinding("SCA", "/repo/.github/workflows/sca.yml", &models.Job{If: "github.event_name == 'push'"}),
 	}
 
 	weaknesses, _ := graded(nil, "/repo", nil, findings, nil, silent)
@@ -1624,6 +1624,103 @@ func TestExecuteComparesWithTheBase(t *testing.T) {
 	assert.ErrorContains(t, h.Execute(&config.Config{Dir: weakened, CompareDir: filepath.Join(base, "missing"), Out: &buf}), "scanning the base")
 	boom := errors.New("disk full")
 	assert.ErrorIs(t, h.Execute(&config.Config{Dir: weakened, CompareDir: base, Output: config.OutputTable, Out: failingWriter{boom}}), boom)
+}
+
+// Swallowing a script that collects its failures and exits 1 is a regression.
+func TestExecuteComparesASwallowedScript(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	checkout := func(run string) string {
+		return testrepo.Write(t, map[string]string{
+			".git/config":              "",
+			"scripts/check.sh":         "set -e\nfailed=()\ngovulncheck ./... || failed+=(root)\nif ((${#failed[@]})); then exit 1; fi\n",
+			".github/workflows/ci.yml": "on: pull_request\njobs:\n  security:\n    runs-on: x\n    steps:\n      - run: " + run + "\n",
+		})
+	}
+	var buf bytes.Buffer
+	err = h.Execute(&config.Config{Dir: checkout("bash scripts/check.sh || true"), CompareDir: checkout("bash scripts/check.sh"), Output: config.OutputTable, Out: &buf})
+	var enforceErr *models.EnforceError
+	require.ErrorAs(t, err, &enforceErr)
+	assert.Contains(t, buf.String(), "SCA was enforcing, now advisory")
+}
+
+// A tool that stops gating is a regression even when another tool, or a cap,
+// keeps the category's verdict from falling.
+func TestExecuteComparesEachTool(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	const (
+		header      = "on: pull_request\njobs:\n  ci:\n    runs-on: x\n    steps:\n"
+		lint        = "      - run: golangci-lint run\n"
+		lintPasses  = "      - run: golangci-lint run || true\n"
+		maybeStatic = "      - if: ${{ inputs.strict }}\n        run: staticcheck ./...\n"
+		static      = "      - run: staticcheck ./...\n"
+		otherLint   = "      - run: golangci-lint run ./tools/...\n"
+		vuln        = "      - run: govulncheck ./...\n"
+		vulnPasses  = "      - run: govulncheck ./... || true\n"
+		release     = "on:\n  push:\n    tags: ['v*']\njobs:\n  ci:\n    runs-on: x\n    steps:\n" + vuln
+	)
+	checkout := func(steps string, more map[string]string) string {
+		dir := t.TempDir()
+		workflows := filepath.Join(dir, ".github", "workflows")
+		require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o755))
+		require.NoError(t, os.MkdirAll(workflows, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(workflows, "ci.yml"), []byte(header+steps), 0o600))
+		for name, content := range more {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+		}
+		return dir
+	}
+	goAndJava := map[string]string{
+		"go.mod":                        "module x\n",
+		"pom.xml":                       "<project/>\n",
+		".github/workflows/release.yml": release,
+	}
+	for _, tt := range []struct {
+		name, base, head string
+		more             map[string]string
+		want, categories string
+	}{
+		{name: "unchanged", base: lint + maybeStatic, head: lint + maybeStatic},
+		{
+			name: "weakened beside an unknown tool", base: lint + maybeStatic, head: lintPasses + maybeStatic,
+			want: "Linter: golangci-lint was enforcing, now advisory (.github/workflows/ci.yml).", categories: "Linter",
+		},
+		{
+			name: "removed beside an unknown tool", base: lint + maybeStatic, head: maybeStatic,
+			want: "Linter: golangci-lint was enforcing, now removed.", categories: "Linter",
+		},
+		{
+			name: "weakened beside an enforcing tool", base: lint + static, head: lintPasses + static,
+			want: "Linter: golangci-lint was enforcing, now advisory (.github/workflows/ci.yml).", categories: "Linter",
+		},
+		{name: "replaced by an enforcing tool", base: lint + maybeStatic, head: static},
+		{name: "from enforcing to unknown", base: static + lint, head: maybeStatic + lint},
+		{
+			name: "one step weakened while another enforces", base: lint + otherLint, head: lintPasses + otherLint,
+			want: "Linter: golangci-lint in \"golangci-lint run\" was enforcing, now advisory (.github/workflows/ci.yml): " +
+				"let golangci-lint's exit status fail the step: drop the `|| …` or the `if` that discards it.", categories: "Linter",
+		},
+		{name: "one of two steps removed", base: lint + otherLint, head: otherLint},
+		{name: "advisory step added", base: lint, head: lint + "      - run: golangci-lint run ./new/... || true\n"},
+		{
+			name: "weakened in a capped category", base: vuln, head: vulnPasses, more: goAndJava,
+			want: "SCA: govulncheck was enforcing, now partial (.github/workflows/ci.yml and .github/workflows/release.yml).", categories: "SCA",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			base := checkout(tt.base, tt.more)
+			err := h.Execute(&config.Config{Dir: checkout(tt.head, tt.more), CompareDir: base, Compare: "main", Output: config.OutputTable, Out: &buf})
+			if tt.want == "" {
+				require.NoError(t, err)
+				assert.Equal(t, "No CI regressions against main.\n", buf.String())
+				return
+			}
+			assert.Equal(t, "1 CI regression against main:\n  "+tt.want+"\n", buf.String())
+			assert.EqualError(t, err, "CI got worse than main in "+tt.categories)
+		})
+	}
 }
 
 // With --required-checks, the base is graded against the same merge settings,

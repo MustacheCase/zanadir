@@ -187,6 +187,10 @@ type scanResult struct {
 	platforms     []string
 	languages     []string
 	gate          *gate.Gate
+	// dir, findings and merge let a comparison grade each step.
+	dir      string
+	findings []*matcher.Finding
+	merge    *grading.Merge
 	// skipped is every category left out of the score: excluded by the
 	// operator or not applicable to the repository.
 	skipped []string
@@ -270,6 +274,9 @@ func (h *Handler) analyse(cfg *config.Config, debugf debugFunc, ignore func(stri
 		platforms:     platforms,
 		languages:     languages,
 		gate:          merge,
+		dir:           cfg.Dir,
+		findings:      findings,
+		merge:         waits,
 		skipped:       skipped,
 	}, nil
 }
@@ -412,7 +419,7 @@ func (h *Handler) Execute(cfg *config.Config) error {
 	coverage := score.Of(result.skipped, len(suggestions))
 	debugf("Coverage score: %s", coverage)
 
-	err = h.OutputService.Response(output.Report{
+	report := output.Report{
 		Suggestions:   suggestions,
 		Format:        cfg.Output,
 		DestPath:      cfg.OutputFile,
@@ -424,11 +431,12 @@ func (h *Handler) Execute(cfg *config.Config) error {
 		Platforms:     result.platforms,
 		Gate:          reportGate(result.gate),
 		Covered:       result.covered,
-	})
-	if err != nil {
+	}
+	if err = h.OutputService.Response(report); err != nil {
 		debugf("Output error: %v", err)
 		return err
 	}
+	h.addStepSummary(cfg, report)
 
 	if cfg.Badge != "" {
 		if err := score.Write(cfg.Badge, coverage); err != nil {
@@ -484,30 +492,38 @@ func (h *Handler) compare(cfg *config.Config, head *scanResult, debugf debugFunc
 		return fmt.Errorf("scanning the base: %w", err)
 	}
 	found := regressions(base, head)
-	err = h.OutputService.Response(output.Report{
+	report := output.Report{
 		Format:   cfg.Output,
 		DestPath: cfg.OutputFile,
 		Writer:   cfg.Out,
 		Compare:  &output.Comparison{Base: cmp.Or(cfg.Compare, cfg.CompareDir), Regressions: found},
-	})
-	if err != nil || len(found) == 0 {
+	}
+	if err = h.OutputService.Response(report); err != nil {
 		return err
+	}
+	h.addStepSummary(cfg, report)
+	if len(found) == 0 {
+		return nil
 	}
 	categories := make([]string, 0, len(found))
 	for _, r := range found {
-		categories = append(categories, r.Category)
+		if !slices.Contains(categories, r.Category) {
+			categories = append(categories, r.Category)
+		}
 	}
 	return models.NewEnforceError(fmt.Sprintf("CI got worse than %s in %s", cmp.Or(cfg.Compare, cfg.CompareDir), strings.Join(categories, ", ")))
 }
 
 // regressions lists the categories head protects less than base: one that
-// lost every tool, or whose verdict fell. Unknown is no evidence either way,
+// lost every tool, or whose verdict fell. In a category whose verdict held, it
+// lists the tools that stopped enforcing. Unknown is no evidence either way,
 // and a category head excludes or has nothing for is not lost.
 func regressions(base, head *scanResult) []output.Regression {
 	headCoverage := make(map[string]output.Coverage, len(head.covered))
 	for _, c := range head.covered {
 		headCoverage[c.Category] = c
 	}
+	baseRuns, headRuns := base.runs(), head.runs()
 	var found []output.Regression
 	for _, was := range base.covered {
 		if slices.Contains(head.skipped, was.Category) {
@@ -520,12 +536,56 @@ func regressions(base, head *scanResult) []output.Regression {
 		}
 		before, after := grading.Verdict(was.Verdict), grading.Verdict(now.Verdict)
 		if before == grading.Unknown || after == grading.Unknown || !grading.Worse(after, before) {
+			found = append(found, toolRegressions(was, now, baseRuns, headRuns)...)
 			continue
 		}
 		regression := output.Regression{Category: was.Category, Was: was.Verdict, Now: now.Verdict}
 		if i := slices.IndexFunc(head.weaknesses, func(w output.Weakness) bool { return w.Category == was.Category }); i >= 0 {
 			w := head.weaknesses[i]
 			regression.Location, regression.Reason, regression.Repair = w.Location, w.Reason, w.Repair
+		}
+		found = append(found, regression)
+	}
+	return found
+}
+
+// toolRegressions lists the tools that were enforcing and are now weaker or
+// gone, which the category's verdict hides when another tool or a cap decides
+// it. A tool that is gone counts as replaced when another became enforcing. Of
+// a tool that still enforces in one step, it lists the steps that stopped.
+func toolRegressions(was, now output.Coverage, baseRuns, headRuns []grading.Run) []output.Regression {
+	enforcing := string(grading.Enforcing)
+	find := func(tools []output.Tool, name string) *output.Tool {
+		i := slices.IndexFunc(tools, func(t output.Tool) bool { return strings.EqualFold(t.Name, name) })
+		if i < 0 {
+			return nil
+		}
+		return &tools[i]
+	}
+	replaced := slices.ContainsFunc(now.Tools, func(t output.Tool) bool {
+		before := find(was.Tools, t.Name)
+		return t.Verdict == enforcing && (before == nil || before.Verdict != enforcing)
+	})
+	var found []output.Regression
+	for _, before := range was.Tools {
+		if before.Verdict != enforcing {
+			continue
+		}
+		regression := output.Regression{Category: was.Category, Tool: before.Name, Was: enforcing}
+		after := find(now.Tools, before.Name)
+		switch {
+		case after == nil && replaced:
+			continue
+		case after == nil:
+			regression.Now = output.ToolRemoved
+		case grading.Weakened(grading.Verdict(after.Verdict)):
+			regression.Now, regression.Location = after.Verdict, strings.Join(after.Locations, " and ")
+		default:
+			weakened := grading.WeakenedRuns(runsOf(baseRuns, was.Category, before.Name), runsOf(headRuns, was.Category, before.Name))
+			if len(weakened) == 0 {
+				continue
+			}
+			describeSteps(&regression, weakened)
 		}
 		found = append(found, regression)
 	}

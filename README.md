@@ -125,6 +125,22 @@ zanadir scan --repo github.com/owner/name --output json
 zanadir fix --dir .
 ```
 
+## In the wild
+
+Since October 2026 we have run zanadir on 63 open-source projects, checked every
+finding by hand, and sent the real ones to the maintainers as an issue. They fixed
+what we reported in 28 of those projects and merged 14 of the 16 pull requests we
+opened to fix their CI. Three of the projects now run zanadir in CI.
+
+What it found most often:
+
+- a security scanner or format check that ran on every push but could never fail
+  the build;
+- a test or lint job that had been red for weeks, so nobody looked at it any more;
+- tests and code scanning that skipped part of the codebase, such as a second
+  language or an Android app;
+- release credentials that reached the install and test steps.
+
 ## Installation
 
 Try it on any public repository without installing anything, in your
@@ -143,6 +159,12 @@ provenance attestation:
 
 ```sh
 gh attestation verify zanadir_<version>_linux_amd64.tar.gz --repo MustacheCase/zanadir
+```
+
+The Docker image has one too, from 0.35.0 on:
+
+```sh
+gh attestation verify oci://docker.io/mustachecase/zanadir:<version> --repo MustacheCase/zanadir
 ```
 
 Or with Homebrew (the tap is this repository) or Go:
@@ -178,7 +200,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: mustachecase/zanadir-action@v1.45
+      - uses: mustachecase/zanadir-action@v1.46
         with:
           dir: .
 ```
@@ -206,7 +228,13 @@ zanadir scan --dir . --compare main
 
 A regression is a category that lost every tool, or whose verdict fell:
 enforcing to partial or advisory, or partial to advisory. Each comes with the
-one-line repair `fix` would print. A move to or from *unknown* is not one,
+one-line repair `fix` would print. When the verdict holds because of another
+tool, a tool that was enforcing and is now weaker or gone is reported by name,
+such as "Linter: golangci-lint was enforcing, now advisory", unless a tool that
+newly enforces the category replaced it. When the tool still enforces in
+another step, the weakened step is named: "Linter: Ruff in "ruff check" was
+enforcing, now advisory". Removing one of several steps that run the same tool
+is not reported. A move to or from *unknown* is not a regression,
 since not knowing is no evidence either way, and neither is a category the
 change makes not applicable. The scan exits non-zero only on a regression,
 so the check stays green on every pull request that leaves CI alone.
@@ -235,7 +263,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: mustachecase/zanadir-action@v1.45
+      - uses: mustachecase/zanadir-action@v1.46
         with:
           dir: .
           compare: ${{ github.event.pull_request.base.sha }}
@@ -282,7 +310,7 @@ different questions, and work well together.
 | --- | --- | --- |
 | Question | How healthy are this project's security practices? | Which CI controls are missing, and can the ones present fail a build? |
 | Scope | 20 checks across the project: branch protection, code review, maintenance, pinned dependencies, token permissions, signed releases, known vulnerabilities, fuzzing and more | 13 categories of CI controls, each matched against the many tools that provide it |
-| Reads | The forge's API: GitHub and GitLab repositories, recent pull requests and check runs | The CI configuration: six CI platforms, the Makefiles, Taskfiles, tox, composite actions and templates its jobs call |
+| Reads | The forge's API: GitHub and GitLab repositories, recent pull requests and check runs | The CI configuration: six CI platforms, the Makefiles, Taskfiles, mise tasks, tox, composite actions and templates its jobs call |
 | SAST, for example | Looks for CodeQL or SonarCloud; its docs note other tools may score low | Recognises Semgrep, CodeQL, gosec, Bandit, Brakeman, SonarQube and others, and grades whether each can fail the build |
 | Result | A 0-10 score per check and overall | Covered or not per category, graded enforcing, partial, advisory or unknown, with fixes |
 
@@ -707,6 +735,12 @@ To publish the report from a GitHub Actions workflow:
 Uncovered categories then appear in the repository's **Security** tab alongside
 your other scanners.
 
+### The job summary
+
+In GitHub Actions, a scan also adds its report in markdown to the run's job
+summary, with one line at the end asking for a star. It needs no flag. When
+`--output-file` already writes to `$GITHUB_STEP_SUMMARY`, nothing is added.
+
 ### Posting the report to a pull request
 
 SARIF puts uncovered categories in the **Security** tab, which people visit
@@ -778,8 +812,8 @@ Three rules keep the number honest:
   directory called `infra`, `k8s` or `charts` is enough to keep it.
   **Workflow Security** needs GitHub Actions or GitLab CI, the formats its
   tools read. A GitLab project is pointed at glsec or poutine, a GitHub one at
-  zizmor, actionlint, Scorecard or poutine, and a CircleCI-only repository is
-  not scored on it. **Agent Skill Security** needs a `SKILL.md` outside
+  zizmor, actionlint, Scorecard, poutine or Harden-Runner, and a CircleCI-only
+  repository is not scored on it. **Agent Skill Security** needs a `SKILL.md` outside
   dependency and test directories; it is credited for Cisco Skill Scanner,
   SkillSpector, Snyk Agent Scan or Ironheights run in CI. To check the skills
   themselves, see [`zanadir skills`](#zanadir-skills).
@@ -1023,7 +1057,9 @@ the control gets worse than its recorded verdict, the scan fails again.
 Some of this is generic. `continue-on-error` defeats any control, and so do
 its shell spellings: `gitleaks detect || true`, `|| echo failed`, and running
 the tool as the condition of an `if` or a `!`. A `|| exit 1` that fails again
-is fine. So does a workflow that only runs on a schedule. The rest is specific
+is fine. So does a workflow that only runs on a schedule. `bash check.sh || true`
+throws away the script's exit status, so every tool in the script is advisory,
+even when the script itself ends in `exit 1`. The rest is specific
 to one tool, and a rule can say so:
 
 ```yaml
@@ -1077,10 +1113,16 @@ as `${{ inputs.args }}` is `unknown`, even if the expression mentions the flag.
 zanadir cannot see an exit code set in a workflow's `env:`, such as
 `TRIVY_EXIT_CODE`, so such a step reads as `advisory`.
 
-Two deliberate silences. An `if:` condition is never interpreted, because it
+Two deliberate silences. An `if:` condition is not interpreted, because it
 can reference arbitrary context and reading one wrong is worse than admitting
-it cannot be read - the control is reported `unknown` instead. And a category
-is judged by its strongest control, so one properly wired scanner keeps the
+it cannot be read - the control is reported `unknown` instead. The exception
+is one that skips nothing, or only a bot: `always()`, `success()`,
+`!cancelled()` and comparisons such as `github.actor != 'dependabot[bot]'`,
+alone or joined by `&&`, grade as if there were no `if:`. So does a retry: a
+step that runs the same tool as an earlier `continue-on-error` step, with
+`if: steps.<id>.outcome == 'failure'`, is graded with it as one control, whose
+last attempt has to be able to fail. And a category is
+judged by its strongest control, so one properly wired scanner keeps the
 category quiet however many weak ones sit beside it.
 
 ### Required checks
@@ -1208,15 +1250,15 @@ named by an expression cannot be read and is skipped.
 | a pipeline whose `pr:` names branches | `enforcing` |
 | `continueOnError: true` on the step or its job | `advisory` |
 | `trigger: none`, `pr: none` and only `schedules:` | `advisory` |
-| any `condition:` other than `succeeded()` | `unknown` |
+| any `condition:` other than `succeeded()` or `always()` | `unknown` |
 | a pipeline with no `pr:` | `unknown` |
 
 With no `pr:`, an Azure Repos pull request is validated by a branch policy
 outside the repository, so the file cannot say whether the pipeline gates it.
-`succeeded()` is ignored because it is the default every step already has. A
-step with `enabled: false` never runs and counts for nothing. Tasks are read
-like actions, with `inputs:` as their inputs, so `SnykSecurityScan` with
-`failOnIssues: false` grades `advisory`.
+`succeeded()` is ignored because it is the default every step already has, and
+`always()` because it never skips one. A step with `enabled: false` never runs
+and counts for nothing. Tasks are read like actions, with `inputs:` as their
+inputs, so `SnykSecurityScan` with `failOnIssues: false` grades `advisory`.
 
 In SARIF a weakened control is a `note`, pointing at the file that produced
 the verdict, while a missing category stays a `warning`.
@@ -1427,6 +1469,12 @@ the map leaves out counts as covering the code, and an empty list
 A rule that also matches on `Artifact.Name` can take `unlessPackage`, a regex
 over the workflow's actions: when one matches, the workflow's steps decide and
 its name does not count (`unlessPackage: '^acme/scan-action'`).
+
+Set `preferExpansion: true` on a `Job.Run` rule for a wrapper such as
+`turbo run test`. When an expanded command matches another command rule in
+the same category, the expanded commands supply the evidence for that
+invocation. If no expanded command matches, the wrapper can still count.
+The option defaults to `false`.
 
 An `exitsZeroUnless` with `input` requires `Job.Package` in `applyOn`; it may
 also include `Job.Run` to grade direct commands. Without `input` or `never`, it

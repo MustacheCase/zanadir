@@ -177,6 +177,16 @@ func failedOutcomes(condition string) []string {
 	return ids
 }
 
+// retriedStep is the id of the step whose failure is all the condition asks
+// for. Its outcome says so, not its conclusion: that is success after
+// continue-on-error, and without it a failure stops the steps that follow.
+func retriedStep(condition string) string {
+	if ids := failedOutcomes(condition); len(ids) == 1 && !strings.Contains(condition, "||") {
+		return ids[0]
+	}
+	return ""
+}
+
 // alwaysFails reports whether a step fails whatever happened before it.
 func alwaysFails(step stepDef) bool {
 	if pkg, _ := parseStepUsageStatement(string(step.Uses)); pkg == "actions/github-script" {
@@ -531,6 +541,7 @@ func (g *GithubParser) parseGithubWorkflow(root, filePath string) (*models.Artif
 		jobEnv := withEnv(wf.Env, job.Env)
 		steps := flatSteps(job.Steps)
 		raised := reraised(steps)
+		retryable := map[string]*models.Job{}
 		for _, step := range steps {
 			record := &models.Job{
 				Name: jobName,
@@ -542,6 +553,12 @@ func (g *GithubParser) parseGithubWorkflow(root, filePath string) (*models.Artif
 				With:            stepInputs(step.With),
 				Env:             withEnv(jobEnv, step.Env),
 				Check:           cmp.Or(job.Name, jobName),
+			}
+			if step.ContinueOnError.condition() == "" {
+				record.Retries = retryable[retriedStep(step.If)]
+			}
+			if step.ID != "" && step.ContinueOnError.always {
+				retryable[step.ID] = record
 			}
 
 			// Tools invoked directly, e.g. "trivy fs .", only appear in Run.
@@ -564,7 +581,9 @@ func (g *GithubParser) parseGithubWorkflow(root, filePath string) (*models.Artif
 				// Wrapper actions such as a retry or a problem matcher take the
 				// command they run as an input.
 				record.Run = cmp.Or(record.With["run"], record.With["command"])
-				switch pkgName {
+				switch strings.ToLower(pkgName) {
+				case cargoDenyAction:
+					record.Run = cargoDenyCommand(record.With)
 				case "goreleaser/goreleaser-action":
 					record.Run = strings.TrimSpace("goreleaser " + record.With["args"])
 				case "pre-commit/action":
@@ -673,6 +692,7 @@ func (c *composites) steps(uses string, caller *models.Job, depth int) []*models
 		record := *caller
 		record.ContinueOnError = caller.ContinueOnError || step.ContinueOnError.always && !raised[step.ID]
 		record.If = joinConditions(caller.If, joinConditions(step.If, step.ContinueOnError.condition()))
+		record.Retries = nil // its If can hold the inner step's condition too
 		record.With = stepInputs(step.With)
 		record.Env = withEnv(caller.Env, step.Env)
 		record.Package, record.Version, record.Run = "", "", stepRun(step)
@@ -684,6 +704,9 @@ func (c *composites) steps(uses string, caller *models.Job, depth int) []*models
 		case step.Uses != "":
 			record.Package, record.Version = parseStepUsageStatement(string(step.Uses))
 			record.Run = cmp.Or(record.With["run"], record.With["command"])
+			if strings.EqualFold(record.Package, cargoDenyAction) {
+				record.Run = cargoDenyCommand(record.With)
+			}
 		default:
 			continue
 		}
@@ -759,6 +782,19 @@ func blackCommand(with map[string]string) string {
 		}
 	}
 	return command
+}
+
+const cargoDenyAction = "embarkstudios/cargo-deny-action"
+
+// cargoDenyCommand is the command cargo-deny-action runs. The checks it is
+// given, in command or command-arguments, decide the category.
+func cargoDenyCommand(with map[string]string) string {
+	arguments, ok := with["arguments"]
+	if !ok {
+		arguments = "--all-features"
+	}
+	command := strings.Join([]string{"cargo deny", arguments, cmp.Or(with["command"], "check"), with["command-arguments"]}, " ")
+	return strings.Join(strings.Fields(command), " ")
 }
 
 // pypiUpload is the twine command gh-action-pypi-publish runs. It attests only

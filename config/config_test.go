@@ -454,3 +454,16 @@ func TestCreateConfigRejectsWhatACompareContradicts(t *testing.T) {
 	_, err := CreateConfig(cmd)
 	assert.ErrorContains(t, err, "is not a directory")
 }
+
+func TestCreateConfigReadsTheJobSummaryPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GITHUB_STEP_SUMMARY", "/github/file_commands/step_summary")
+	cfg, err := CreateConfig(newScanCmd(dir, nil))
+	require.NoError(t, err)
+	assert.Equal(t, "/github/file_commands/step_summary", cfg.StepSummary)
+
+	t.Setenv("GITHUB_STEP_SUMMARY", "")
+	cfg, err = CreateConfig(newScanCmd(dir, nil))
+	require.NoError(t, err)
+	assert.Empty(t, cfg.StepSummary)
+}

@@ -36,6 +36,20 @@ func TestRuleRegexPrecision(t *testing.T) {
 		shouldNotMatch []string
 	}{
 		{
+			ruleID: "phpmd-rule",
+			shouldMatch: []string{
+				"vendor/bin/phpmd simple-jwt-login/ text phpmd.xml",
+				`./vendor/bin/phpmd src/,tests/ text ./phpmd.xml.dist --exclude "src/PhpWord/Shared/PCLZip/*"`,
+				"php vendor/bin/phpmd app/code/core/Mage/ github .phpmd.dist.xml --cache --baseline-file .phpmd.dist.baseline.xml",
+				"php phpmd.phar src ansi cleancode,codesize",
+				"vendor/bin/phpmd --cache src text phpmd.xml",
+			},
+			shouldNotMatch: []string{
+				"cat phpmd.xml", "composer require --dev phpmd/phpmd", "rm -f .cache/.phpmd.result-cache.php",
+				"./phpmd.sh", "phpmd-baseline src", "phpmd --help",
+			},
+		},
+		{
 			ruleID: "sobelow-rule",
 			shouldMatch: []string{
 				"mix sobelow --exit", "mix sobelow --exit medium --skip", "mix sobelow --config",
@@ -571,6 +585,25 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "gh-actions-lock-rule",
+			shouldMatch: []string{
+				"gh actions-lock --verify", "gh actions-lock --verify --quiet", "/usr/bin/gh actions-lock --verify",
+				"gh actions-lock .github/workflows/ci.yml --verify-local", "gh actions-lock --no-fix --json=valid,findings",
+				"gh actions-lock --verify=true",
+			},
+			shouldNotMatch: []string{
+				"gh actions-lock", "gh extension install github/gh-actions-lock --pin v0.4.1", "gh actions-lock --help",
+				"gh actions-lock --relock", "gh actions-lock --verify=false", "mygh actions-lock --verify",
+			},
+		},
+		{
+			ruleID:      "gh-actions-lock-action-rule",
+			shouldMatch: []string{"github/gh-actions-lock", "GitHub/gh-actions-lock"},
+			shouldNotMatch: []string{
+				"acme/gh-actions-lock", "mygithub/gh-actions-lock", "github/gh-actions-lock-extra",
+			},
+		},
+		{
 			ruleID: "skillspector-rule",
 			shouldMatch: []string{
 				"skillspector scan .claude/skills --no-llm --format sarif --output skills.sarif",
@@ -685,6 +718,23 @@ func TestRuleRegexPrecision(t *testing.T) {
 			ruleID:         "pip-audit-rule",
 			shouldMatch:    []string{"pip-audit -r requirements.txt", "pypa/gh-action-pip-audit"},
 			shouldNotMatch: []string{"pip-auditor", "pip install audit"},
+		},
+		{
+			ruleID: "pysentry-rule",
+			shouldMatch: []string{
+				"uvx pysentry-rs",
+				"uv run pysentry-rs",
+				"pysentry-rs --fail-on high",
+				"uvx pysentry-rs@0.5.1 --format sarif --output results.sarif",
+				"~/.cargo/bin/pysentry --fail-on critical .",
+				"nyudenkov/pysentry@v0.5.1",
+			},
+			shouldNotMatch: []string{
+				"pysentry-pre-commit",
+				"cat pysentry.toml",
+				"python pysentry_helper.py",
+				"pysentryish",
+			},
 		},
 		{
 			// "safety" is a common word, so only its sub-commands and action.
@@ -1279,6 +1329,14 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"go test ./...", "go test -race -cover ./...", "npm test", "npm run test",
 				"yarn test", "pnpm run test", "pytest -q", "cargo test --all",
 				"dotnet test", "mvn -B verify test", "gradle clean test",
+				"./gradlew testDebugUnitTest", "./gradlew :app:testReleaseUnitTest lintRelease", "gradle testProdDebugUnitTest",
+				"./gradlew connectedAndroidTest", "./gradlew connectedDebugAndroidTest", "./gradlew connectedCheck",
+				"./gradlew --no-daemon :feature:login:testDebugUnitTest --stacktrace", `bash -c './gradlew testDebugUnitTest'`,
+				"node --test", "node --test tests/*.test.cjs", "node --experimental-strip-types --test src/",
+				"node --import tsx --test src/*.test.ts", "node -r ts-node/register --test", "node --import=tsx --test-reporter=spec --test",
+				"node --test-reporter spec --test", "node --test-reporter spec --test-reporter-destination stdout --test-concurrency 2 --test-timeout 5000 --test src/",
+				"./gradlew build -x testReleaseUnitTest", "./gradlew testDebugUnitTest -x testReleaseUnitTest",
+				"./gradlew -x lint testDebugUnitTest", "./gradlew clean && ./gradlew testDebugUnitTest", `./gradlew ":app:testDebugUnitTest"`,
 				"bundle exec rspec", "npx jest --ci", "mocha spec/", "vitest run", "tox -e py311",
 				"./gradlew test", "./mvnw -B test", "gradle test -x integrationTest", "tox -e lint,py312", "tox",
 				"mvn -Dmaven.test.skip=false test",
@@ -1407,6 +1465,9 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"git clone https://github.com/bats-core/bats-core.git", "npm run combats",
 				"shellcheck --shell bats test/*.bats", "shfmt --language-dialect bats -d test", `print_info "Running Bats in test"`,
 				"php artisan migrate --force", "php artisan route:cache",
+				"./gradlew assembleDebug", "./gradlew compileDebugUnitTestKotlin", "./gradlew assembleDebug -x :app:testReleaseUnitTest",
+				"./gradlew -x testReleaseUnitTest assembleDebug", "./gradlew assembleDebug --exclude-task testDebugUnitTest --exclude-task=testReleaseUnitTest", "./gradlew assembleDebugAndroidTest",
+				"node --test-reporter=spec index.js", "node --test-reporter spec index.js --test", "node scripts/test.js", "node server.js --test", "node --import tsx server.ts --test",
 				"./gradlew assembleRelease --build-cache", "mvn -Dpackage.name=x compile", "mvn dependency:go-offline", "./gradlew publishToMavenLocal", "./gradlew buildEnvironment",
 				"composer validate --strict", "composer run-script lint",
 				"latest", "deploy-latest",
@@ -2672,14 +2733,26 @@ func TestRuleRegexPrecision(t *testing.T) {
 			},
 		},
 		{
+			ruleID: "licensecheck-rule",
+			shouldMatch: []string{
+				"licensecheck", "licensecheck --zero", "licensecheck -0 --format markdown",
+				"uv run licensecheck --zero", "uvx licensecheck@2025.1.0 --zero",
+				"python -m licensecheck --zero", ".venv/bin/licensecheck -0",
+			},
+			shouldNotMatch: []string{
+				"python check-licensecheck.py", "python licensecheck.py", "cat licensecheck.json",
+				"check-licensecheck", "pip-licenses --fail-on GPL",
+			},
+		},
+		{
 			ruleID:         "cargo-deny-licenses-rule",
-			shouldMatch:    []string{"cargo deny check", "cargo deny --all-features check licenses", "cargo-deny check licenses bans", "EmbarkStudios/cargo-deny-action"},
-			shouldNotMatch: []string{"cargo deny init"},
+			shouldMatch:    []string{"cargo deny check", "cargo deny --all-features check licenses", "cargo-deny check licenses bans"},
+			shouldNotMatch: []string{"cargo deny init", "EmbarkStudios/cargo-deny-action"},
 		},
 		{
 			ruleID:         "cargo-deny-advisories-rule",
-			shouldMatch:    []string{"cargo deny check", "cargo deny check advisories", "EmbarkStudios/cargo-deny-action"},
-			shouldNotMatch: []string{"cargo deny fetch"},
+			shouldMatch:    []string{"cargo deny check", "cargo deny check advisories"},
+			shouldNotMatch: []string{"cargo deny fetch", "EmbarkStudios/cargo-deny-action"},
 		},
 		{
 			ruleID:         "dependency-review-rule",
@@ -3141,6 +3214,26 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"docker://oskarstark/php-cs-fixer-ga-extra", "acme/php-cs-fixer-ga",
 				"docker://ghcr.io/php-cs-fixer/php-cs-fixer-extra",
 				"docker://cytopia/php-cs-fixer", "OskarStark/phpstan-ga",
+			},
+		},
+		{
+			ruleID: "rector-rule",
+			shouldMatch: []string{
+				"vendor/bin/rector process --dry-run",
+				"./vendor/bin/rector --dry-run --ansi",
+				"php vendor/bin/rector process --config .rector.php --dry-run",
+				"/imi/vendor/bin/rector process --dry-run",
+				"vendor/bin/rector process -n --no-progress-bar",
+				"rector process src --dry-run",
+			},
+			shouldNotMatch: []string{
+				"./_test/vendor/bin/rector process --config _test/rector.php --no-diffs",
+				"vendor/bin/rector process",
+				"vendor/bin/rector-dry-run",
+				"myrector process --dry-run",
+				"vendor/bin/rector-ci --dry-run",
+				"vendor/bin/rector process --dry-runner",
+				"vendor/bin/rector process\nvendor/bin/php-cs-fixer fix --dry-run",
 			},
 		},
 		{
@@ -3949,6 +4042,112 @@ func TestRuleRegexPrecision(t *testing.T) {
 				"regal new rule",
 			},
 		},
+		{
+			ruleID: "dependency-cruiser-rule",
+			shouldMatch: []string{
+				"depcruise src --config .dependency-cruiser.js",
+				"npx depcruise src",
+				"npx dependency-cruiser --config .dependency-cruiser.cjs src",
+				"node_modules/.bin/depcruise src --output-type err-long",
+				"depcruise -T teamcity src",
+				"npx dependency-cruise src",
+			},
+			shouldNotMatch: []string{
+				"depcruise-baseline src",
+				"depcruise-fmt -T dot result.json",
+				"cat .depcruise-g9-baseline.json",
+				"node scripts/check-depcruise-ratchet.js --check",
+			},
+		},
+		{
+			ruleID: "qlty-rule",
+			shouldMatch: []string{
+				"qlty check",
+				"npx qlty check",
+				"~/.qlty/bin/qlty check --upstream origin/main --no-formatters",
+				"qlty check --all --filter=actionlint,trufflehog",
+				"qlty check --no-fail --no-formatters --sarif .",
+				`qlty check "${scope[@]}"`,
+			},
+			shouldNotMatch: []string{
+				"qlty smells --all",
+				"qlty fmt",
+				"npx qlty coverage",
+				"qlty init --skip-plugins -n",
+				"qlty-check.sh",
+			},
+		},
+		{
+			ruleID: "csharpier-rule",
+			shouldMatch: []string{
+				"dotnet csharpier check .",
+				"dotnet tool run csharpier check .",
+				"csharpier check csharp/",
+				"dotnet csharpier --check .",
+				"dotnet-csharpier --check src",
+				"dotnet csharpier check . >> ../csharpier.log 2>&1",
+				"dotnet csharpier . --check",
+			},
+			shouldNotMatch: []string{
+				"dotnet csharpier format .",
+				"dotnet tool run csharpier format",
+				"dotnet csharpier .",
+				"dotnet build -t:CSharpierFormat",
+				"dotnet csharpier format . && npx prettier --check .",
+				"dotnet csharpier . ; black --check .",
+			},
+		},
+		{
+			ruleID: "cffconvert-rule",
+			shouldMatch: []string{
+				"cffconvert --validate",
+				"cffconvert --infile ./tests/subdirectory/CITATION.cff --validate",
+				"cffconvert -i CITATION.cff -f zenodo -o .zenodo.json",
+				"cffconvert --format bibtex",
+				"./venv/bin/cffconvert --validate",
+				"uvx cffconvert --validate",
+				"uvx cffconvert@2.0.0 --validate",
+				"pipx run cffconvert --validate",
+				"docker run --rm -v $PWD:/app citationcff/cffconvert:2.0.0 --validate",
+				"citation-file-format/cffconvert-github-action",
+				"docker://citationcff/cffconvert:2.0.0",
+			},
+			shouldNotMatch: []string{
+				"cat .github/workflows/cffconvert.yml",
+				"cffconvert==2.0.0",
+				"cp CITATION.cff /tmp/",
+				"git add .zenodo.json",
+				"pre-commit run validate-cff --all-files",
+				"dieghernan/cff-validator",
+			},
+		},
+		{
+			ruleID: "turborepo-test-rule",
+			shouldMatch: []string{
+				"pnpm turbo run test", "npx turbo test", "turbo run build lint test",
+				"turbo run test:unit --filter=./packages/*", "bunx turbo@2.10.2 run test --affected",
+				"turbo run --filter=app test", "turbo run --filter app test", "turbo run @acme/app#test:unit",
+				"turbo run --log-file --filter=app test", "turbo run --log-file --filter app test",
+				"turbo run --no-cache test", "turbo run --no-daemon test",
+				"turbo run --env-mode loose test", "turbo run --ui stream test",
+				"turbo run --cache local:rw test", "turbo run --log-order grouped test",
+				"turbo run --force true test", "turbo run --summarize false test",
+				"turbo run --force --filter app test", "turbo run --summarize --no-daemon test",
+				"turbo run --force=true --summarize=true test", "turbo run test --force",
+				"turbo --cwd . run prune test",
+				"npm exec -- turbo run test -- --dry-run",
+			},
+			shouldNotMatch: []string{
+				"turbo run build", "turbo run lint --filter=test", "turbo run testing", "turbo gen workspace --name test",
+				"git diff -- packages/turbo test", "turbo run build\ndocker build test",
+				"turbo run build -- test", "turbo run build --log-file -- test", "turbo run lint --filter test", "npx -p turbo other-tool test",
+				"turbo run build --log-file test",
+				"turbo run --force test", "turbo run --summarize test",
+				"turbo run --filter test", "turbo run --no-cache --filter test",
+				"turbo run --ui test", "turbo run --cache test", "turbo run --env-mode test",
+				"turbo run --log-order test", "turbo run --no-daemon build -- test",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -3977,6 +4176,10 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 	assert.NoError(t, err)
 
 	for id, excepted := range map[string][]string{
+		"phpmd-rule": {
+			"vendor/bin/phpmd src text phpmd.xml --generate-baseline",
+			"phpmd src text phpmd.xml --update-baseline",
+		},
 		"android-lint-rule": {
 			"./gradlew lintFix",
 			"./gradlew lintAnalyzeDebug",
@@ -3995,6 +4198,14 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 			"pre-commit run buildifier --all-files",
 			"prek run buildifier --all-files",
 			"bazel run //buildifier -- -mode=check -r .",
+		},
+		"dependency-cruiser-rule": {
+			"depcruise src --output-type dot",
+			"npx depcruise src -T archi",
+			"depcruise --output-type=json src",
+			"depcruise src -T plugin:my-reporter.js",
+			"npx depcruise --init",
+			"npx depcruise src --info",
 		},
 		"opengrep-rule":      {"opengrep test rules/", "opengrep --experimental validate rules/"},
 		"sobelow-rule":       {"mix escript.install hex sobelow --force", "mix deps.compile jason sobelow", "mix sobelow --version"},
@@ -4074,6 +4285,12 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 		"ameba-rule": {
 			"crystal build lib/ameba/bin/ameba.cr -o bin/ameba",
 			"shards build ameba",
+		},
+		"turborepo-test-rule": {
+			"turbo prune test --docker", "turbo watch test", "pnpm turbo run test --dry=json",
+			"turbo --cwd . prune test --docker", "pnpm turbo --cwd=. prune test --docker",
+			"turbo --ui stream prune test --docker", "turbo --no-daemon watch test",
+			"turbo run test --graph", "turbo run test --help",
 		},
 	} {
 		rule := findRule(t, rs, id)

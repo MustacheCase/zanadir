@@ -15,6 +15,12 @@ func TestCommands(t *testing.T) {
 	assert.Nil(t, shell.Commands(" \n "))
 }
 
+func TestChainedCommands(t *testing.T) {
+	commands, chained := shell.ChainedCommands("a && b || c; d\ne &&\n  f | g\n\nh")
+	assert.Equal(t, []string{"a", "b", "c", "d", "e", "f", "g", "h"}, commands)
+	assert.Equal(t, []bool{false, true, true, false, false, true, false, false}, chained)
+}
+
 // A bash backtick that opens a substitution has no space before it.
 func TestCommandsJoinPowerShellContinuations(t *testing.T) {
 	assert.Equal(t, []string{"Invoke-Pester   -Path tests   -CI", "echo done"},
@@ -474,6 +480,68 @@ func TestReraises(t *testing.T) {
 	assert.True(t, shell.Reraises("if [ -s report.json ]; then\n  exit 1\nfi"))
 	assert.False(t, shell.Reraises("cat report.json"))
 	assert.False(t, shell.Reraises(""))
+}
+
+func TestDiscardedCommands(t *testing.T) {
+	for script, want := range map[string]bool{
+		"make lint || true":                                           true,
+		"make lint || :":                                              true,
+		"make lint || echo bad >&2":                                   true,
+		"make lint || printf bad\nexit 1":                             true,
+		"make lint || exit 0":                                         true,
+		"make lint || exit 0 # advisory":                              false,
+		"make lint || exit":                                           false,
+		"make lint || exit $?":                                        false,
+		"make lint || exit 0 && failed=1":                             false,
+		"if ! make lint; then exit 0; fi":                             true,
+		"if make lint; then exit 0; fi\nexit 1":                       false,
+		"if make lint; then exit 0; fi\nmake report":                  false,
+		"if make lint; then echo ok; fi":                              true,
+		"make lint":                                                   false,
+		"make lint || exit 1":                                         false,
+		"make lint || echo bad || exit 1":                             false,
+		"make lint || echo bad > failed":                              false,
+		"make lint || echo bad && failed=1":                           false,
+		"make lint || failed=1":                                       false,
+		"make lint || failed=$((failed + 1))\nexit $failed":           false,
+		"make lint || { echo bad; failed=1; }\nexit $failed":          false,
+		"make lint || {\necho bad\nexit 1\n}":                         false,
+		"make lint ||\nexit 1":                                        false,
+		"make lint || die bad":                                        false,
+		"if make lint; then echo ok; else failed=1; fi\nexit 1":       false,
+		"die() { exit 1; }\nif make lint; then echo ok; else die; fi": false,
+		"if ! make lint; then failed=1; fi\n[ $failed = 0 ]":          false,
+		"if ! make lint; then ./fail.sh; fi":                          false,
+		"if make lint; then echo ok; fi || die bad":                   false,
+		"if ! make lint; then exit $((failed + 1)); fi":               false,
+		"if ! make lint; then echo bad; else echo ok; fi":             true,
+		"make lint || echo bad | tee failed.txt":                      false,
+		"make lint || printf -v failed 1":                             false,
+		"make lint || echo '##vso[task.complete result=Failed;]'":     false,
+		"make lint # do not add || true":                              false,
+		"make lint || true\nmake lint":                                false,
+	} {
+		assert.Equal(t, want, shell.DiscardedCommands(script)("make lint"), script)
+	}
+}
+
+func TestDiscard(t *testing.T) {
+	for line, want := range map[string]string{
+		"trivy fs .":                       "trivy fs . || true",
+		"trivy fs . | tee out.txt":         "trivy fs . | tee out.txt || true",
+		"fi":                               "fi || true",
+		"trivy fs . || failed+=(x)":        "trivy fs . || failed+=(x) || true # status discarded",
+		"if ! trivy fs .; then exit 1; fi": "if ! trivy fs .; then exit 1; fi || true # status discarded",
+		"cd app && trivy fs .":             "cd app && trivy fs . || true # status discarded",
+		"trivy fs . || {":                  "trivy fs . || { || true # status discarded",
+		"exit $failed":                     "exit $failed || true # status discarded",
+	} {
+		got := shell.Discard(line)
+		assert.Equal(t, want, got)
+		assert.Equal(t, strings.Contains(line, "trivy"), shell.Swallowed(got+"\nexit 1", func(c string) bool { return strings.HasPrefix(c, "trivy") }), line)
+	}
+	assert.True(t, shell.Swallowed("if trivy fs .; then echo ok; fi\n"+shell.Discard("exit 1"), func(c string) bool { return c == "trivy fs ." }),
+		"a discarded exit raises nothing")
 }
 
 func TestSwallowedReadsALongScriptOnce(t *testing.T) {

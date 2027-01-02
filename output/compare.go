@@ -14,11 +14,21 @@ import (
 // NotCovered is the verdict of a category a change left with no tool.
 const NotCovered = "not covered"
 
+// ToolRemoved is the verdict of a tool a change took out of a category that
+// still has others.
+const ToolRemoved = "removed"
+
 // Regression is a category a change left less protected than its base.
 type Regression struct {
-	Category, Was, Now string
-	Location           string
-	Reason, Repair     string
+	Category string
+	// Tool is set when only this tool got worse, not the category's verdict.
+	Tool           string
+	Was, Now       string
+	Location       string
+	Reason, Repair string
+	// Steps are the commands that got worse while the tool still enforces in
+	// another step.
+	Steps []string
 	// Removed are the base's tools the change took away.
 	Removed []string
 }
@@ -60,6 +70,27 @@ func (r Regression) detail() string {
 	return strings.Join(parts, "; ")
 }
 
+// maxSteps and maxStep keep a changed trigger, which weakens every step of a
+// workflow, to one line.
+const (
+	maxSteps = 3
+	maxStep  = 80
+)
+
+func stepList(steps []string, quote func(string) string) string {
+	if len(steps) == 0 {
+		return ""
+	}
+	shown := make([]string, 0, maxSteps+1)
+	for _, step := range steps[:min(len(steps), maxSteps)] {
+		shown = append(shown, quote(utils.Truncate(step, maxStep)))
+	}
+	if more := len(steps) - maxSteps; more > 0 {
+		shown = append(shown, fmt.Sprintf("%d more", more))
+	}
+	return " in " + joinNames(shown)
+}
+
 func joinNames(names []string) string {
 	if len(names) < 2 {
 		return strings.Join(names, "")
@@ -81,7 +112,11 @@ func comparisonText(w io.Writer, c Comparison) error {
 		return err
 	}
 	for _, r := range c.Regressions {
-		line := fmt.Sprintf("%s was %s, now %s", r.Category, r.Was, r.Now)
+		subject := r.Category
+		if r.Tool != "" {
+			subject += ": " + r.Tool + stepList(r.Steps, func(step string) string { return `"` + step + `"` })
+		}
+		line := fmt.Sprintf("%s was %s, now %s", subject, r.Was, r.Now)
 		if r.Location != "" {
 			line += " (" + r.Location + ")"
 		}
@@ -104,7 +139,11 @@ func comparisonMarkdown(w io.Writer, c Comparison) error {
 		fmt.Fprintf(&b, "This change weakens CI against %s:\n\n", markdown.Code(c.Base))
 	}
 	for _, r := range c.Regressions {
-		fmt.Fprintf(&b, "- %s was %s, now **%s**", markdown.Code(r.Category), markdown.Text(r.Was), markdown.Text(r.Now))
+		subject := markdown.Code(r.Category)
+		if r.Tool != "" {
+			subject += ": " + markdown.Code(r.Tool) + stepList(r.Steps, markdown.Code)
+		}
+		fmt.Fprintf(&b, "- %s was %s, now **%s**", subject, markdown.Text(r.Was), markdown.Text(r.Now))
 		if r.Location != "" {
 			fmt.Fprintf(&b, " in %s", markdown.Code(r.Location))
 		}
@@ -120,11 +159,13 @@ func comparisonMarkdown(w io.Writer, c Comparison) error {
 
 type jsonRegression struct {
 	Category string   `json:"category"`
+	Tool     string   `json:"tool,omitempty"`
 	Was      string   `json:"was"`
 	Now      string   `json:"now"`
 	Location string   `json:"location,omitempty"`
 	Reason   string   `json:"reason,omitempty"`
 	Repair   string   `json:"repair,omitempty"`
+	Steps    []string `json:"steps,omitempty"`
 	Removed  []string `json:"removed,omitempty"`
 }
 

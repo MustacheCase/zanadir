@@ -375,3 +375,56 @@ func TestWrappedBuildToolsAreFollowed(t *testing.T) {
 	assert.Nil(t, expand(t, files, "command -v make"), "command -v runs nothing")
 	assert.Nil(t, expand(t, files, "timeout --frobnicate 5 make lint"), "an unknown option is not guessed")
 }
+
+func TestTaskExpandsStaticVars(t *testing.T) {
+	files := map[string]string{"Taskfile.yml": `version: '3'
+vars:
+  TOOL_DIR: .tool
+  GOLANGCI_LINT: '{{ .TOOL_DIR }}/golangci-lint'
+  BOUNCER: '{{ .TOOL_DIR }}/bouncer'
+  DYNAMIC: {sh: 'echo do-not-run'}
+  LOOP: '{{ .LOOP }}'
+tasks:
+  lint:
+    cmds: ['{{ .GOLANGCI_LINT }} run --tests=false']
+  licenses: '{{.BOUNCER}} check ./...'
+  override:
+    vars: {TOOL_DIR: bin}
+    cmd: '{{ .GOLANGCI_LINT }} run'
+  unknown: 'echo x{{ .DYNAMIC }}{{ .MISSING }}y'
+  cycle: 'echo {{ .LOOP }}'
+  template: 'echo {{ .TOOL_DIR | quote }}'
+  loop:
+    cmds:
+      - for: [a, b]
+        cmd: 'golangci-lint run {{.ITEM}}'
+`}
+	assert.Equal(t, []string{".tool/golangci-lint run --tests=false"}, expand(t, files, "task lint"))
+	assert.Equal(t, []string{".tool/bouncer check ./..."}, expand(t, files, "task licenses"))
+	assert.Equal(t, []string{"bin/golangci-lint run"}, expand(t, files, "task override"))
+	assert.Equal(t, []string{"echo xy"}, expand(t, files, "task unknown"))
+	assert.Equal(t, []string{"echo {{ .LOOP }}"}, expand(t, files, "task cycle"))
+	assert.Equal(t, []string{"echo {{ .TOOL_DIR | quote }}"}, expand(t, files, "task template"))
+	assert.Equal(t, []string{"golangci-lint run {{.ITEM}}"}, expand(t, files, "task loop"))
+}
+
+func TestTaskExpandsTaskOnlyVars(t *testing.T) {
+	files := map[string]string{"Taskfile.yml": `version: '3'
+tasks:
+  lint:
+    vars: {TOOL_DIR: bin}
+    cmd: '{{ .TOOL_DIR }}/golangci-lint run'
+`}
+	assert.Equal(t, []string{"bin/golangci-lint run"}, expand(t, files, "task lint"))
+}
+
+func TestTaskRejectsOversizedExpansion(t *testing.T) {
+	// maxExpanded is 1 MiB; the command plus this variable exceeds the bound.
+	files := map[string]string{"Taskfile.yml": fmt.Sprintf(`version: '3'
+vars:
+  LARGE: '%s'
+tasks:
+  lint: 'echo {{ .LARGE }}'
+`, strings.Repeat("x", 1<<20))}
+	assert.Nil(t, expand(t, files, "task lint"))
+}

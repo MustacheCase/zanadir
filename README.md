@@ -966,14 +966,16 @@ A build file can also turn a check's failure off, so zanadir reads Surefire's
 step runs. A control is `advisory` when no module the command checks can fail
 the build, `partial` when only some can, and `unknown` when it cannot tell: a
 setting under a profile that may not be active, or a Failsafe that still fails
-the build:
+the build. A module whose `pom.xml` cannot be read does not make it `unknown` on
+its own:
 
 ```
   Unit Tests is partial (.github/workflows/ci.yml): core/pom.xml sets `<testFailureIgnore>true</testFailureIgnore>`, so test failures in 1 of 2 modules do not fail the build
 ```
 
 It reads `pom.xml` from the step's working directory down. Parents above it are
-not read. A command with `-am`, `-amd`, `-rf` or `-r` is left as it is graded,
+not read. When `make -C` or another wrapper runs Maven in another directory, its
+POMs are read only if the wrapper is the whole step. A command with `-am`, `-amd`, `-rf` or `-r` is left as it is graded,
 since the modules it builds cannot be told.
 
 SCA is also held to the repository's detected ecosystems. If an enforcing

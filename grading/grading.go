@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -885,14 +886,44 @@ func buildSettings(a Assessment, finding *matcher.Finding) Assessment {
 		return a
 	}
 	matches := func(command string) bool { return len(matcher.Commands(command, rule)) > 0 }
-	run := job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 })
-	check := finding.Artifact.BuildFiles.Check(rule.BuildSetting, job.WorkingDirectory, run, matches)
+	dir, run, ok := buildRun(job, matches)
+	if !ok {
+		return a
+	}
+	check := finding.Artifact.BuildFiles.Check(rule.BuildSetting, dir, run, matches)
 	// A setting that stops every failure outweighs any other verdict; one that
 	// stops some only matters to a control otherwise enforcing.
 	if verdict := Verdict(check.Verdict); verdict == Advisory || verdict != "" && a.Verdict == Enforcing {
 		a.Verdict, a.Reason, a.Repair = verdict, check.Reason, check.Repair
 	}
 	return a
+}
+
+// buildRun is the script whose build files are read and the directory it
+// starts in. It is false when a wrapper runs a matching command in another
+// directory, as make -C does, beside other commands of the step.
+func buildRun(job *models.Job, matches func(string) bool) (string, string, bool) {
+	home := path.Clean("./" + filepath.ToSlash(job.WorkingDirectory))
+	var away []string
+	for _, followed := range job.Followed {
+		var dirs []string
+		for i, dir := range followed.Dirs {
+			if matches(followed.Expansion[i]) {
+				dirs = append(dirs, dir)
+			}
+		}
+		if !slices.ContainsFunc(dirs, func(dir string) bool { return dir != home }) {
+			continue
+		}
+		// A step that is only the wrapper is read as what it expands to.
+		expansion := strings.Join(followed.Expansion, "\n")
+		written, whole := strings.CutSuffix(job.Run, "\n"+expansion)
+		if whole && strings.TrimSpace(written) == strings.TrimSpace(followed.Command) && len(slices.Compact(dirs)) == 1 {
+			return dirs[0], expansion, true
+		}
+		away = append(away, dirs...)
+	}
+	return job.WorkingDirectory, job.RuleRunFor(matches), len(away) == 0
 }
 
 var languageFlag = regexp.MustCompile(`(?i)--language[= ](\S+)`)

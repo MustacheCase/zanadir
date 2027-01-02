@@ -109,6 +109,9 @@ type Job struct {
 type FollowedCommand struct {
 	Command   string
 	Expansion []string
+	// Dirs is the directory each line of Expansion runs in, relative to the
+	// repository root. Nil when all run where Command does.
+	Dirs []string
 }
 
 // RuleRunFor removes a followed wrapper when matchesExpansion accepts one of

@@ -31,6 +31,7 @@ type Expander struct {
 
 	seen     map[string]bool
 	lines    []string
+	dirs     []string
 	followed []FollowedCommand
 	depth    int
 	// ignoring counts the wrappers, around what is being followed, that
@@ -48,6 +49,9 @@ type Expander struct {
 type FollowedCommand struct {
 	Command   string
 	Expansion []string
+	// Dirs is the directory each line of Expansion runs in, relative to the
+	// repository root. Nil when all run where Command does.
+	Dirs []string
 }
 
 // HookMark starts a command a pre-commit hook runs. pre-commit fails a hook
@@ -80,7 +84,7 @@ func (e *Expander) Expand(script string) string {
 // ExpandIn is Expand for a script that starts in dir, relative to the
 // repository root. A dir outside the repository is read as the root.
 func (e *Expander) ExpandIn(dir, script string) string {
-	e.seen, e.lines, e.followed = map[string]bool{}, nil, nil
+	e.seen, e.lines, e.dirs, e.followed = map[string]bool{}, nil, nil, nil
 	start, ok := e.within(e.root, dir)
 	if !ok {
 		start = e.root
@@ -140,7 +144,8 @@ func (e *Expander) script(dir, script string) {
 		e.ignored(e.discarded || swallowed(command), func() { e.follow(dir, words) })
 		e.discarded = outer
 		if len(e.lines) > before {
-			e.followed = append(e.followed, FollowedCommand{Command: command, Expansion: slices.Clone(e.lines[before:])})
+			e.followed = append(e.followed, FollowedCommand{Command: command,
+				Expansion: slices.Clone(e.lines[before:]), Dirs: e.elsewhere(dir, before)})
 		}
 	}
 }
@@ -230,7 +235,23 @@ func (e *Expander) emit(dir, command string) {
 		line += " || true"
 	}
 	e.lines = append(e.lines, line)
+	e.dirs = append(e.dirs, dir)
 	e.script(dir, command)
+}
+
+// elsewhere is the directory of each line from first on, relative to the root,
+// or nil when all of them run in dir.
+func (e *Expander) elsewhere(dir string, first int) []string {
+	if !slices.ContainsFunc(e.dirs[first:], func(d string) bool { return d != dir }) {
+		return nil
+	}
+	var dirs []string
+	for _, d := range e.dirs[first:] {
+		// within has already kept every one of them under the root.
+		rel, _ := filepath.Rel(e.root, d)
+		dirs = append(dirs, filepath.ToSlash(rel))
+	}
+	return dirs
 }
 
 // ignored follows what do emits as a wrapper that discards its failure, so

@@ -85,6 +85,8 @@ type invocation struct {
 	only []string
 	// integration is a Maven phase that runs Failsafe's tests too.
 	integration bool
+	// verifies is set by the goal that fails the build on Failsafe's results.
+	verifies bool
 	// profiles and properties are Maven's -P and -D.
 	profiles   []string
 	properties map[string]string
@@ -115,6 +117,11 @@ func (f *Files) Check(kind, workingDirectory, run string, match func(string) boo
 		words = shell.Invoked(words)
 		if words[0] == "cd" || words[0] == "pushd" {
 			dir, known = changeDir(dir, known, words[1:])
+			continue
+		}
+		// Where popd goes back to isn't followed.
+		if words[0] == "popd" {
+			known = false
 			continue
 		}
 		if !match(command) {
@@ -220,7 +227,7 @@ func verdict(modules []module) models.BuildCheck {
 	seen := map[string]bool{}
 	var files []string
 	var first setting
-	total, weak, doubtful := 0, 0, 0
+	total, weak, doubtful, unread := 0, 0, 0, 0
 	for _, m := range modules {
 		key := m.dir + "\x00" + fmt.Sprint(m.state) + m.file
 		if seen[key] {
@@ -237,16 +244,23 @@ func verdict(modules []module) models.BuildCheck {
 				files = append(files, m.file)
 			}
 		case unclear:
-			doubtful++
+			if m.unread {
+				unread++
+			} else {
+				doubtful++
+			}
 		}
 	}
 	check := models.BuildCheck{}
 	switch {
 	case total > 0 && weak == total:
 		check.Verdict = "advisory"
-	case weak > 0 && weak+doubtful < total:
+	case weak > 0 && weak+doubtful+unread < total:
 		check.Verdict = "partial"
-	case weak+doubtful > 0:
+	// With nothing ignored, a module known to fail the build keeps the grade,
+	// and an unread one is no reason to doubt it: unknown would stop compare
+	// from reporting a change to this control.
+	case weak > 0 || doubtful > 0 && doubtful+unread == total:
 		return models.BuildCheck{Verdict: "unknown"}
 	default:
 		return check

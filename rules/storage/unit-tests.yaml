@@ -55,7 +55,7 @@ rules:
     # -Dmaven.test.failure.ignore (bare, or =true in any case) runs the tests and reports
     # failures, but Maven exits 0 (#861).
     weakenedWhen:
-      - runMatches: "(?:^|\\s)[\"']?-Dmaven\\.test\\.failure\\.ignore(?:=(?i:true))?[\"']?(?:\\s|$)"
+      - runMatches: "(?:^|\\s)[\"']?(?:-D\\s*|--define(?:=|\\s+))maven\\.test\\.failure\\.ignore(?:=(?i:true))?[\"']?(?:\\s|$)"
         verdict: "advisory"
     # The same setting in pom.xml.
     buildSetting: "test-failures"

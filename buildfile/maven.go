@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"io"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -51,21 +52,32 @@ func parseMaven(dir string, words []string) (invocation, bool) {
 			inv.profiles = append(inv.profiles, strings.Split(value, ",")...)
 			continue
 		}
+		if value, ok := option(words, &i, "-D", "--define"); ok {
+			inv.define(value)
+			continue
+		}
 		switch {
 		case strings.HasPrefix(word, "-P"):
 			inv.profiles = append(inv.profiles, strings.Split(word[2:], ",")...)
 		case strings.HasPrefix(word, "-D"):
-			name, value, found := strings.Cut(word[2:], "=")
-			if !found {
-				value = "true"
-			}
-			inv.properties[name] = unquote(value)
+			inv.define(word[2:])
 		case slices.Contains(testPhases, word) || word == "surefire:test":
 			tests = true
 			inv.integration = inv.integration || slices.Contains(integrationPhases, word)
+		case word == "failsafe:verify":
+			inv.integration, inv.verifies = true, true
 		}
 	}
 	return inv, tests
+}
+
+// define sets a property written as name=value, or as a name alone for true.
+func (inv *invocation) define(property string) {
+	name, value, found := strings.Cut(property, "=")
+	if !found {
+		value = "true"
+	}
+	inv.properties[name] = unquote(value)
 }
 
 // reshapes reports whether a flag adds or drops modules in a way that cannot
@@ -127,8 +139,9 @@ type declared struct {
 	// surefire is testFailureIgnore, "" when unset.
 	surefire, surefireFile string
 	properties             map[string]setting
-	// doubt is set by a profile whose activation cannot be told.
-	doubt bool
+	// maybe is what is declared if a profile whose activation cannot be told
+	// is active, one entry for each such profile.
+	maybe []declared
 	// executions are testFailureIgnore of the runs besides default-test.
 	executions []string
 	// failsafe is set when Failsafe is declared, with its testFailureIgnore.
@@ -137,6 +150,9 @@ type declared struct {
 }
 
 func (d *declared) read(file string, props properties, build pomBuild) {
+	for i := range d.maybe {
+		d.maybe[i].read(file, props, build)
+	}
 	for _, p := range props.Items {
 		d.properties[p.XMLName.Local] = setting{file: file, text: strings.TrimSpace(p.Value)}
 	}
@@ -167,9 +183,33 @@ func (d *declared) read(file string, props properties, build pomBuild) {
 	}
 }
 
-// failures resolves testFailureIgnore as Surefire would: the plugin's
-// configuration, else the property it defaults to.
+// clone copies d, so reading more into the copy leaves d as it was.
+func (d *declared) clone() declared {
+	c := *d
+	c.properties = map[string]setting{}
+	maps.Copy(c.properties, d.properties)
+	c.maybe = nil
+	for i := range d.maybe {
+		c.maybe = append(c.maybe, d.maybe[i].clone())
+	}
+	return c
+}
+
+// failures is what the module does with test failures, unclear when a profile
+// that may be active would change it.
 func (d *declared) failures(inv invocation) setting {
+	result := d.resolve(inv)
+	for i := range d.maybe {
+		if d.maybe[i].resolve(inv).state != result.state {
+			return setting{state: unclear}
+		}
+	}
+	return result
+}
+
+// resolve reads testFailureIgnore as Surefire would: the plugin's
+// configuration, else the property it defaults to.
+func (d *declared) resolve(inv invocation) setting {
 	value, file := d.surefire, d.surefireFile
 	text := "<testFailureIgnore>" + value + "</testFailureIgnore>"
 	name, reference := strings.CutPrefix(value, "${")
@@ -200,11 +240,11 @@ func (d *declared) failures(inv invocation) setting {
 	switch {
 	case slices.ContainsFunc(d.executions, differs):
 		return setting{state: unclear}
-	case ignoring && inv.integration && d.failsafe && !d.failsafeIgnores(inv):
+	case ignoring && inv.integration && (d.failsafe || inv.verifies) && !d.failsafeIgnores(inv):
 		return setting{state: unclear}
 	case ignoring:
 		return setting{state: ignored, file: file, text: text}
-	case d.doubt || strings.Contains(value, "${"):
+	case strings.Contains(value, "${"):
 		return setting{state: unclear}
 	}
 	return setting{state: fails}
@@ -212,7 +252,7 @@ func (d *declared) failures(inv invocation) setting {
 
 // failsafeIgnores reports whether integration test failures are ignored too.
 func (d *declared) failsafeIgnores(inv invocation) bool {
-	if _, skipped := inv.properties["skipITs"]; skipped {
+	if strings.EqualFold(inv.properties["skipITs"], "true") {
 		return true
 	}
 	if d.failsafeValue != "" {
@@ -254,27 +294,27 @@ func (f *Files) mavenModules(fsys fs.FS, inv invocation) []module {
 			return
 		}
 		inherited := known[strings.TrimSpace(p.Parent)]
-		here := inherited
-		here.properties = map[string]setting{}
-		for name, value := range inherited.properties {
-			here.properties[name] = value
-		}
+		here := inherited.clone()
 		here.read(file, p.Properties, p.Build)
 		// Clipped: appending a profile's modules must not write into the cached POM.
 		children := slices.Clip(p.Modules)
-		for _, profile := range p.Profiles {
+		var conditional []int
+		for i, profile := range p.Profiles {
 			byDefault := profile.Activation != nil && strings.TrimSpace(profile.Activation.ByDefault) == "true"
 			switch {
 			case slices.Contains(inv.profiles, strings.TrimSpace(profile.ID)) || byDefault && len(inv.profiles) == 0:
 				here.read(file, profile.Properties, profile.Build)
 				children = append(children, profile.Modules...)
 			case profile.Activation != nil && !byDefault:
-				maybe := declared{properties: map[string]setting{}}
-				maybe.read(file, profile.Properties, profile.Build)
-				if maybe.failures(inv).state != fails {
-					here.doubt = true
-				}
+				conditional = append(conditional, i)
 			}
+		}
+		// Each is read over everything that is sure to be active.
+		for _, i := range conditional {
+			with := here.clone()
+			with.maybe = nil
+			with.read(file, p.Profiles[i].Properties, p.Profiles[i].Build)
+			here.maybe = append(here.maybe, with)
 		}
 
 		if id := strings.TrimSpace(p.ArtifactID); id != "" {
@@ -298,11 +338,12 @@ func (f *Files) mavenModules(fsys fs.FS, inv invocation) []module {
 	}
 	walk(path.Join(inv.dir, "pom.xml"), false)
 
-	// A module without tests counts only when no module has any.
+	// A module without tests counts only when no module has any. An unread one
+	// may have them, which is not enough to leave the others out.
 	tested := slices.DeleteFunc(slices.Clone(modules), func(m module) bool {
 		return !m.unread && !isDir(fsys, path.Join(m.dir, "src", "test"))
 	})
-	if len(tested) > 0 {
+	if slices.ContainsFunc(tested, func(m module) bool { return !m.unread }) {
 		return tested
 	}
 	return modules

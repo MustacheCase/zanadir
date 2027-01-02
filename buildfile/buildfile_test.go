@@ -33,7 +33,12 @@ func execution(id string) string {
 		"</id><configuration><testFailureIgnore>true</testFailureIgnore></configuration></execution></executions></plugin></plugins></build>"
 }
 
+func conditional(body string) string {
+	return "<profiles><profile><id>ci</id><activation><property><name>env.CI</name></property></activation>" + body + "</profile></profiles>"
+}
+
 func TestMavenSettings(t *testing.T) {
+	const failsafe = "<plugin><artifactId>maven-failsafe-plugin</artifactId></plugin>"
 	property := "<properties><maven.test.failure.ignore>true</maven.test.failure.ignore></properties>"
 	for _, tt := range []struct {
 		name, run, body, want string
@@ -69,6 +74,17 @@ func TestMavenSettings(t *testing.T) {
 		{"another property on the command line", "mvn test -DignoreTests=true", surefire("${ignoreTests}"), "advisory"},
 		{"another property turned off", "mvn test -DignoreTests=false", surefire("${ignoreTests}"), ""},
 		{"flag in capitals", "mvn test -Dmaven.test.failure.ignore=TRUE", "", ""},
+		{"integration tests not skipped", "mvn verify -DskipITs=false", strings.Replace(surefire("true"), "<plugins>", "<plugins>"+failsafe, 1), "unknown"},
+		{"failsafe goals", "mvn package failsafe:integration-test failsafe:verify", strings.Replace(surefire("true"), "<plugins>", "<plugins>"+failsafe, 1), "unknown"},
+		{"failsafe goal on the command line only", "mvn package failsafe:verify", surefire("true"), "unknown"},
+		{"conditional profile turns it off", "mvn test", surefire("true") + conditional(surefire("false")), "unknown"},
+		{"conditional profile agrees", "mvn test", surefire("true") + conditional(surefire("true")), "advisory"},
+		{"conditional property turns it off", "mvn test", "<properties><skipIt>true</skipIt></properties>" + surefire("${skipIt}") +
+			conditional("<properties><skipIt>false</skipIt></properties>"), "unknown"},
+		{"spaced property", "mvn test -D ignoreTests=false", surefire("${ignoreTests}"), ""},
+		{"long property", "mvn test --define ignoreTests=true", surefire("${ignoreTests}"), "advisory"},
+		{"long property with equals", "mvn test --define=ignoreTests=false", surefire("${ignoreTests}"), ""},
+		{"popd", "pushd sub\npopd\nmvn test", surefire("true"), ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := check(t, models.TestFailures, tt.run, map[string]string{"pom.xml": pomFile(tt.body)})
@@ -220,4 +236,40 @@ func TestBuildFilesAreParsedOnce(t *testing.T) {
 	require.Equal(t, "advisory", files.Check(models.TestFailures, "", "mvn test", all).Verdict)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "pom.xml"), nil, 0o600))
 	assert.Equal(t, "advisory", files.Check(models.TestFailures, "", "mvn test", all).Verdict)
+}
+
+func TestMavenUnreadableModule(t *testing.T) {
+	const modules = "<modules><module>a</module><module>b</module></modules>"
+	for _, tt := range []struct{ name, root, a, want string }{
+		{"beside one that fails", modules, pomFile(""), ""},
+		{"alone", modules, "", ""},
+		{"beside a conditional one and one that fails", "<modules><module>a</module><module>b</module><module>c</module></modules>",
+			pomFile(conditional(surefire("true"))), ""},
+		{"beside one that ignores", modules, pomFile(surefire("true")), "unknown"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			files := map[string]string{"pom.xml": pomFile(tt.root), "b/pom.xml": "<project>", "c/pom.xml": pomFile("")}
+			if tt.a != "" {
+				files["a/pom.xml"] = tt.a
+			}
+			assert.Equal(t, tt.want, check(t, models.TestFailures, "mvn test", files).Verdict)
+		})
+	}
+}
+
+// A module inherits what its parent's conditional profile may change, and its
+// own configuration still comes first.
+func TestMavenInheritedConditionalProfile(t *testing.T) {
+	root := pomFile("<artifactId>root</artifactId><modules><module>a</module></modules>" + conditional(surefire("true")))
+	for _, tt := range []struct{ name, body, want string }{
+		{"inherited", "", "unknown"},
+		{"overridden", surefire("false"), ""},
+	} {
+		got := check(t, models.TestFailures, "mvn test", map[string]string{
+			"pom.xml":           root,
+			"a/pom.xml":         pomFile("<parent><artifactId>root</artifactId></parent>" + tt.body),
+			"a/src/test/A.java": "",
+		})
+		assert.Equal(t, tt.want, got.Verdict, tt.name)
+	}
 }

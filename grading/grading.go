@@ -860,6 +860,7 @@ func eachControl(findings []*matcher.Finding, merge *Merge, visit func(*matcher.
 		if reason := missedCode(finding); reason != "" && candidate.Verdict == Enforcing {
 			candidate.Verdict, candidate.Reason, candidate.Repair = Partial, reason, ""
 		}
+		candidate = buildSettings(candidate, finding)
 		visit(finding, candidate)
 	}
 }
@@ -882,6 +883,24 @@ func ByCategory(findings []*matcher.Finding, merge *Merge) map[string]Assessment
 		best[category] = assessment
 	}
 	return best
+}
+
+// buildSettings weakens a control whose build files let its failures pass.
+func buildSettings(a Assessment, finding *matcher.Finding) Assessment {
+	rule, job := finding.Rule, finding.Job
+	if a.Verdict == Advisory || rule == nil || rule.BuildSetting == "" || job == nil ||
+		finding.Artifact == nil || finding.Artifact.BuildFiles == nil {
+		return a
+	}
+	matches := func(command string) bool { return len(matcher.Commands(command, rule)) > 0 }
+	run := job.RuleRunFor(func(expanded string) bool { return len(matcher.Commands(expanded, rule)) > 0 })
+	check := finding.Artifact.BuildFiles.Check(rule.BuildSetting, job.WorkingDirectory, run, matches)
+	// A setting that stops every failure outweighs any other verdict; one that
+	// stops some only matters to a control otherwise enforcing.
+	if verdict := Verdict(check.Verdict); verdict == Advisory || verdict != "" && a.Verdict == Enforcing {
+		a.Verdict, a.Reason, a.Repair = verdict, check.Reason, check.Repair
+	}
+	return a
 }
 
 var languageFlag = regexp.MustCompile(`(?i)--language[= ](\S+)`)

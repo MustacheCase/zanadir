@@ -211,6 +211,7 @@ func resetTo(dir string) error {
 // A web page cannot fetch the archive (codeload sends it no CORS header), so
 // remote_js.go turns the fallback off.
 var (
+	maxBuildFiles   = 200
 	maxFetches      = 1000
 	archiveFallback = true
 )
@@ -254,8 +255,9 @@ func fetchFiles(ctx context.Context, repo Repository, token, dir string, opts Op
 		skills = findSkills(tree.Tree)
 	}
 
-	var fetches []fetch
-	files, kept, heads := 0, int64(0), int64(0)
+	var fetches, builds []fetch
+	deep := deepBuildFiles(tree.Tree)
+	files, kept, heads, buildBytes := 0, int64(0), int64(0), int64(0)
 	for _, entry := range tree.Tree {
 		first, _, _ := strings.Cut(entry.Path, "/")
 		if entry.Type != "blob" || entry.Mode == "120000" || strings.EqualFold(first, ".git") {
@@ -271,8 +273,14 @@ func fetchFiles(ctx context.Context, repo Repository, token, dir string, opts Op
 		var size int64
 		switch contentOf(entry.Path, skills) {
 		case whole:
-			if entry.Size <= maxFileBytes {
+			if entry.Size <= maxFileBytes && (!deep[entry.Path] || skills.holds(entry.Path)) {
 				size = entry.Size
+			}
+			// Build files wait until everything else has had its share of the limits.
+			if size > 0 && isBuildFile(entry.Path) && !skills.holds(entry.Path) {
+				builds = append(builds, fetch{entry.Path, target, size})
+				buildBytes += size
+				continue
 			}
 			if kept += size; kept > maxKeptBytes {
 				return skills, fmt.Errorf("configuration files exceed %d bytes", maxKeptBytes)
@@ -292,6 +300,17 @@ func fetchFiles(ctx context.Context, repo Repository, token, dir string, opts Op
 		}
 		if fetches = append(fetches, fetch{entry.Path, target, size}); len(fetches) > maxFetches {
 			return skills, fmt.Errorf("more than %d files to download", maxFetches)
+		}
+	}
+	// All the build files or none. They must not push a repository over a limit
+	// it is within without them.
+	if len(fetches)+len(builds) <= maxFetches && kept+buildBytes <= maxKeptBytes {
+		fetches = append(fetches, builds...)
+	} else {
+		for _, build := range builds {
+			if err := writeFile(build.target, nil, 0); err != nil {
+				return skills, err
+			}
 		}
 	}
 	return skills, downloadFiles(ctx, repo, token, sha, fetches)
@@ -723,8 +742,48 @@ func keepContent(name string) bool {
 	case ".renovaterc", ".renovaterc.json", ".renovaterc.json5", "renovate.json", "renovate.json5", "tox.ini", ".gitattributes", "package.json":
 		return true
 	}
+	if isBuildFile(base) {
+		return true
+	}
 	// Makefile.common and the like are included by the Makefile.
 	return strings.HasPrefix(base, "jenkinsfile") || strings.HasPrefix(base, "makefile") || strings.HasPrefix(base, "gnumakefile")
+}
+
+// isBuildFile matches the Gradle and Maven files grading reads settings from.
+func isBuildFile(name string) bool {
+	switch strings.ToLower(path.Base(name)) {
+	case "build.gradle", "build.gradle.kts", "pom.xml":
+		return true
+	}
+	return false
+}
+
+// deepBuildFiles are the build files not downloaded: those of dependencies and
+// test data, and all of them in a repository with more than a download can
+// take. Reading only some would miss what the others say and grade wrongly,
+// while reading none only leaves the settings unreported.
+func deepBuildFiles(tree []treeEntry) map[string]bool {
+	deep := map[string]bool{}
+	var names []string
+	for _, entry := range tree {
+		if entry.Type != "blob" || !isBuildFile(entry.Path) {
+			continue
+		}
+		dirs := strings.Split(path.Dir(entry.Path), "/")
+		if slices.ContainsFunc(dirs, func(dir string) bool {
+			return utils.IsDependencyDir(dir) || dir == "testdata" || dir == "fixtures"
+		}) {
+			deep[entry.Path] = true
+			continue
+		}
+		names = append(names, entry.Path)
+	}
+	if len(names) > maxBuildFiles {
+		for _, name := range names {
+			deep[name] = true
+		}
+	}
+	return deep
 }
 
 // extract unpacks a GitHub tarball, whose entries sit under one top-level

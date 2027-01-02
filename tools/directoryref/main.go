@@ -222,6 +222,12 @@ func renderRule(b *strings.Builder, r rules.FileRule, literals []string) {
 			b.WriteString("- Run by a pre-commit hook, it fails the hook when it rewrites a file, so it counts as a check there.\n")
 		}
 	}
+	switch r.BuildSetting {
+	case models.TestFailures:
+		b.WriteString("- Weakened when Gradle's `ignoreFailures` or Maven's `testFailureIgnore` is set in the build files.\n")
+	case models.AndroidLint:
+		b.WriteString("- Weakened when a module's build file sets lint `abortOnError` to false.\n")
+	}
 	if r.NoPullRequests {
 		b.WriteString("- Doesn't support pull request runs.\n")
 	}

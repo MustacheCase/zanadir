@@ -231,7 +231,10 @@ enforcing to partial or advisory, or partial to advisory. Each comes with the
 one-line repair `fix` would print. When the verdict holds because of another
 tool, a tool that was enforcing and is now weaker or gone is reported by name,
 such as "Linter: golangci-lint was enforcing, now advisory", unless a tool that
-newly enforces the category replaced it. A move to or from *unknown* is not one,
+newly enforces the category replaced it. When the tool still enforces in
+another step, the weakened step is named: "Linter: Ruff in "ruff check" was
+enforcing, now advisory". Removing one of several steps that run the same tool
+is not reported. A move to or from *unknown* is not a regression,
 since not knowing is no evidence either way, and neither is a category the
 change makes not applicable. The scan exits non-zero only on a regression,
 so the check stays green on every pull request that leaves CI alone.

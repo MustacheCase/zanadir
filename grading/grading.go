@@ -837,10 +837,9 @@ func gradeAttempts(last *matcher.Finding, previous map[*matcher.Finding]*matcher
 	return verdict, repair
 }
 
-// ByCategory keeps the strongest verdict for each category, and each tool's.
-func ByCategory(findings []*matcher.Finding, merge *Merge) map[string]Assessment {
-	best := make(map[string]Assessment)
-	tools := make(map[string]map[string]*Tool)
+// eachControl visits every finding with its own assessment, a step and the
+// attempts it retries as one.
+func eachControl(findings []*matcher.Finding, merge *Merge, visit func(*matcher.Finding, Assessment)) {
 	previous := retries(findings)
 	retried := make(map[*matcher.Finding]bool, len(previous))
 	for _, finding := range previous {
@@ -861,14 +860,23 @@ func ByCategory(findings []*matcher.Finding, merge *Merge) map[string]Assessment
 		if reason := missedCode(finding); reason != "" && candidate.Verdict == Enforcing {
 			candidate.Verdict, candidate.Reason, candidate.Repair = Partial, reason, ""
 		}
+		visit(finding, candidate)
+	}
+}
+
+// ByCategory keeps the strongest verdict for each category, and each tool's.
+func ByCategory(findings []*matcher.Finding, merge *Merge) map[string]Assessment {
+	best := make(map[string]Assessment)
+	tools := make(map[string]map[string]*Tool)
+	eachControl(findings, merge, func(finding *matcher.Finding, candidate Assessment) {
 		addTool(tools, finding, candidate.Verdict)
 		// Of two equal verdicts, one in the pipeline has the smaller repair.
 		if current, seen := best[finding.Category]; seen && !stronger(candidate.Verdict, current.Verdict) &&
 			(candidate.Verdict != current.Verdict || candidate.AddTool || !current.AddTool) {
-			continue
+			return
 		}
 		best[finding.Category] = candidate
-	}
+	})
 	for category, assessment := range best {
 		assessment.Tools = sortTools(tools[category])
 		best[category] = assessment

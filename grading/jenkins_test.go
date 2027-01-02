@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// A Jenkinsfile records no trigger, so a control grades unknown unless the
-// file itself weakens it.
+// Without a declared Gerrit trigger, a Jenkins control grades unknown unless
+// the file itself weakens it.
 func TestJenkinsfilesAreGradedEndToEnd(t *testing.T) {
 	verdicts := gradeFile(t, parser.NewJenkinsParser(), "Jenkinsfile", `
 pipeline {

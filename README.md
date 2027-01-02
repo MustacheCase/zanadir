@@ -161,7 +161,7 @@ provenance attestation:
 gh attestation verify zanadir_<version>_linux_amd64.tar.gz --repo MustacheCase/zanadir
 ```
 
-The Docker image has one too, for releases after 0.34.0:
+The Docker image has one too, from 0.35.0 on:
 
 ```sh
 gh attestation verify oci://docker.io/mustachecase/zanadir:<version> --repo MustacheCase/zanadir
@@ -281,11 +281,6 @@ repos:
     hooks:
       - id: zanadir
 ```
-
-The hook isn't in a release yet, so `rev: v0.35.0` doesn't resolve until the
-next one. Until then, set `rev` to a commit on `main`, such as
-`9a9708cb3e42de201455f70e6fe1c49b5b20593f`, and skip `pre-commit autoupdate`: it would
-move `rev` to the latest release, which doesn't have the hook.
 
 ```
 zanadir..................................................................Failed

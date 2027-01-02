@@ -26,6 +26,9 @@ type Regression struct {
 	Was, Now       string
 	Location       string
 	Reason, Repair string
+	// Steps are the commands that got worse while the tool still enforces in
+	// another step.
+	Steps []string
 	// Removed are the base's tools the change took away.
 	Removed []string
 }
@@ -67,6 +70,27 @@ func (r Regression) detail() string {
 	return strings.Join(parts, "; ")
 }
 
+// maxSteps and maxStep keep a changed trigger, which weakens every step of a
+// workflow, to one line.
+const (
+	maxSteps = 3
+	maxStep  = 80
+)
+
+func stepList(steps []string, quote func(string) string) string {
+	if len(steps) == 0 {
+		return ""
+	}
+	shown := make([]string, 0, maxSteps+1)
+	for _, step := range steps[:min(len(steps), maxSteps)] {
+		shown = append(shown, quote(utils.Truncate(step, maxStep)))
+	}
+	if more := len(steps) - maxSteps; more > 0 {
+		shown = append(shown, fmt.Sprintf("%d more", more))
+	}
+	return " in " + joinNames(shown)
+}
+
 func joinNames(names []string) string {
 	if len(names) < 2 {
 		return strings.Join(names, "")
@@ -90,7 +114,7 @@ func comparisonText(w io.Writer, c Comparison) error {
 	for _, r := range c.Regressions {
 		subject := r.Category
 		if r.Tool != "" {
-			subject += ": " + r.Tool
+			subject += ": " + r.Tool + stepList(r.Steps, func(step string) string { return `"` + step + `"` })
 		}
 		line := fmt.Sprintf("%s was %s, now %s", subject, r.Was, r.Now)
 		if r.Location != "" {
@@ -117,7 +141,7 @@ func comparisonMarkdown(w io.Writer, c Comparison) error {
 	for _, r := range c.Regressions {
 		subject := markdown.Code(r.Category)
 		if r.Tool != "" {
-			subject += ": " + markdown.Code(r.Tool)
+			subject += ": " + markdown.Code(r.Tool) + stepList(r.Steps, markdown.Code)
 		}
 		fmt.Fprintf(&b, "- %s was %s, now **%s**", subject, markdown.Text(r.Was), markdown.Text(r.Now))
 		if r.Location != "" {
@@ -141,6 +165,7 @@ type jsonRegression struct {
 	Location string   `json:"location,omitempty"`
 	Reason   string   `json:"reason,omitempty"`
 	Repair   string   `json:"repair,omitempty"`
+	Steps    []string `json:"steps,omitempty"`
 	Removed  []string `json:"removed,omitempty"`
 }
 

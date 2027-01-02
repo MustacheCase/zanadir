@@ -1655,6 +1655,7 @@ func TestExecuteComparesEachTool(t *testing.T) {
 		lintPasses  = "      - run: golangci-lint run || true\n"
 		maybeStatic = "      - if: ${{ inputs.strict }}\n        run: staticcheck ./...\n"
 		static      = "      - run: staticcheck ./...\n"
+		otherLint   = "      - run: golangci-lint run ./tools/...\n"
 		vuln        = "      - run: govulncheck ./...\n"
 		vulnPasses  = "      - run: govulncheck ./... || true\n"
 		release     = "on:\n  push:\n    tags: ['v*']\njobs:\n  ci:\n    runs-on: x\n    steps:\n" + vuln
@@ -1695,6 +1696,13 @@ func TestExecuteComparesEachTool(t *testing.T) {
 		},
 		{name: "replaced by an enforcing tool", base: lint + maybeStatic, head: static},
 		{name: "from enforcing to unknown", base: static + lint, head: maybeStatic + lint},
+		{
+			name: "one step weakened while another enforces", base: lint + otherLint, head: lintPasses + otherLint,
+			want: "Linter: golangci-lint in \"golangci-lint run\" was enforcing, now advisory (.github/workflows/ci.yml): " +
+				"let golangci-lint's exit status fail the step: drop the `|| …` or the `if` that discards it.", categories: "Linter",
+		},
+		{name: "one of two steps removed", base: lint + otherLint, head: otherLint},
+		{name: "advisory step added", base: lint, head: lint + "      - run: golangci-lint run ./new/... || true\n"},
 		{
 			name: "weakened in a capped category", base: vuln, head: vulnPasses, more: goAndJava,
 			want: "SCA: govulncheck was enforcing, now partial (.github/workflows/ci.yml and .github/workflows/release.yml).", categories: "SCA",

@@ -1447,6 +1447,22 @@ Tools for static code analysis to ensure code quality, maintainability, and best
   (?:^|\s)(?:--inplace|-i)(?:\s|$)|\bformat(?:_file)?\(
   ```
 
+### misspell
+
+- Rule `misspell-rule`, matched against a run command.
+- Grep for: `misspell`
+- Matches:
+
+  ```regex
+  (?:^|[\s/])misspell(?:\s|$)
+  ```
+- Exits 0 on findings unless the command matches; otherwise advisory:
+
+  ```regex
+  (?:^|\s)-error(?:\s|$)
+  ```
+- To make it fail the build, add `-error`.
+
 ## Suggested when the category has no tooling
 
 - [ESLint](https://github.com/eslint/eslint) (JavaScript): A pluggable linting utility for JavaScript and TypeScript.
